@@ -59,7 +59,9 @@
 
   // on per-seat Pro, an AI assistant connection is billed like a person
   function seatLine(p) {
-    const cost = p.cents ? ', ' + '$' + (p.cents / 100).toFixed(p.cents % 100 ? 2 : 0) + ' a ' + p.interval : '';
+    // an add-on can add to what one seat costs, and name what the seat includes
+    const c = Nexa.pro.seatCost ? Nexa.pro.seatCost(p) : { cents: p.cents, note: '' };
+    const cost = c.cents ? ', ' + '$' + (c.cents / 100).toFixed(c.cents % 100 ? 2 : 0) + ' a ' + p.interval + (c.note || '') : '';
     return `Each AI assistant you connect, Claude, ChatGPT or any other, works as its own AI agent account, and this workspace's Pro plan counts each agent as a seat${cost}, the same as a person. Pausing or removing one gives the seat back.`;
   }
   async function makeKey(info) {

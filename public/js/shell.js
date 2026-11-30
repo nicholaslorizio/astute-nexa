@@ -337,9 +337,9 @@
           h('p', { class: 'muted small', style: { marginBottom: 0 } }, `${s.users} active ${s.users === 1 ? 'person' : 'people'} · Plan: ${s.plan === 'pro' ? 'Pro' : s.plan === 'free' ? 'Free' : s.plan}`, s.external_mail ? ' · Outside email is on' : ' · Outside email is off (mail stays inside the workspace)')));
       }
     }
-    if (admin && settings && settings.billing && settings.billing.enabled) wrap.append(planCard(settings, me.role === 'owner'));
-
-    if (admin && settings) wrap.append(...Nexa.pro.peopleCards(settings, me));
+    // an add-on (served at /addon/addon.js) can put its own cards here, such as a plan; it may load them first
+    const extra = await Promise.resolve(Nexa.pro.peopleCards(admin ? settings : null, me)).catch(() => []);
+    wrap.append(...(extra || []));
     if (me.role === 'owner') {
       const pl = await api.get('/api/settings/links').catch(() => null);
       if (pl) {
@@ -364,6 +364,7 @@
       if (roleSel.tagName === 'SELECT') roleSel.addEventListener('change', async () => { if (await changePerson(u, { role: roleSel.value })) { u.role = roleSel.value; toast('Role updated'); } else roleSel.value = u.role; });
       list.append(h('div', { class: 'person' }, avatar(u), h('div', { class: 'grow' }, h('b', {}, u.name, u.id === me.id ? ' (you)' : ''), h('div', { class: 'muted small' }, [u.title, u.email].filter(Boolean).join(' · '), u.status === 'disabled' ? ' · disabled' : '')),
         u.id !== me.id ? h('button', { class: 'btn sm', onclick: () => Nexa.apps.huddle.dm(u.id) }, icon('huddle', 14), 'Message') : null,
+        Nexa.pro.personBadge ? Nexa.pro.personBadge(u) : null,
         roleSel,
         admin && u.id !== me.id ? h('button', { class: 'btn ghost icon sm', 'aria-label': 'More', onclick: (e) => menu(e.currentTarget, [
           u.status !== 'disabled' && { label: 'Make a password reset link', icon: 'link', onClick: () => resetLink(u) },
@@ -395,7 +396,7 @@
     card.hidden = !r.agents.length;
     clear(list);
     for (const a of r.agents) {
-      const by = a.paused_by_admin ? 'paused by an admin' : 'paused';
+      const by = a.paused_by_guard ? 'paused by a safety check' : a.paused_by_admin ? 'paused by an admin' : 'paused';
       const actions = a.can_manage ? h('button', { class: 'btn ghost icon sm', 'aria-label': 'More', onclick: (e) => menu(e.currentTarget, [
         { label: a.status === 'paused' ? 'Turn back on' : 'Pause', icon: a.status === 'paused' ? 'check' : 'close', onClick: async () => {
           try { await api.patch('/api/agents/' + a.id, { status: a.status === 'paused' ? 'active' : 'paused' }); toast(a.status === 'paused' ? `${a.name} is back on` : `${a.name} is paused`); agents(list, card, admin); } catch (e2) { fail(e2); }
@@ -409,7 +410,7 @@
           try { await api.del('/api/agents/' + a.id); toast(`${a.name} was removed`); agents(list, card, admin); } catch (e2) { fail(e2); }
         } }].filter(Boolean)) }, icon('more', 16)) : null;
       list.append(h('div', { class: 'person' }, avatar({ ...a, agent: true }),
-        h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, a.name, ' ', h('span', { class: 'pill' }, 'AI agent')),
+        h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, a.name, ' ', h('span', { class: 'pill' }, 'AI agent'), Nexa.pro.agentBadge ? Nexa.pro.agentBadge(a) : null),
           h('div', { class: 'muted small' }, `Connected by ${a.user_name}${a.user_id === Nexa.state.user.id ? ' (you)' : ''} · ${a.kind === 'key' ? 'key' : 'signed in with Allow'} · ${a.last_used ? 'last used ' + timeAgo(a.last_used) : 'not used yet'}${a.status === 'paused' ? ' · ' + by : ''}`)),
         actions));
     }
@@ -485,84 +486,6 @@
       row('Invite not accepted after (days)', f.stale_invite_days, 'Invite links expire after 7 days.')],
     actions: [{ label: 'Cancel' }, { label: 'Save', kind: 'primary', submit: true, onClick: async () => {
       try { await api.patch('/api/admin/red-flags', { enabled: on.checked, ...Object.fromEntries(Object.entries(f).map(([k, el]) => [k, +el.value])) }); toast('Saved'); done(); } catch (e) { fail(e); return false; }
-    } }] });
-  }
-  // The Pro plan, paid by card through Stripe Checkout. Shown only when the server has Stripe switched on.
-  function planCard(s, owner) {
-    const b = s.billing, pro = s.plan === 'pro';
-    const back = (location.hash.split('?')[1] || '').match(/(?:^|&)billing=(done|cancelled)/);
-    if (back && !sessionStorageGet('nexa_billing_seen_' + back[1])) {
-      sessionStorageSet('nexa_billing_seen_' + back[1], '1');
-      const ent = /(?:^|&)enterprise=1/.test(location.hash.split('?')[1] || '');
-      toast(back[1] !== 'done' ? 'Checkout cancelled. Nothing was charged.'
-        : ent ? 'Payment received. Your enterprise workspace is set up within 2 business days.'
-          : pro ? 'Payment received. This workspace is on Pro.' : 'Payment received. Pro turns on as soon as Stripe confirms it.');
-    }
-    // per seat: each person (not guests) and each AI agent account
-    const n = b.seats || { people: 0, claude: 0, total: 0 };
-    const counted = `${n.people} ${n.people === 1 ? 'person' : 'people'}${n.claude ? ` and ${n.claude} AI agent${n.claude === 1 ? '' : 's'}` : ''}`;
-    const each = b.priceCents ? `${money(b.priceCents)} a ${b.interval} for each person and AI agent. Guests and paused agents are free` : `Billed every ${b.interval} for each person and AI agent. Guests and paused agents are free`;
-    const total = b.priceCents ? `, so ${money(b.priceCents * n.total)} a ${b.interval}` : '';
-    const button = (label, kind, path, ico) => {
-      const x = h('button', { class: 'btn' + (kind ? ' ' + kind : '') }, ico ? icon(ico, 16) : null, label);
-      x.onclick = async () => {
-        x.disabled = true;
-        try { const r = await api.post(path, {}); location.href = r.url; } catch (e) { fail(e); x.disabled = false; }
-      };
-      return x;
-    };
-    const action = !owner ? h('span', { class: 'muted small' }, 'Only an owner can change the plan.')
-      : pro ? (b.can_manage ? button('Manage billing', '', '/api/billing/portal') : null)
-        : button('Upgrade to Pro', 'primary', '/api/billing/checkout', 'star');
-    return h('section', { class: 'card', style: { marginBottom: '18px' } },
-      h('h3', {}, icon('star', 16), 'Plan', h('span', { class: 'grow' }),
-        b.testMode ? h('span', { class: 'pill', title: 'Stripe test keys are in use, so no real card is charged.' }, 'Test mode') : null,
-        h('span', { class: 'pill' + (pro ? ' brand' : '') }, s.enterprise && s.enterprise.status ? 'Enterprise' : pro ? 'Pro' : 'Free')),
-      h('p', { class: 'muted small', style: { marginTop: 0 } }, pro
-        ? `${b.name} is on.${b.per_seat ? ` ${each}. You have ${counted}${total}. Adding or removing someone changes the bill, and Stripe charges or credits the difference.` : ''}${b.status === 'past_due' ? ' The last payment did not go through, so Stripe is trying the card again.' : ''} Change the card or cancel from Manage billing.`
-        : `${b.name}: ${each}. You have ${counted} now${total}.${b.proStorageBytes ? ` Includes ${+(b.proStorageBytes / 1024 ** 3).toFixed(1)} GB of storage for the workspace.` : ''} Pay by card on Stripe's secure checkout page. Cancel any time.`),
-      action, enterpriseRow(s, owner));
-  }
-  // Enterprise: for large organizations. The owner picks a seat count and pays by card; hosting is upgraded and
-  // Enterprise limits turned on within 2 business days. "Contact us" opens the person's own mail app.
-  function enterpriseRow(s, owner) {
-    const e = s.enterprise || {}, b = s.billing || {}, pro = s.plan === 'pro';
-    const contact = e.contact ? h('a', { class: 'small', href: mailLink(e.contact, `Enterprise question about ${s.workspace || 'our workspace'}`, '') }, 'Questions? Contact us') : null;
-    const box = (...kids) => h('div', { style: { marginTop: '14px', paddingTop: '12px', borderTop: '1px solid var(--line)' } }, ...kids);
-    if (e.status === 'setting_up') {
-      return box(h('b', {}, 'Enterprise: setting up'),
-        h('p', { class: 'muted small', style: { margin: '4px 0' } }, `Your enterprise workspace is set up within 2 business days${e.seats ? `, for ${e.seats} seats` : ''}. Until then it works as Pro, and nothing else is needed from you.`), contact);
-    }
-    if (e.status === 'ready') {
-      const gb = e.storageBytes ? ` and ${Math.round(e.storageBytes / 1024 ** 3).toLocaleString()} GB of storage` : '';
-      return box(h('b', {}, 'Enterprise is on'), h('p', { class: 'muted small', style: { margin: '4px 0' } }, `${e.seats ? `${e.seats} seats` : 'Your seats'}${gb}, with higher limits for calls, mail and AI.`), contact);
-    }
-    if (!e.offered) return null;
-    if (pro || !owner) {
-      return box(h('b', {}, 'Enterprise'), h('p', { class: 'muted small', style: { margin: '4px 0' } }, pro
-        ? 'More storage, dedicated hosting and higher limits for a large organization. To move this workspace to Enterprise, contact us.'
-        : 'More storage, dedicated hosting and higher limits for a large organization. An owner can start it here.'), contact);
-    }
-    const each = e.priceCents ? `${money(e.priceCents)} a ${b.interval} per seat` : `billed per seat every ${b.interval}`;
-    return box(h('div', { class: 'row', style: { gap: '12px', flexWrap: 'wrap' } },
-      h('div', { class: 'grow', style: { minWidth: '200px' } }, h('b', {}, 'Enterprise'),
-        h('div', { class: 'muted small' }, `More storage, dedicated hosting and higher limits for a large organization. From ${e.minSeats} seats, ${each}.`)),
-      h('button', { class: 'btn', onclick: () => enterpriseCheckout(s) }, icon('star', 16), 'Get Enterprise')), contact);
-  }
-  function enterpriseCheckout(s) {
-    const e = s.enterprise, b = s.billing;
-    const n = h('input', { class: 'input', type: 'number', min: e.minSeats, max: 100000, step: 1, required: true, value: e.minSeats });
-    const sum = h('p', { class: 'muted small', style: { margin: 0 } });
-    const show = () => {
-      const k = Math.floor(+n.value) || 0;
-      sum.textContent = k < e.minSeats ? `Enterprise starts at ${e.minSeats} seats.`
-        : `${k} seats${e.priceCents ? `, so ${money(e.priceCents * k)} a ${b.interval}` : ''}. The bill stays at ${k} seats or more, and anyone past ${k} adds a seat. Your workspace is set up within 2 business days, and works as Pro until then.`;
-    };
-    n.addEventListener('input', show); show();
-    modal({ title: 'Get Enterprise', body: [h('label', { class: 'field' }, 'How many seats?', n), sum,
-      h('p', { class: 'muted small', style: { margin: 0 } }, "You pay by card on Stripe's secure checkout page. Cancel any time from Manage billing.")],
-    actions: [{ label: 'Cancel' }, { label: 'Continue to checkout', kind: 'primary', submit: true, onClick: async () => {
-      try { const r = await api.post('/api/billing/enterprise-checkout', { seats: Math.floor(+n.value) }); location.href = r.url; } catch (err) { fail(err); return false; }
     } }] });
   }
   async function resetLink(u) {

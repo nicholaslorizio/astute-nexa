@@ -619,7 +619,7 @@ ${note ? `<p style="padding:10px 12px;background:#ecfdf5;border-radius:8px">${pa
     alias = String(alias ?? p.MailboxHash ?? '').toLowerCase();
     if (mailbox && alias.startsWith(mailbox + '.')) alias = alias.slice(mailbox.length + 1);
     let targets;
-    // "d-<token>": mail forwarded from one of the workspace's own domains (server/mail-domains.js)
+    // "d-<token>": mail forwarded from one of the workspace's own domains (an add-on's mailDomains, see server/addon.js)
     const dm = /^d-([a-z0-9]{10})$/.exec(alias);
     if (dm) {
       const r = domains ? domains.routeForwarded(dm[1], p) : null;

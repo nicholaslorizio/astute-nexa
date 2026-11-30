@@ -109,17 +109,15 @@ The online version, where anyone can make their own workspace from a link, runs 
 
 Both have Google and Apple sign-in ready to switch on.
 
-### Take card payments (Pro plan)
+### Paid plans
 
-Nexa can sell a **Pro** plan to each workspace, paid by card through Stripe Checkout, at $10 a month per seat: each person and each AI agent account (any AI assistant someone connected) is a seat, and guests and paused agents are free. The bill follows the count as people and agents come and go. It stays off until you add two Stripe keys. Steps, including where to paste the keys in Render and how to test with Stripe's test card first: [deploy/STRIPE.md](deploy/STRIPE.md).
+This repository is the free suite, and it stays free and open source under the AGPL. Paid plans (Pro and Enterprise, card payments, email on your own domain, and single sign-on with directory sync) come from a separate add-on that is not part of this repository. The hosted version at [astute-nexa.onrender.com](https://astute-nexa.onrender.com/cloud) runs with it.
 
-Pro adds 100 GB of storage, 16-person calls with no time limit and recording, a searchable activity log with CSV export, named versions, your logo and colors, more fonts, stock images, built-in AI writing help, email on your own domain (`name@yourcompany.com`), and single sign-on and directory sync with your company's identity provider. Free stays free, with 8-person calls of up to 60 minutes. What each perk does and the settings for it: [deploy/PRO.md](deploy/PRO.md).
-
-**Enterprise** is for large organizations: the owner picks a seat count and pays on the same checkout, sees that the workspace is set up within 2 business days, and you get an email to upgrade hosting first. Higher limits (1,000 GB of storage, 50-person calls and more) turn on once you mark the workspace set up. Steps and settings: [deploy/ENTERPRISE.md](deploy/ENTERPRISE.md).
+Nexa loads an add-on from the folder named in `NEXA_ADDON`, or from a folder named `addon` next to the app. Without one, every workspace is on Free. How an add-on plugs in is written at the top of [server/addon.js](server/addon.js).
 
 ### Email to outside addresses
 
-Relay can send to and receive from any email address, on Free and Pro, with free services and no domain of your own: Brevo to send (its web API works on Render's free plan, which blocks mail ports), and CloudMailin or Postmark to receive. On Pro, a workspace can also send and receive as `name@yourcompany.com` after adding a few DNS records from the admin console. Steps: [deploy/MAIL.md](deploy/MAIL.md).
+Relay can send to and receive from any email address, on every plan, with free services and no domain of your own: Brevo to send (its web API works on Render's free plan, which blocks mail ports), and CloudMailin or Postmark to receive. With the paid add-on, a workspace can also send and receive as `name@yourcompany.com`. Steps: [deploy/MAIL.md](deploy/MAIL.md).
 
 ## Sign up
 
@@ -222,13 +220,13 @@ Set these as environment variables before you start Nexa. All are optional.
 | `NEXA_MAIL_FROM` | none | The From address for outside mail (the sender you confirmed in Brevo). `NEXA_SMTP_FROM` works too. |
 | `NEXA_INBOUND_ADDRESS`, `NEXA_INBOUND_SECRET` | none | Your CloudMailin or Postmark inbound address and a secret of your own, so Relay receives outside mail. See [deploy/MAIL.md](deploy/MAIL.md). |
 | `NEXA_INBOUND_PER_DAY`, `NEXA_INBOUND_SPAM_SCORE` | `500`, `5` | Outside messages each workspace takes a day, and the Postmark spam score that gets dropped. |
-| `NEXA_MAIL_PER_DAY_FREE`, `NEXA_MAIL_PER_DAY_PRO` | `25`, `300` | Outside addresses a workspace can email each day, on Free and Pro. |
+| `NEXA_MAIL_PER_DAY_FREE` | `25` | Outside addresses a workspace can email each day. |
 | `NEXA_MAX_UPLOAD_MB` | `100` | Largest file one person can upload. |
 | `NEXA_QUOTA_GB` | none | Storage limit for each person. |
 | `NEXA_SOURCE_URL` | this repo | The source code link shown in the app, which the AGPL asks you to offer. Point it at your copy if you change the code. |
 | `NEXA_CLOUD` | off | Set to `1` to host many workspaces on one server, each opened at `/w/<name>`. |
 | `NEXA_PUBLIC_URL` | none | The site's `https://` address, needed for Google and Apple sign-in, and used for a workspace's own single sign-on. |
-| `NEXA_SECRET_KEY` | made in `NEXA_DATA` on a self-hosted server | A long random value that locks single sign-on client secrets. Needed on the cloud host and hosted servers. Keep it the same once set. See [deploy/DIRECTORY.md](deploy/DIRECTORY.md). |
+| `NEXA_SECRET_KEY` | made in `NEXA_DATA` on a self-hosted server | A long random value that locks saved sign-in secrets. Needed on the cloud host and hosted servers. Keep it the same once set. |
 | `NEXA_MAX_WORKSPACES` | `100` | With `NEXA_CLOUD`, the most workspaces the server will hold. |
 | `NEXA_WORKSPACE_GB` | `1` | With `NEXA_CLOUD`, storage for each workspace. |
 | `NEXA_GOOGLE_CLIENT_ID`, `NEXA_GOOGLE_CLIENT_SECRET` | none | Turn on Continue with Google. |
@@ -237,16 +235,8 @@ Set these as environment variables before you start Nexa. All are optional.
 | `NEXA_MIN_FREE_MB` | `2048` | With `NEXA_CLOUD`, stop making new workspaces when free disk drops below this. |
 | `NEXA_TURN_CF_KEY_ID`, `NEXA_TURN_CF_API_TOKEN` | none | A Cloudflare TURN key, so calls connect on networks that block direct connections. See [deploy/RENDER.md](deploy/RENDER.md). |
 | `NEXA_TURN_URLS`, `NEXA_TURN_USERNAME`, `NEXA_TURN_CREDENTIAL` | none | Any other TURN server, with a fixed login. Use `NEXA_TURN_SECRET` instead of the user name and password for coturn's `use-auth-secret`. |
-| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | none | Turn on card payments for the Pro plan. Use test keys (`sk_test_...`) first. See [deploy/STRIPE.md](deploy/STRIPE.md). |
-| `NEXA_PRO_PRICE_USD`, `NEXA_PRO_INTERVAL`, `NEXA_PRO_NAME` | `10`, `month`, `Astute Nexa Pro` | Price per seat, billing period and name of the Pro plan. |
-| `NEXA_SALES_EMAIL` | none | Turns on Enterprise (with card payments): where its setup alerts go, and the Contact us address. See [deploy/ENTERPRISE.md](deploy/ENTERPRISE.md). |
-| `NEXA_ENTERPRISE_READY` | none | Enterprise workspaces whose hosting is upgraded, so their higher limits are on: names on the cloud host, or `1` for one workspace. Other Enterprise settings are in [deploy/ENTERPRISE.md](deploy/ENTERPRISE.md). |
-| `NEXA_PRO_PRICE_ID` | none | Use a price made in Stripe (`price_...`) instead of the three settings above. |
-| `NEXA_PRO_WORKSPACE_GB` | `100` | Storage for a Pro workspace in place of `NEXA_WORKSPACE_GB`. |
-| `NEXA_FREE_CALL_PEOPLE`, `NEXA_FREE_CALL_MINUTES`, `NEXA_PRO_CALL_PEOPLE` | `8`, `60`, `16` | Call size and length on Free, and call size on Pro. `0` minutes means no limit. |
-| `ANTHROPIC_API_KEY` | none | Turns on built-in AI writing help for Pro workspaces. The AI provider bills per use. See [deploy/PRO.md](deploy/PRO.md). |
-| `NEXA_AI_MODEL`, `NEXA_AI_DAILY_LIMIT` | `claude-opus-5-5`, `100` | Which AI model, and AI requests per Pro workspace per day. |
-| `NEXA_PEXELS_API_KEY` | none | Adds Pexels to stock image search. Openverse works without a key. |
+| `NEXA_FREE_CALL_PEOPLE`, `NEXA_FREE_CALL_MINUTES` | `8`, `60` | Call size and length. `0` minutes means no limit. |
+| `NEXA_ADDON` | `addon` next to the app, when it exists | The folder of a paid add-on to load, or `off` to run without one. See [server/addon.js](server/addon.js). |
 | `NEXA_ICE_POLICY` | `all` | Set to `relay` to send every call through TURN, to check the relay works. |
 | `NEXA_ONLINE_URL` | `https://astute-nexa.onrender.com` | Where a Nexa that only its own computer can reach (the downloaded app, or `HOST=127.0.0.1`) sends people to make calls. Set to `off` to keep its own call buttons. |
 
@@ -257,7 +247,7 @@ Set these as environment variables before you start Nexa. All are optional.
 - A strict Content Security Policy blocks outside scripts, and documents are cleaned of scripts on save.
 - Public share links can expire, can be view-only, and the owner can turn them off for the whole workspace.
 - Disabling an account ends its sessions and live connections at once. So does using a password reset link.
-- Card payments happen on Stripe's own page, so Nexa never sees card numbers. Stripe keys are read from the environment only, and every Stripe webhook is checked against its signature.
+- With the paid add-on, card payments happen on the payment processor's own page, so Nexa never sees card numbers. Its keys are read from the environment only, and every payment webhook is checked against its signature.
 - Mail hides pictures from outside sites until you click **Show pictures**, so senders can't track when you open their mail.
 - The first time someone signs in with Google or Apple to an account that has a password, that password is cleared and its sessions end. This stops anyone who made the account first with someone else's email.
 - The online version has a plain-words [privacy page](cloud-web/privacy.html) and [terms](cloud-web/terms.html), linked from its start page and Home.
@@ -276,7 +266,7 @@ npm test       # 53 tests
 
 No build step. The server is Node.js with Express, SQLite (built into Node) and WebSockets. The front end is plain JavaScript.
 
-- `server/` the API, realtime, mail, calendar, Vault, WebDAV and Stripe billing
+- `server/` the API, realtime, mail, calendar, Vault, WebDAV and the add-on loader
 - `public/` the web app, one file per app in `public/js/`
 - `shared/` the formula engine and deck themes, used by both sides
 - `test/` the test suite

@@ -78,11 +78,6 @@ Both stay off until their keys are set. Follow the Google and Apple parts of
 
 Render tells Nexa its own address, so `NEXA_PUBLIC_URL` isn't needed unless you add your own domain.
 
-## Card payments (Pro plan)
-
-To sell a Pro plan by card, follow [STRIPE.md](STRIPE.md). The two Stripe keys go in the same
-**Environment** page as the settings above.
-
 ## Updating
 
 Render rebuilds and restarts on every push to `main`. Workspaces are saved to GitHub before it stops

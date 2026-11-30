@@ -1,15 +1,14 @@
 'use strict';
-// Free and Pro: what each plan gets, and what each role may do (set by an owner on the admin page).
+// Plans and roles: what the Free plan gets, and what each role may do (set by an owner on the admin page).
 //
-// A workspace is on Pro when its meta 'plan' is 'pro' (set by the Stripe webhook, see server/billing.js).
-// When plans are not enforced (a self-hosted server with no Stripe keys), every workspace gets everything.
-// Limits come from the environment so they can change without a code change; see deploy/PRO.md.
-
-const GB = 1024 ** 3;
+// The free suite has one plan, Free. An add-on (server/addon.js) can add paid plans: a workspace is on Pro when
+// its meta 'plan' is 'pro', which only an add-on sets, and the add-on supplies the Pro and larger limits.
+// When plans are not enforced, every workspace gets everything the code here has.
+// Free limits come from the environment so they can change without a code change.
 
 const num = (v, dflt) => (v === undefined || v === '' || !Number.isFinite(+v) || +v < 0 ? dflt : +v);
 
-/** Plan limits from the environment, with the defaults written in deploy/PRO.md. */
+/** Free plan limits from the environment, with these defaults. */
 function limitsFromEnv(env = process.env) {
   return {
     free: {
@@ -19,31 +18,7 @@ function limitsFromEnv(env = process.env) {
       mailPerDay: num(env.NEXA_MAIL_PER_DAY_FREE, 25),
       aiPerDay: 0,
     },
-    pro: {
-      callPeople: num(env.NEXA_PRO_CALL_PEOPLE, 16),
-      callMinutes: 0,
-      versionsKept: 500,
-      mailPerDay: num(env.NEXA_MAIL_PER_DAY_PRO, 300),
-      aiPerDay: num(env.NEXA_AI_DAILY_LIMIT, 100),
-    },
-    // Enterprise: Pro plus higher limits, on only once the server marks the workspace set up (server/enterprise.js)
-    enterprise: {
-      callPeople: num(env.NEXA_ENTERPRISE_CALL_PEOPLE, 50),
-      callMinutes: 0,
-      versionsKept: 1000,
-      mailPerDay: num(env.NEXA_MAIL_PER_DAY_ENTERPRISE, 2000),
-      aiPerDay: num(env.NEXA_ENTERPRISE_AI_DAILY_LIMIT, 500),
-    },
   };
-}
-
-/** Pro storage per workspace: NEXA_PRO_WORKSPACE_GB, or 100 GB when it isn't set. */
-function proStorageBytes(env = process.env) {
-  return num(env.NEXA_PRO_WORKSPACE_GB, 100) * GB;
-}
-/** Enterprise storage per workspace: NEXA_ENTERPRISE_WORKSPACE_GB, or 1,000 GB when it isn't set. */
-function enterpriseStorageBytes(env = process.env) {
-  return num(env.NEXA_ENTERPRISE_WORKSPACE_GB, 1000) * GB;
 }
 
 // Who may do what. Owners can always do everything; for every other role an owner ticks what it may do
@@ -81,7 +56,6 @@ function policyToRoles(key, v) {
   return { admin: true, member: v === 'everyone', guest: v === 'everyone' };
 }
 
-const PRO_FEATURES = ['storage', 'calls', 'recording', 'audit_export', 'named_versions', 'branding', 'fonts', 'stock_images', 'ai', 'sso', 'directory_sync'];
 
 /**
  * @param {object} o
@@ -92,11 +66,11 @@ const PRO_FEATURES = ['storage', 'calls', 'recording', 'audit_export', 'named_ve
  * @param {boolean} [o.aiReady]   an Anthropic key is set
  * @param {boolean} [o.stockReady] stock image search is reachable
  */
-function createPlan({ getMeta, setMeta, enforced, limits = limitsFromEnv(), aiReady = false, stockReady = true, enterprise = () => false }) {
+function createPlan({ getMeta, setMeta, enforced, limits = limitsFromEnv(), proFeatures = [], aiReady = false, stockReady = true, enterprise = () => false }) {
   const isPro = () => !enforced || getMeta('plan') === 'pro';
   const name = () => (isPro() ? 'pro' : 'free');
   // enterprise() is true once a paid Enterprise workspace is marked set up; until then it has Pro limits
-  const lim = () => (isPro() ? (enforced && enterprise() && limits.enterprise ? limits.enterprise : limits.pro) : limits.free);
+  const lim = () => (isPro() ? (enforced && enterprise() && limits.enterprise ? limits.enterprise : limits.pro || limits.free) : limits.free);
   // role -> permission -> allowed, for admin, member and guest
   function roleMatrix() {
     const out = defaultMatrix();
@@ -152,7 +126,7 @@ function createPlan({ getMeta, setMeta, enforced, limits = limitsFromEnv(), aiRe
   }
   function features() {
     const pro = isPro();
-    return { plan: name(), enforced, pro, ai: pro && aiReady, aiReady, stock: pro && stockReady, list: pro ? PRO_FEATURES : [], limits: lim() };
+    return { plan: name(), enforced, pro, ai: pro && aiReady, aiReady, stock: pro && stockReady, list: pro ? proFeatures : [], limits: lim() };
   }
   return { isPro, name, limits: lim, policies, setPolicies, roleMatrix, setRoleMatrix, allows, features, enforced };
 }
@@ -162,4 +136,4 @@ function needsPro(HttpError, what) {
   return new HttpError(402, `${what} is part of Nexa Pro. An owner can upgrade in People, under Plan.`);
 }
 
-module.exports = { createPlan, limitsFromEnv, proStorageBytes, enterpriseStorageBytes, needsPro, POLICY_DEFAULTS, POLICY_CHOICES, PRO_FEATURES, PERMISSIONS, PERM_ROLES };
+module.exports = { createPlan, limitsFromEnv, num, needsPro, POLICY_DEFAULTS, POLICY_CHOICES, PERMISSIONS, PERM_ROLES };

@@ -1,7 +1,7 @@
 'use strict';
 // The admin page's own routes: what each role may do, pending invites, and a list of people for IT.
 // Inviting, changing roles, turning accounts off and removing people use the routes in app.js and account.js.
-const { PERMISSIONS, PERM_ROLES } = require('./plan');
+const { PERMISSIONS, PERM_ROLES, POLICY_CHOICES } = require('./plan');
 
 function csvCell(v) {
   let s = v === null || v === undefined ? '' : String(v);
@@ -10,6 +10,19 @@ function csvCell(v) {
 }
 
 function attachAdmin({ store, auth, audit, HttpError, app, plan, isRemoved }) {
+  // ---------- plan and policies ----------
+  app.get('/api/plan', auth.requireUser, (req, res) => res.json({ ...plan.features(), policies: plan.policies() }));
+  // Who can do what is free; the admin page uses /api/admin/permissions, and this older form still works.
+  app.patch('/api/settings/policies', auth.requireRole('owner'), (req, res) => {
+    const b = req.body || {};
+    const changes = {};
+    for (const k of Object.keys(POLICY_CHOICES)) if (b[k] !== undefined) changes[k] = b[k];
+    let out;
+    try { out = plan.setPolicies(changes); } catch (e) { throw new HttpError(e.status || 400, e.message); }
+    audit(req, 'settings.policies', null, changes);
+    res.json({ policies: out });
+  });
+
   const { one, all, run } = store;
 
   const pendingInvites = () => all('SELECT i.token_hash, i.email, i.role, i.created_at, i.expires_at, u.name AS by_name FROM invites i LEFT JOIN users u ON u.id = i.created_by WHERE i.used_at IS NULL AND i.expires_at > ? ORDER BY i.created_at DESC', Date.now())

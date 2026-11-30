@@ -3,7 +3,7 @@
 // owner or admin can approve them.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { startServer, setupOwner, addUser } = require('./helpers');
+const { addon, startServer, setupOwner, addUser } = require('./helpers');
 const { makeInject } = require('../server/mcp');
 
 const DAY = 86400000;
@@ -111,7 +111,7 @@ test('approve-first admin', async (t) => {
     assert.match((await ada('list_my_proposals')).text, /late@test.example as a member: expired/);
   });
 
-  await t.test('an approval that adds a Pro seat asks to confirm the new total first', async () => {
+  await t.test('an approval that adds a Pro seat asks to confirm the new total first', { skip: !addon && 'needs the paid add-on' }, async () => {
     run("INSERT OR REPLACE INTO meta (k, v) VALUES ('plan', 'pro'), ('billing_mode', 'seat'), ('stripe_subscription', 'sub_test')");
     const id = idOf((await ada('propose_person_change', { user_id: ids.Max, status: 'active', reason: 'Back from leave' })).text);
     const ask = await owner.post(`/api/admin/proposals/${id}/approve`, {});
@@ -126,6 +126,8 @@ test('approve-first admin', async (t) => {
   });
 
   await t.test('red flags become proposals, never changes', async () => {
+    // Max is turned back on in the seat test, which runs only with the add-on
+    run("UPDATE users SET status = 'active' WHERE id = ?", ids.Max);
     const bea = await addUser(srv, owner, 'bea@test.example', 'member', 'Bea Member');
     assert.equal((await bea.patch('/api/admin/red-flags', { inactive_days: 10 })).status, 403, 'members can not change them');
     assert.equal((await owner.patch('/api/admin/red-flags', { inactive_days: 2 })).status, 400, 'checked against its limits');

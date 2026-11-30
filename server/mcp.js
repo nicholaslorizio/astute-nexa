@@ -224,7 +224,7 @@ function makeInject(app) {
   };
 }
 
-function attachMcp({ store, auth, audit: logIt, HttpError, app, plan, filePerm, huddle, linkBase = '', workspaceName, getMeta, setMeta, callNotes = null, seatPrice = () => null, proposals = null }) {
+function attachMcp({ store, auth, audit: logIt, HttpError, app, plan, filePerm, huddle, linkBase = '', workspaceName, getMeta, setMeta, callNotes = null, seatPrice = () => null, proposals = null, guard = null }) {
   // what an agent does is logged as the agent, on behalf of its person
   const audit = (req, action, target, detail) => logIt(req, action, target, req && req.user && req.user.agent ? { ...(detail || {}), agent: req.user.agent.id, agent_name: req.user.agent.name } : detail);
   const { one, all, run, tx, db } = store;
@@ -510,9 +510,11 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
   // ---------- the person's own AI assistant connections (in the app) ----------
   // A connection is an agent account: its sign-ins or its key, under one name.
   const live = "(t.kind = 'key' OR t.expires_at IS NULL OR t.refresh_expires_at > ?)";
+  // paused_by_guard: an add-on's guard stopped it (paused_reason says which); like an admin's pause, only an owner or admin turns it back on
   const agentOut = (g) => ({ id: g.id, kind: g.kind, app: g.app, name: g.name, status: g.status, paused_by_admin: !!(g.paused_by && g.paused_by !== g.user_id),
+    paused_by_guard: g.status === 'paused' && !!g.paused_reason, guarded: !!(guard && guard.on()),
     photo_v: g.photo_v || null, user_id: g.user_id, user_name: g.user_name, created_at: g.created_at, last_used: g.last_used });
-  const agentsOf = (where, ...args) => all(`SELECT g.id, g.user_id, g.kind, g.app, g.name, g.status, g.paused_by, g.photo_v, g.created_at, g.last_used, u.name AS user_name
+  const agentsOf = (where, ...args) => all(`SELECT g.id, g.user_id, g.kind, g.app, g.name, g.status, g.paused_by, g.paused_reason, g.photo_v, g.created_at, g.last_used, u.name AS user_name
     FROM agents g JOIN users u ON u.id = g.user_id WHERE ${where} ORDER BY u.name COLLATE NOCASE, g.created_at`, ...args).map(agentOut);
   app.get('/api/claude', auth.requireUser, (req, res) => {
     // on per-seat Pro, each agent is a seat, so the page says what one adds to the bill
@@ -548,7 +550,8 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
     if (!['active', 'paused'].includes(want)) throw bad('Set status to active or paused.');
     // an agent an admin paused stays paused until an admin turns it back on
     if (want === 'active' && g.paused_by && g.paused_by !== g.user_id && !isAdmin(req.user)) throw new HttpError(403, 'An admin paused this agent. Ask an admin to turn it back on.');
-    run('UPDATE agents SET status = ?, paused_by = ? WHERE id = ?', want, want === 'paused' ? req.user.id : null, g.id);
+    if (want === 'active' && g.status === 'paused' && g.paused_reason && !isAdmin(req.user)) throw new HttpError(403, 'A safety check paused this agent. Ask an owner or admin to look at the alert and turn it back on.');
+    run('UPDATE agents SET status = ?, paused_by = ?, paused_reason = NULL WHERE id = ?', want, want === 'paused' ? req.user.id : null, g.id);
     audit(req, want === 'paused' ? 'agent.paused' : 'agent.resumed', g.id, { agent_name: g.name });
     res.json({ agent: agentsOf('g.id = ?', g.id)[0] });
   });
@@ -918,7 +921,10 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
         if (!h) return rpcError(msg.id, -32602, `Unknown tool: ${name}`);
         try {
           const args = (msg.params && msg.params.arguments) || {};
-          const got = await h(user, args, ctx);
+          // an add-on's guard, when there is one, checks an AI agent's request first and what it gets back after
+          if (guard) await guard.before(user, name, args);
+          let got = await h(user, args, ctx);
+          if (guard) got = guard.after(user, name, args, got);
           // which files an agent opens or works on, for the "outside its usual area" red flag
           if (proposals && agentId(user)) {
             const fid = args.file_id || (name === 'fetch' && !String(args.id || '').startsWith('channel:') ? args.id : null);
