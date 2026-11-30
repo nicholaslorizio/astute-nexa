@@ -349,6 +349,8 @@
           h('p', { class: 'muted small', style: { margin: 0 } }, 'Lets people share a Vault file or folder with anyone who has the link, no sign-in needed. Turn it off and every public link stops working right away.')));
       }
     }
+    // approve-first admin: changes AI agents and Nexa's red-flag checks propose wait here for an owner or admin
+    if (admin) { const pc = h('section', { class: 'card', style: { marginBottom: '18px' } }); wrap.append(pc); proposalsCard(pc); }
     wrap.append(h('section', { class: 'card' }, h('h3', {}, icon('people', 16), 'Everyone'), list));
     const agentList = h('div', {});
     const agentCard = h('section', { class: 'card', style: { marginTop: '18px' }, hidden: true }, h('h3', {}, icon('sparkle', 16), 'AI agents'),
@@ -410,6 +412,79 @@
           h('div', { class: 'muted small' }, `Connected by ${a.user_name}${a.user_id === Nexa.state.user.id ? ' (you)' : ''} · ${a.kind === 'key' ? 'key' : 'signed in with Allow'} · ${a.last_used ? 'last used ' + timeAgo(a.last_used) : 'not used yet'}${a.status === 'paused' ? ' · ' + by : ''}`)),
         actions));
     }
+  }
+  // Proposed changes to people: from an AI agent (only what its person could do) or from Nexa's red-flag checks.
+  // Nothing changes until an owner or admin approves; approving runs the change as them, with the usual seat confirmation.
+  async function proposalsCard(card) {
+    let r;
+    try { r = await api.get('/api/admin/proposals'); } catch { card.hidden = true; return; }
+    clear(card);
+    const reload = () => proposalsCard(card);
+    const fromLine = (p) => (p.source === 'nexa'
+      ? `Nexa found: ${p.flag ? p.flag.label.toLowerCase() : 'a red flag'}`
+      : `Proposed by ${p.agent.name}, AI agent of ${p.for_user ? p.for_user.name : 'a former member'}`);
+    const approve = async (p, confirm) => {
+      try {
+        const out = await api.post(`/api/admin/proposals/${p.id}/approve`, confirm ? { confirm_seat: true } : {});
+        toast('Approved');
+        if (out.invite) {
+          const link = location.origin + out.invite.path;
+          modal({ title: 'Invite link ready', body: [h('p', { style: { margin: 0 } }, `Send this link to ${out.invite.email}. It works once and expires in ${out.invite.expiresInDays} days.`),
+            h('div', { class: 'copy-box' }, h('input', { class: 'input', readonly: true, value: link }), h('button', { class: 'btn', type: 'button', onclick: () => copyText(link) }, icon('copy', 16), 'Copy'))],
+          actions: [{ label: 'Done', kind: 'primary' }] });
+        }
+        people();
+      } catch (e) {
+        const sc = e.status === 409 && e.data && e.data.seat_confirm;
+        if (!sc || confirm) { fail(e); return; }
+        const cost = sc.total_cents ? `, so ${money(sc.total_cents)} a ${sc.interval}` : '';
+        const each = sc.cents ? ` Each seat is ${money(sc.cents)} a ${sc.interval}, and Stripe charges the difference for the rest of this ${sc.interval}.` : ' Stripe charges the difference for the rest of this billing period.';
+        if (await confirmBox('Add a Pro seat?', `${p.summary} adds a seat. The workspace goes to ${sc.seats} seats${cost}.${each}`, 'Add seat')) approve(p, true);
+      }
+    };
+    const reject = async (p) => {
+      const note = h('input', { class: 'input', placeholder: 'Optional: why, for the agent to see' });
+      modal({ title: 'Reject this change?', body: [h('p', { style: { margin: 0 } }, p.summary), h('label', { class: 'field' }, 'Note', note)],
+        actions: [{ label: 'Cancel' }, { label: 'Reject', kind: 'danger', submit: true, onClick: async () => {
+          try { await api.post(`/api/admin/proposals/${p.id}/reject`, { note: note.value }); toast('Rejected'); reload(); } catch (e) { fail(e); return false; }
+        } }] });
+    };
+    const settingsBtn = h('button', { class: 'btn sm', onclick: () => flagSettings(r.red_flags, r.limits, reload) }, icon('settings', 14), 'Red flags');
+    const scanBtn = h('button', { class: 'btn sm', onclick: async () => { try { const x = await api.post('/api/admin/proposals/scan', {}); toast(x.added ? `Found ${x.added} new ${x.added === 1 ? 'issue' : 'issues'}` : 'Nothing new found'); reload(); } catch (e) { fail(e); } } }, 'Check now');
+    card.append(h('h3', {}, icon('shield', 16), 'Waiting for approval', r.open.length ? h('span', { class: 'pill brand', style: { marginLeft: '8px' } }, String(r.open.length)) : null,
+      h('span', { class: 'grow' }), h('div', { class: 'row', style: { gap: '6px' } }, scanBtn, settingsBtn)),
+    h('p', { class: 'muted small', style: { marginTop: 0 } }, 'AI agents can propose changes to people, and Nexa proposes fixes for red flags it finds. Nothing changes until an owner or admin approves. Proposals expire after 7 days.'));
+    if (!r.open.length) card.append(h('p', { class: 'muted small', style: { margin: 0 } }, 'Nothing is waiting.'));
+    for (const p of r.open) {
+      const lead = p.source === 'agent' ? avatar({ id: p.agent.id || p.id, name: p.agent.name, photo_v: p.agent.photo_v, agent: true }) : h('span', { class: 'avatar' }, icon('shield', 16));
+      card.append(h('div', { class: 'person', style: { alignItems: 'flex-start' } }, lead,
+        h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, p.summary),
+          h('div', { class: 'muted small' }, `${fromLine(p)} · ${timeAgo(p.created_at)} · expires ${new Date(p.expires_at).toLocaleDateString()}`,
+            p.agent && (p.agent.paused || p.agent.removed) ? ` · agent ${p.agent.removed ? 'removed' : 'paused'}` : ''),
+          p.reason ? h('div', { class: 'small', style: { marginTop: '4px' } }, p.reason) : null),
+        h('div', { class: 'row', style: { gap: '6px' } }, h('button', { class: 'btn sm', onclick: () => reject(p) }, 'Reject'), h('button', { class: 'btn sm primary', onclick: () => approve(p) }, 'Approve'))));
+    }
+    if (r.recent.length) {
+      const box = h('details', { style: { marginTop: '10px' } }, h('summary', { class: 'muted small' }, 'Recently decided'));
+      for (const p of r.recent) box.append(h('div', { class: 'muted small', style: { padding: '4px 0' } }, `${p.status === 'approved' ? 'Approved' : p.status === 'rejected' ? 'Rejected' : 'Expired'}: ${p.summary}${p.decided_by && p.status !== 'expired' ? ' · ' + p.decided_by : ''}${p.note ? ' · "' + p.note + '"' : ''}`));
+      card.append(box);
+    }
+  }
+  function flagSettings(s, limits, done) {
+    const on = h('input', { type: 'checkbox', checked: s.enabled });
+    const num = (k) => h('input', { class: 'input', type: 'number', min: limits[k][0], max: limits[k][1], value: s[k], style: { width: '110px' } });
+    const f = { inactive_days: num('inactive_days'), max_admins: num('max_admins'), spike_per_hour: num('spike_per_hour'), new_files_per_day: num('new_files_per_day'), stale_invite_days: num('stale_invite_days') };
+    const row = (label, el, help) => h('label', { class: 'field' }, label, el, help ? h('span', { class: 'muted small' }, help) : null);
+    modal({ title: 'Red-flag checks', body: [
+      h('label', { class: 'check' }, on, 'Look for red flags and propose fixes'),
+      row('Inactive after (days)', f.inactive_days, 'People and AI agents with no sign-in or activity this long. Owners are never flagged.'),
+      row('Most owners and admins', f.max_admins),
+      row('Agent changes in one hour', f.spike_per_hour, 'Flags an agent above this, when it is also far above its usual rate.'),
+      row('New files an agent touches in a day', f.new_files_per_day, 'Files it never opened before, once it has a week of history.'),
+      row('Invite not accepted after (days)', f.stale_invite_days, 'Invite links expire after 7 days.')],
+    actions: [{ label: 'Cancel' }, { label: 'Save', kind: 'primary', submit: true, onClick: async () => {
+      try { await api.patch('/api/admin/red-flags', { enabled: on.checked, ...Object.fromEntries(Object.entries(f).map(([k, el]) => [k, +el.value])) }); toast('Saved'); done(); } catch (e) { fail(e); return false; }
+    } }] });
   }
   // The Pro plan, paid by card through Stripe Checkout. Shown only when the server has Stripe switched on.
   function planCard(s, owner) {

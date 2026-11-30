@@ -34,8 +34,10 @@ Every tool call runs as the person who connected the assistant and goes through 
 | `list_events` | Read the calendar |
 | `list_channels`, `read_channel` | Read the latest messages in chat channels the person is in |
 | `list_call_notes`, `read_call_notes`, `save_call_notes` | Read call notes and save them as a notes document |
+| `list_people` | List the people in the workspace, with their ids |
+| `propose_invite`, `propose_person_change`, `list_my_proposals` | Propose inviting someone, or changing a person's role, turning an account off or on, or fixing a name or job title. Nothing changes until an owner or admin approves it in Nexa |
 
-No assistant can send mail, post in chat, delete anything, change sharing or change settings. Each change an assistant makes is written to the activity log as `claude.<tool>`. Each person can make up to 240 requests a minute.
+No assistant can send mail, post in chat, delete anything, change sharing or change settings, and it can only propose changes to people (see Approve-first admin). Each change an assistant makes is written to the activity log as `claude.<tool>`. Each person can make up to 240 requests a minute.
 
 ## Call notes
 
@@ -66,6 +68,39 @@ Each AI assistant a person connects works as its own agent account, named for th
 
 Connections made before agent accounts become agents the first time the new version starts: one per app per person,
 and one per key.
+
+## Approve-first admin
+
+AI agents can help with admin work without being able to do it. An agent proposes a change to people, and an owner or
+admin approves or rejects it under **Waiting for approval** on the People page.
+
+- **What an agent can propose:** an invite, a role change, turning an account off or back on, or a new name or job
+  title. Only what the person it works for could do themselves: a member's agent can't propose role changes, and only
+  an owner's agent can propose making someone an admin. This is checked when it proposes and again on approval.
+- **Approving:** the change is made as the person who approves, through the same checks as doing it by hand, and is
+  written to the activity log with the agent that proposed it. Approving an invite shows the invite link to send. When
+  it adds a Pro seat, Nexa asks to confirm the new seat count and total first.
+- **No agent can approve:** the agent tools have no way to, and the approval routes refuse requests made by an agent,
+  even an owner's.
+- **Rejecting** can carry a note, which the agent sees with `list_my_proposals`. Proposals expire after 7 days. A
+  paused or removed agent's proposals can't be approved.
+
+### Red flags
+
+Nexa also looks for red flags when an admin opens the People page (at most every 10 minutes) or clicks **Check now**,
+and proposes a fix for each in the same queue. It never applies a fix on its own.
+
+| Red flag | Proposed fix |
+|---|---|
+| A person with no sign-in, activity log entry or chat message in 30 days (owners are never flagged) | Turn the account off, which frees its seat |
+| An agent not used in 30 days | Pause it, which frees its seat |
+| An agent whose person is turned off | Remove it |
+| More owners and admins than 3 | Make the admin who signed in least recently a member |
+| An agent making 100 or more changes in an hour, over five times its usual rate | Pause it |
+| An agent opening 25 or more files in a day that it never touched before, once it has a week of history | Pause it |
+| An invite not accepted after 5 days (invite links expire after 7) | Cancel it |
+
+Admins change every number, or turn the checks off, under **Red flags**. A rejected fix isn't proposed again for 30 days.
 
 ## Admin controls
 

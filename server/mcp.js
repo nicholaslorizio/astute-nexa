@@ -224,7 +224,7 @@ function makeInject(app) {
   };
 }
 
-function attachMcp({ store, auth, audit: logIt, HttpError, app, plan, filePerm, huddle, linkBase = '', workspaceName, getMeta, setMeta, callNotes = null, seatPrice = () => null }) {
+function attachMcp({ store, auth, audit: logIt, HttpError, app, plan, filePerm, huddle, linkBase = '', workspaceName, getMeta, setMeta, callNotes = null, seatPrice = () => null, proposals = null }) {
   // what an agent does is logged as the agent, on behalf of its person
   const audit = (req, action, target, detail) => logIt(req, action, target, req && req.user && req.user.agent ? { ...(detail || {}), agent: req.user.agent.id, agent_name: req.user.agent.name } : detail);
   const { one, all, run, tx, db } = store;
@@ -708,6 +708,15 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
     { name: 'list_channels', title: 'List chat channels', description: 'List the Huddle channels and direct messages the person is in.', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
     { name: 'read_channel', title: 'Read a chat channel', description: 'Read the latest messages in a Huddle channel the person is in.',
       inputSchema: { type: 'object', properties: { channel_id: str, limit: { type: 'number', description: 'How many of the latest messages, up to 60.' } }, required: ['channel_id'] }, annotations: { readOnlyHint: true } },
+    // approve-first admin: an agent proposes, a person approves in Nexa (server/proposals.js)
+    { name: 'list_people', title: 'List people', description: 'List the people in the workspace with their id, name, email, role and job title, and whether their account is on. Use the id to propose a change with propose_person_change.',
+      inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
+    { name: 'propose_invite', title: 'Propose inviting someone', description: 'Propose inviting a person to the workspace. Nothing happens until an owner or admin approves it in Nexa; then they get the invite link to send. Proposals expire after 7 days. Only works for changes the person you act for could make themselves. reason says why in one line.',
+      inputSchema: { type: 'object', properties: { email: str, role: { type: 'string', enum: ['admin', 'member', 'guest'] }, reason: str }, required: ['email', 'reason'] } },
+    { name: 'propose_person_change', title: 'Propose a change to a person', description: 'Propose changing someone\'s role, turning their account off or back on (status disabled or active), or fixing their name or job title. Nothing changes until an owner or admin approves it in Nexa. Proposals expire after 7 days. Only works for changes the person you act for could make themselves. Get user_id from list_people. reason says why in one line.',
+      inputSchema: { type: 'object', properties: { user_id: str, role: { type: 'string', enum: ['owner', 'admin', 'member', 'guest'] }, status: { type: 'string', enum: ['active', 'disabled'] }, name: str, title: str, reason: str }, required: ['user_id', 'reason'] } },
+    { name: 'list_my_proposals', title: 'List my proposals', description: 'See the people changes you proposed and whether each is waiting, approved, rejected (with the note) or expired.',
+      inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
   ];
   // Hints for clients that ask before acting (ChatGPT asks before tools that aren't read-only). Nothing here
   // deletes, and nothing reaches outside the workspace: mail is only ever saved as a draft.
@@ -861,6 +870,26 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
       const ch = r.channels || [];
       return ch.length ? ch.map((c) => `- ${c.kind === 'dm' ? 'Direct message with ' + ((c.people || []).map((p) => p.name).join(', ') || 'someone') : '#' + c.name} (id ${c.id}${c.unread ? ', ' + c.unread + ' unread' : ''})`).join('\n') : 'No channels.';
     },
+    async list_people(user) {
+      const r = await call(user, 'GET', '/api/users');
+      return (r.users || []).map((u) => `- ${u.name} (id ${u.id}, ${u.email}, ${u.role}${u.title ? ', ' + u.title : ''}${u.status === 'disabled' ? ', account turned off' : ''})`).join('\n') || 'No one yet.';
+    },
+    async propose_invite(user, a) {
+      if (!proposals) throw new Error('Proposals are not available here.');
+      const p = proposals.propose(user, 'invite', a);
+      return `Proposed: ${p.summary}. Nothing has changed yet: an owner or admin approves or rejects it on the People page in Nexa. It expires in 7 days. Proposal id ${p.id}.`;
+    },
+    async propose_person_change(user, a) {
+      if (!proposals) throw new Error('Proposals are not available here.');
+      const p = proposals.propose(user, 'person', a);
+      return `Proposed: ${p.summary}. Nothing has changed yet: an owner or admin approves or rejects it on the People page in Nexa. It expires in 7 days. Proposal id ${p.id}.`;
+    },
+    async list_my_proposals(user) {
+      if (!proposals) return 'Proposals are not available here.';
+      const r = proposals.listForAgent(user);
+      if (!r.length) return 'You have not proposed any changes.';
+      return r.map((p) => `- ${p.summary}: ${p.status === 'open' ? 'waiting for approval' : p.status}${p.decided_by ? ' by ' + p.decided_by : ''}${p.note ? ' (note: ' + p.note + ')' : ''} (id ${p.id})`).join('\n');
+    },
     async read_channel(user, a) {
       const r = await call(user, 'GET', `/api/channels/${encodeURIComponent(a.channel_id)}/messages`);
       const ms = (r.messages || []).slice(-Math.min(60, Math.max(1, +a.limit || 50)));
@@ -879,7 +908,7 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
         const want = msg.params && msg.params.protocolVersion;
         return ok({ protocolVersion: PROTOCOLS.includes(want) ? want : PROTOCOLS[0], capabilities: { tools: { listChanged: false } },
           serverInfo: { name: 'astute-nexa', title: `Astute Nexa: ${workspaceName()}`, version: PKG.version },
-          instructions: `You are connected to the Astute Nexa workspace "${workspaceName()}" as ${user.name} (${user.role}). Read with list_files, search and read_file. Make new files with create_file. To change an existing document, sheet or deck, use suggest_edit: a person reviews and accepts it in Nexa. Mail is only ever saved as a draft with draft_mail; never say mail was sent. For meeting notes, read a call with list_call_notes and read_call_notes, then save notes with save_call_notes.` });
+          instructions: `You are connected to the Astute Nexa workspace "${workspaceName()}" as ${user.name} (${user.role}). Read with list_files, search and read_file. Make new files with create_file. To change an existing document, sheet or deck, use suggest_edit: a person reviews and accepts it in Nexa. Mail is only ever saved as a draft with draft_mail; never say mail was sent. For meeting notes, read a call with list_call_notes and read_call_notes, then save notes with save_call_notes. You can't change people or settings: propose an invite or a change to a person with propose_invite or propose_person_change, and an owner or admin approves it in Nexa; never say a proposed change was made.` });
       }
       case 'ping': return ok({});
       case 'tools/list': return ok({ tools: TOOLS });
@@ -888,7 +917,13 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
         const h = HANDLERS[name];
         if (!h) return rpcError(msg.id, -32602, `Unknown tool: ${name}`);
         try {
-          const got = await h(user, (msg.params && msg.params.arguments) || {}, ctx);
+          const args = (msg.params && msg.params.arguments) || {};
+          const got = await h(user, args, ctx);
+          // which files an agent opens or works on, for the "outside its usual area" red flag
+          if (proposals && agentId(user)) {
+            const fid = args.file_id || (name === 'fetch' && !String(args.id || '').startsWith('channel:') ? args.id : null);
+            if (fid) proposals.touch(agentId(user), fid);
+          }
           const text = got && typeof got === 'object' ? got.text : got;
           if (!(TOOLS.find((t) => t.name === name).annotations || {}).readOnlyHint) {
             audit({ user, ip: null }, 'claude.' + name, msg.params.arguments && msg.params.arguments.file_id ? String(msg.params.arguments.file_id) : null);
