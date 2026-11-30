@@ -754,7 +754,10 @@ function createServer(opts = {}) {
   const guard = { on: () => !!(hooks.guard && hooks.guard.on()), before: async (...a) => { if (hooks.guard) await hooks.guard.before(...a); },
     after: (u, n, a, got) => (hooks.guard ? hooks.guard.after(u, n, a, got) : got) };
   attachMcp({ store, auth, audit, HttpError, app, plan, filePerm, huddle, linkBase, workspaceName, getMeta, setMeta, callNotes,
-    seatPrice: () => (hooks.seats ? hooks.seats.price() : null), proposals, guard });
+    seatPrice: () => (hooks.seats ? hooks.seats.price() : null), proposals, guard,
+    // more tools from the add-on, for the people it picks
+    extra: { tools: (u) => (hooks.mcp ? hooks.mcp.tools(u) : []), call: (u, n, a, c) => hooks.mcp.call(u, n, a, c),
+      instructions: (u) => (hooks.mcp && hooks.mcp.instructions ? hooks.mcp.instructions(u) : '') } });
   account = attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkBase, workspaceName, loginLimit,
     deleteWorkspace: opts.deleteWorkspace || null, cloudName: opts.cloud ? opts.cloud.name : null,
     onPaidPlan: () => getMeta('plan') === 'pro' && !!getMeta('stripe_customer') });

@@ -73,3 +73,35 @@ test('with an add-on, its routes, limits, settings, confirms and browser file ar
   assert.equal(held.body.seat_confirm.seats, 2);
   assert.equal((await owner.patch('/api/users/' + id, { role: 'member', confirm_seat: true })).status, 200);
 });
+
+test('an add-on can add AI tools for the people it picks, and they are logged like Nexa\'s own', async (t) => {
+  const addon = loadAddon({ NEXA_ADDON: FAKE });
+  const srv = await startServer({ addon, ...addon.fromEnv({}) });
+  t.after(() => srv.stop());
+  const owner = await setupOwner(srv);
+  const member = await addUser(srv, owner, 'mia@test.example', 'member', 'Mia Member');
+  const rpc = async (key, method, params) => {
+    const r = await fetch(srv.base + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+    return (await r.json()).result;
+  };
+  const ownerKey = (await owner.post('/api/claude/keys', { name: 'Claude' })).body.key;
+  const tools = (await rpc(ownerKey, 'tools/list')).tools;
+  assert.ok(tools.some((x) => x.name === 'fake_hello'));
+  assert.equal(tools.filter((x) => x.name === 'list_files').length, 1, 'a Nexa tool keeps its own name');
+  assert.equal(tools.find((x) => x.name === 'fake_hello').annotations.readOnlyHint, false);
+  assert.match((await rpc(ownerKey, 'initialize', {})).instructions, /Say hello with fake_hello\./);
+  const got = await rpc(ownerKey, 'tools/call', { name: 'fake_hello', arguments: { who: 'Ana' } });
+  assert.equal(got.isError, false);
+  assert.match(got.content[0].text, /^Hello Ana from /);
+  assert.deepEqual(got.structuredContent, { who: 'Ana' });
+  assert.ok(srv.store.one("SELECT 1 AS x FROM audit WHERE action = 'claude.fake_hello'"), 'the call is in the activity log');
+
+  // a member does not see the tool and cannot call it
+  const memberKey = (await member.post('/api/claude/keys', { name: 'Claude' })).body.key;
+  assert.ok(!(await rpc(memberKey, 'tools/list')).tools.some((x) => x.name === 'fake_hello'));
+  assert.doesNotMatch((await rpc(memberKey, 'initialize', {})).instructions, /fake_hello/);
+  const r = await fetch(srv.base + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + memberKey },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'fake_hello', arguments: {} } }) });
+  assert.match((await r.json()).error.message, /Unknown tool/);
+});
