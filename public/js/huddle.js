@@ -262,8 +262,9 @@
   // (see server/ice.js). Without TURN, people behind strict office, hotel or mobile networks can't connect.
   const FALLBACK_ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] };
   let iceCache = null;
-  async function loadIce() {
-    if (iceCache && Date.now() - iceCache.at < 6 * 3600 * 1000) return iceCache.cfg;
+  const CN = window.NexaCallNet;
+  async function loadIce(fresh) {
+    if (!fresh && iceCache && Date.now() - iceCache.at < 6 * 3600 * 1000) return iceCache.cfg;
     try {
       const r = await Promise.race([api.get('/api/call/ice'), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 5000))]);
       if (r && Array.isArray(r.iceServers) && r.iceServers.length) {
@@ -609,13 +610,13 @@
       if (C.peers.has(pid)) return C.peers.get(pid);
       let pc;
       try { pc = new RTCPeerConnection(C.ice); } catch { pc = new RTCPeerConnection(FALLBACK_ICE); }
-      const p = { pc, name: name || 'Guest', polite: Nexa.state.user.id > pid, makingOffer: false, ignore: false, queue: Promise.resolve(), restarts: 0, timers: {}, remote: null };
+      const p = { pc, name: name || 'Guest', polite: Nexa.state.user.id > pid, makingOffer: false, ignore: false, queue: Promise.resolve(), restarts: 0, timers: {}, remote: null, sid: CN.newSid(), remoteSid: null };
       C.peers.set(pid, p);
       this.tile(pid, p.name, null, false);
       this.status(pid, 'Connecting…');
       for (const tr of (C.screen || C.stream).getTracks()) pc.addTrack(tr, C.stream);
       if (C.screen) for (const tr of C.stream.getAudioTracks()) pc.addTrack(tr, C.stream);
-      const send = (data) => Nexa.rt.send({ t: 'call.signal', channel_id: C.cid, to: pid, data });
+      const send = (data) => Nexa.rt.send({ t: 'call.signal', channel_id: C.cid, to: pid, data: CN.wrap(p, data) });
       p.send = send;
       pc.onicecandidate = (e) => { if (e.candidate && C && C.peers.get(pid) === p) send({ candidate: e.candidate.toJSON ? e.candidate.toJSON() : e.candidate }); };
       pc.ontrack = (e) => {
@@ -660,14 +661,25 @@
       clearTimeout(p.timers.retry);
       p.timers.retry = setTimeout(() => { if (C && C.peers.get(pid) === p && !connected(p.pc)) this.restart(pid, p); }, 12000);
     },
-    giveUp(pid, p) {
-      if (!C || p.gaveUp) return;
+    async giveUp(pid, p) {
+      if (!C || p.gaveUp || C.peers.get(pid) !== p) return;
       p.gaveUp = true;
-      const why = !Nexa.rt.ws || Nexa.rt.ws.readyState !== 1 ? 'Your connection to Nexa dropped. Check your internet.'
-        : hasRelay() ? 'Check your internet connection, or try leaving and joining again.'
-          : 'Your network or theirs is blocking the call. Try a different Wi-Fi or mobile data.';
-      this.status(pid, `Can't connect to ${p.name}. ${why}`, true);
-      toast(`Can't connect to ${p.name}. ${why}`, 'bad');
+      const signaling = !!(Nexa.rt.ws && Nexa.rt.ws.readyState === 1);
+      const s = await CN.inspect(p.pc);
+      if (!C || C.peers.get(pid) !== p || connected(p.pc)) return;
+      const ex = CN.explain(s, { name: p.name, relay: hasRelay(), signaling });
+      Nexa.rt.send({ t: 'call.diag', channel_id: C.cid, data: { ...CN.diag(s, ex.code, 'member'), attempt: p.rebuilt ? 2 : 1 } });
+      if (!p.rebuilt && signaling) {
+        // once: start over with both browsers on fresh connections and fresh relay logins
+        this.status(pid, 'Reconnecting…');
+        p.send({ restart: true });
+        C.ice = await loadIce(true);
+        if (!C || C.peers.get(pid) !== p) return;
+        { const np = this.reset(pid, p.name); if (np) np.rebuilt = true; }
+        return;
+      }
+      this.status(pid, `Can't connect to ${p.name}. ${ex.text}`, true);
+      toast(`Can't connect to ${p.name}. ${ex.text}`, 'bad');
     },
     signal(m) {
       let p = C.peers.get(m.from);
@@ -677,10 +689,23 @@
         p = this.peer(m.from, m.name);
       }
       // handle one message at a time per person so answers and candidates never overtake each other
-      p.queue = p.queue.then(() => this.handleSignal(m.from, p, description, candidate));
+      p.queue = p.queue.then(() => this.handleSignal(m.from, p, description, candidate, m.data));
     },
-    async handleSignal(pid, p, description, candidate) {
+    async handleSignal(pid, p, description, candidate, data) {
       if (!C || C.peers.get(pid) !== p) return;
+      const what = CN.classify(p, data);
+      if (what === 'stale') return; // meant for a connection one of us already replaced
+      if (data && data.restart) { // they are starting over with us: start over too
+        if (data.sid) { const np = this.reset(pid, p.name); if (np) np.rebuilt = true; }
+        return;
+      }
+      if (what === 'rebuild') { // they replaced their connection: a connection can't switch partners, so replace ours
+        const np = this.reset(pid, p.name);
+        if (!np) return;
+        np.rebuilt = true;
+        np.queue = np.queue.then(() => this.handleSignal(pid, np, description, candidate, data));
+        return;
+      }
       const { pc } = p;
       try {
         if (description) {
@@ -689,6 +714,7 @@
           if (p.ignore) return;
           if (collision) await pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
           await pc.setRemoteDescription(description);
+          if (data && data.sid) p.remoteSid = data.sid;
           if (description.type === 'offer') { await setLocal(pc); p.send({ description: plain(pc.localDescription) }); }
         } else if (candidate) {
           try { await pc.addIceCandidate(candidate); } catch (err) { if (!p.ignore) console.warn('call candidate', err); }
