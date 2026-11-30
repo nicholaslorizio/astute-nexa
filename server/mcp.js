@@ -18,6 +18,7 @@ const net = require('node:net');
 const express = require('express');
 const A = require('./auth');
 const NexaFormula = require('../shared/formula.js');
+const NexaEmoji = require('../shared/emoji.js');
 const PKG = require('../package.json');
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -42,7 +43,8 @@ function htmlToText(html) {
     .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 function inlineMd(s) {
-  return esc(s)
+  // :shortcodes: become emoji, except inside `code`
+  return esc(s).split(/(`[^`]+`)/).map((p, i) => (i % 2 ? p : NexaEmoji.shortcodes(p))).join('')
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>')
@@ -539,7 +541,7 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
       inputSchema: { type: 'object', properties: { query: str }, required: ['query'] }, annotations: { readOnlyHint: true } },
     { name: 'read_file', title: 'Read a file', description: 'Read a document (as text, plus HTML when format is "html"), a sheet (every filled cell with its formula and value), or a deck (slides, text box ids and notes). Use the ids and exact text it shows when you suggest edits.',
       inputSchema: { type: 'object', properties: { file_id: str, format: { type: 'string', enum: ['text', 'html'] } }, required: ['file_id'] }, annotations: { readOnlyHint: true } },
-    { name: 'create_file', title: 'Create a file', description: 'Make a new file owned by the person. doc: content is Markdown or HTML. sheet: rows is a list of rows (each a list of values or =formulas) starting at A1, or cells is {"A1": "value"}. deck: slides is a list of {title, body (text or a list of bullet points), notes}. folder_id puts it in a folder.',
+    { name: 'create_file', title: 'Create a file', description: 'Make a new file owned by the person. doc: content is Markdown or HTML; in Markdown, :shortcodes: like :rocket: become emoji. sheet: rows is a list of rows (each a list of values or =formulas) starting at A1, or cells is {"A1": "value"}. deck: slides is a list of {title, body (text or a list of bullet points), notes}. folder_id puts it in a folder.',
       inputSchema: { type: 'object', properties: { kind: { type: 'string', enum: ['doc', 'sheet', 'deck'] }, title: str, content: str, rows: { type: 'array', items: { type: 'array' } }, cells: { type: 'object' },
         slides: { type: 'array', items: { type: 'object', properties: { title: str, body: {}, notes: str } } }, folder_id: str }, required: ['kind', 'title'] } },
     { name: 'suggest_edit', title: 'Suggest an edit', description: 'Suggest changes to an existing document, sheet or deck. Nothing changes until a person who can edit the file accepts it in Nexa, where they see each change. summary says what and why in one line. changes is a list of operations.\n'
@@ -549,13 +551,13 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
       inputSchema: { type: 'object', properties: { file_id: str, summary: str, changes: { type: 'array', items: { type: 'object' } } }, required: ['file_id', 'summary', 'changes'] } },
     { name: 'list_suggestions', title: 'List suggestions', description: 'See open suggested edits and comments on a file, and whether people accepted or rejected earlier suggestions.',
       inputSchema: { type: 'object', properties: { file_id: str }, required: ['file_id'] }, annotations: { readOnlyHint: true } },
-    { name: 'add_comment', title: 'Comment on a file', description: 'Add a comment to a file, shown to everyone who can open it, marked as from Claude for this person. quote is the text it is about.',
+    { name: 'add_comment', title: 'Comment on a file', description: 'Add a comment to a file, shown to everyone who can open it, marked as from Claude for this person. quote is the text it is about. Emoji work, typed as they are or as :shortcodes: like :tada:.',
       inputSchema: { type: 'object', properties: { file_id: str, body: str, quote: str }, required: ['file_id', 'body'] } },
     { name: 'list_mail', title: 'List mail', description: 'List mail in a Relay folder: inbox (default), sent, drafts, archive, starred.',
       inputSchema: { type: 'object', properties: { folder: { type: 'string', enum: ['inbox', 'sent', 'drafts', 'archive', 'starred'] }, query: str } }, annotations: { readOnlyHint: true } },
     { name: 'read_mail', title: 'Read a mail thread', description: 'Read every message in a mail thread, by the thread id from list_mail.',
       inputSchema: { type: 'object', properties: { thread_id: str }, required: ['thread_id'] }, annotations: { readOnlyHint: true } },
-    { name: 'draft_mail', title: 'Save a mail draft', description: 'Save a draft in the person\'s Relay drafts for them to check and send. It is never sent by Claude. body is Markdown or plain text. reply_to is a message id to answer.',
+    { name: 'draft_mail', title: 'Save a mail draft', description: 'Save a draft in the person\'s Relay drafts for them to check and send. It is never sent by Claude. body is Markdown or plain text, and can hold emoji, typed as they are or as :shortcodes: like :tada: or :white_check_mark:. reply_to is a message id to answer.',
       inputSchema: { type: 'object', properties: { to: { type: 'array', items: str }, cc: { type: 'array', items: str }, subject: str, body: str, reply_to: str }, required: ['subject', 'body'] } },
     { name: 'list_events', title: 'List calendar events', description: 'List Cadence events from start to end (ISO dates). Defaults to the next 14 days.',
       inputSchema: { type: 'object', properties: { start: str, end: str } }, annotations: { readOnlyHint: true } },
@@ -647,7 +649,7 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
     async add_comment(user, a) {
       const f = one('SELECT * FROM files WHERE id = ?', String(a.file_id || ''));
       if (!f || filePerm(user, f) === 'none') throw new Error('File not found.');
-      addComment(user, f, a, 'Claude');
+      addComment(user, f, { ...a, body: NexaEmoji.shortcodes(a.body) }, 'Claude');
       return `Comment added to "${f.title}".`;
     },
     async list_mail(user, a) {
@@ -663,7 +665,7 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
     },
     async draft_mail(user, a) {
       const list = (v) => (Array.isArray(v) ? v : v ? String(v).split(/[,;]/) : []).map((x) => String(x).trim()).filter(Boolean).join(', ');
-      await call(user, 'POST', '/api/mail', { draft: true, to: list(a.to), cc: list(a.cc), subject: a.subject, body_html: toDocHtml(a.body || ''), reply_to: a.reply_to || undefined });
+      await call(user, 'POST', '/api/mail', { draft: true, to: list(a.to), cc: list(a.cc), subject: NexaEmoji.shortcodes(a.subject), body_html: toDocHtml(a.body || ''), reply_to: a.reply_to || undefined });
       audit({ user, ip: null }, 'claude.mail_drafted', null, { subject: String(a.subject || '').slice(0, 120) });
       return `Saved the draft "${a.subject}" in ${user.name}'s Relay drafts. It has not been sent: they check it and click Send.`;
     },

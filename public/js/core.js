@@ -275,6 +275,34 @@ function menu(anchor, items) {
   setTimeout(() => document.addEventListener('mousedown', off, true), 0);
   return m;
 }
+/** A grid of emoji with a search box. onPick gets the emoji; the picker stays open for more until a click outside. */
+function emojiPicker(anchor, onPick) {
+  $$('.menu').forEach((x) => x.remove());
+  const list = (window.NexaEmoji && NexaEmoji.LIST) || [];
+  const grid = h('div', { class: 'emoji-grid', role: 'listbox', 'aria-label': 'Emoji' });
+  const draw = (q) => {
+    clear(grid);
+    q = String(q || '').trim().toLowerCase().replace(/^:|:$/g, '');
+    const hits = list.filter(([, code, words]) => !q || code.includes(q) || words.includes(q));
+    for (const [e, code] of hits) grid.append(h('button', { type: 'button', role: 'option', title: ':' + code + ':', 'aria-label': code.replace(/_/g, ' '), onmousedown: (ev) => ev.preventDefault(), onclick: () => onPick(e) }, e));
+    if (!hits.length) grid.append(h('div', { class: 'muted small', style: { gridColumn: '1 / -1', padding: '8px' } }, 'No emoji match.'));
+  };
+  const pop = h('div', { class: 'menu emoji-pop' });
+  const close = () => { pop.remove(); document.removeEventListener('mousedown', off, true); };
+  const search = h('input', { class: 'input', placeholder: 'Search emoji', 'aria-label': 'Search emoji', oninput: (e) => draw(e.target.value),
+    onkeydown: (e) => { if (e.key === 'Escape') close(); if (e.key === 'Enter') { e.preventDefault(); const b = grid.querySelector('button'); if (b) b.click(); } } });
+  pop.append(search, grid);
+  draw('');
+  document.body.append(pop);
+  const r = anchor.getBoundingClientRect();
+  const mw = pop.offsetWidth, mh = pop.offsetHeight;
+  let left = r.left; if (left + mw > innerWidth - 8) left = Math.max(8, r.right - mw);
+  let top = r.bottom + 4; if (top + mh > innerHeight - 8) top = Math.max(8, r.top - mh - 4);
+  Object.assign(pop.style, { left: left + 'px', top: top + 'px' });
+  function off(e) { if (!pop.contains(e.target) && !anchor.contains(e.target)) close(); }
+  setTimeout(() => document.addEventListener('mousedown', off, true), 0);
+  return pop;
+}
 function download(url) { const a = h('a', { href: url, download: '' }); document.body.append(a); a.click(); a.remove(); }
 function pickFile(accept, multiple = false) {
   return new Promise((resolve) => {
@@ -370,4 +398,4 @@ function applyTheme(t) { if (t === 'system') document.documentElement.removeAttr
 try { const t = localStorage.getItem('nexa-theme'); if (t && t !== 'system') document.documentElement.dataset.theme = t; } catch { /* ignore */ }
 
 Object.assign(Nexa, { h, $, $$, clear, svg, icon, ICONS, APPS, KIND_APP, appById, appIcon, fileIcon, fileRoute, logo, api, ApiError, pad, timeAgo, fmtTime, fmtDate, fmtSize,
-  initials, avatar, userById, debounce, uid, escapeHtml, toast, fail, modal, confirmBox, promptBox, menu, download, pickFile, readAsDataURL, copyText, applyTheme, hueFor });
+  initials, avatar, userById, debounce, uid, escapeHtml, toast, fail, modal, confirmBox, promptBox, menu, download, pickFile, readAsDataURL, copyText, applyTheme, hueFor, emojiPicker });

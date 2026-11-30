@@ -22,6 +22,18 @@ Both work on Free and Pro. Free can email 25 outside addresses a day per workspa
   `abc123+acme.k7m2p9q4rt@cloudmailin.net`, shown in Relay under the folders. Mail to it,
   and replies to mail they sent, land in their Relay inbox. Replies join the right conversation.
   Attachments are saved to their **Mail attachments** folder in Vault.
+- **Huddle call links.** The video button in Relay's compose window adds a link to a new private call
+  room. Anyone with the link joins from their browser with no account. The room shows up in the
+  sender's Huddle, where they join when it's time. The link works for 7 days and stops a little
+  after a call it was used in ends.
+- **Calendar invites.** When a Cadence event has guests outside the workspace, each guest gets an
+  email with the event as `invite.ics` (`METHOD:REQUEST`), a **Join the video call** button for
+  Huddle events, and **Yes**, **Maybe** and **No** buttons. The invite's organizer is the person's
+  Relay address, so when a guest answers in Google Calendar, Outlook or Apple Calendar, the answer
+  (`METHOD:REPLY`) comes back through the receiving service and Cadence marks it. Changes go out as
+  updates with a higher `SEQUENCE`, a guest taken off the list gets a cancellation, and deleting the
+  event cancels it for everyone. Each guest counts as one outside email toward the daily limit.
+  Taking a guest off a video-call event ends its guest link and sends the others a new one.
 - **Safety.** The receiving service must send the secret in the webhook address, or Nexa refuses the
   mail. Who the mail is for is read from the address it was delivered to, not from what the sender
   wrote. HTML mail is cleaned, pictures from outside stay hidden until the reader shows them, mail
@@ -164,6 +176,20 @@ as whoever added the domain; pick someone else or nobody on the card. Forwarded 
 the receiving service's monthly allowance (10,000 on CloudMailin's free plan, 100 on Postmark's),
 and CloudMailin's free plan takes messages up to 512 KB. Without `NEXA_INBOUND_ADDRESS` set, the
 card says receiving isn't set up, and domain addresses can still send.
+
+### How invites look with Brevo
+
+Brevo's web API can only send an invite as a file, not as the calendar part of the email that
+Gmail and Outlook show as an invite card. So on Render's free plan:
+
+- **Apple Calendar and Outlook** open `invite.ics` as an invite you can accept.
+- **Gmail** shows `invite.ics` as an attachment; opening it adds the event to Google Calendar.
+- **The Yes, Maybe and No buttons** in the email work everywhere, and are the surest way for a
+  guest to answer. They open a Nexa page, and the answer is saved only when the guest presses one.
+
+Sending through SMTP (`NEXA_SMTP_URL`) instead adds the invite as a proper calendar part, so Gmail
+and Outlook show their own invite card with Yes, Maybe and No. Brevo's SMTP relay also listens on
+port 2525, which some hosts that block the usual mail ports leave open; that is untested on Render.
 
 ### What a paid plan would add
 

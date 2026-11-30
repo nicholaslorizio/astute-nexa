@@ -11,6 +11,7 @@ const crypto = require('node:crypto');
 const { sanitizeDocHtml, plainText } = require('./sanitize');
 const TZ = require('./tz');
 const { normalizeInbound } = require('./inbound-format');
+const INV = require('./invites');
 
 const DAY = 86400000;
 
@@ -18,7 +19,8 @@ const ATTACH_OUT_MAX = 10 * 1024 * 1024; // what most mail servers accept, count
 const ALIAS = /^[a-z0-9]{6,24}$/;
 
 function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, smtpUrl, smtpFrom, transport: injected = null, inbound = null,
-  mailbox = null, plan = null, insertFile = null, vaultRef = () => null, maxUpload = 100 * 1024 * 1024, domains = null }) {
+  mailbox = null, plan = null, insertFile = null, vaultRef = () => null, maxUpload = 100 * 1024 * 1024, domains = null,
+  siteUrl = (req) => `${req.protocol}://${req.get('host')}`, linkBase = '' }) {
   const { one, all, run, tx } = store;
   let transport = injected;
   if (!transport && smtpUrl) {
@@ -51,6 +53,25 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
 
   const splitAddrs = (v) => (Array.isArray(v) ? v : String(v || '').split(/[,;]/)).map((s) => String(s).trim()).filter(Boolean).slice(0, 100);
   const validAddr = (a) => A.validEmail(a);
+
+  // Who outside mail from this person comes from, and where replies go. On Pro, someone with an address on
+  // the workspace's own domain sends from it; otherwise replies come back to their Relay address.
+  function senderFor(user) {
+    const own = domains ? domains.fromFor(user) : null;
+    const replyTo = own || addressFor(user.id) || user.email;
+    const name = String(user.name).replace(/["\\\r\n]/g, '');
+    const fallbackFrom = smtpFrom ? `"${name}" <${smtpFrom}>` : `"${name}" <${user.email}>`;
+    return { own, replyTo, fallbackFrom, from: own ? `"${name}" <${own}>` : fallbackFrom };
+  }
+  async function sendOut(msg, sender, req, ref) {
+    try { await transport.sendMail(msg); } catch (e) {
+      // If the mail service won't send from the domain address (say, it wants each sender added by hand),
+      // the mail still goes, from the workspace's usual address, with replies still coming back to the domain.
+      if (!sender.own || !/sender/i.test(String(e && e.message))) throw e;
+      await transport.sendMail({ ...msg, from: sender.fallbackFrom });
+      audit(req, 'mail.domain_sender_refused', ref, { address: sender.own, why: String(e.message).slice(0, 200) });
+    }
+  }
 
   // ---------- Relay ----------
   function mailRow(m, box) {
@@ -189,23 +210,13 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
           if (f.kind === 'upload' && f.blob && total + f.blob.length <= ATTACH_OUT_MAX) { total += f.blob.length; attachments.push({ filename: f.title, content: Buffer.from(f.blob), contentType: f.mime || undefined }); }
           else left.push(f.title);
         }
-        // On Pro, someone with an address on the workspace's own domain sends from it, and replies come back to it.
-        const own = domains ? domains.fromFor(req.user) : null;
-        const replyTo = own || addressFor(req.user.id) || req.user.email;
-        const name = String(req.user.name).replace(/["\\\r\n]/g, '');
-        const fallbackFrom = smtpFrom ? `"${name}" <${smtpFrom}>` : `"${name}" <${req.user.email}>`;
-        const msg = { from: own ? `"${name}" <${own}>` : fallbackFrom, replyTo,
+        const sender = senderFor(req.user);
+        const msg = { from: sender.from, replyTo: sender.replyTo,
           to: to.filter((a) => external.includes(a)), cc: cc.filter((a) => external.includes(a)), bcc: bcc.filter((a) => external.includes(a)),
           subject: subject || '(no subject)', html: body, messageId: msgId, attachments,
           ...(parentMsgId ? { inReplyTo: parentMsgId, references: [parentMsgId] } : {}) };
         try {
-          try { await transport.sendMail(msg); } catch (e) {
-            // If the mail service won't send from the domain address (say, it wants each sender added by hand),
-            // the mail still goes, from the workspace's usual address, with replies still coming back to the domain.
-            if (!own || !/sender/i.test(String(e && e.message))) throw e;
-            await transport.sendMail({ ...msg, from: fallbackFrom });
-            audit(req, 'mail.domain_sender_refused', mid, { address: own, why: String(e.message).slice(0, 200) });
-          }
+          await sendOut(msg, sender, req, mid);
           run("UPDATE mail_messages SET external_status = 'sent' WHERE id = ?", mid);
           addToday('mail_out_day', external.length);
           if (left.length) return res.status(201).json({ id: mid, thread_id: threadId, not_attached: left, inside, emailed: external });
@@ -245,6 +256,22 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
     res.json({ ok: true });
   });
 
+  // A Huddle call link to put in an email. It opens a new private call room, so each email's guests only
+  // meet the people from that email. The room shows up in Huddle for the sender, who joins the call there.
+  // The link works for a week, and stops a little after a call it was used in ends.
+  const RELAY_LINK_TTL = 7 * DAY;
+  app.post('/api/mail/call-link', auth.requireUser, (req, res) => {
+    const L = huddle.links;
+    if (!L) throw new HttpError(404, 'Calls are not available here.');
+    L.mayMakeLinks(req.user);
+    if (!L.linkMade(req.user.id)) throw new HttpError(429, 'Too many call links. Wait a while, then try again.');
+    const subject = plainText((req.body || {}).subject, 120).replace(/\s+/g, ' ').trim();
+    const room = L.makeRoom({ ownerId: req.user.id, prefix: 'call', topic: subject ? `Call: ${subject}` : 'Call from Relay' });
+    const l = L.makeLink(room.id, req.user.id, { ttlMs: RELAY_LINK_TTL });
+    audit(req, 'call.link_made', room.id, { from: 'relay' });
+    res.json({ url: siteUrl(req) + l.path, path: l.path, channel_id: room.id, channel_name: room.name, expiresAt: l.expiresAt });
+  });
+
   // ---------- Cadence ----------
   function eventRow(e, uid) {
     const attendees = all('SELECT a.addr, a.user_id, a.response, u.name FROM event_attendees a LEFT JOIN users u ON u.id = a.user_id WHERE a.event_id = ?', e.id);
@@ -252,7 +279,10 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
     const mine = attendees.find((a) => a.user_id === uid);
     return { id: e.id, title: e.title, description: e.description, location: e.location, start_at: e.start_at, end_at: e.end_at, all_day: !!e.all_day,
       recurrence: e.recurrence, repeat_until: e.repeat_until, tz: e.tz || null, color: e.color, huddle: !!e.huddle, owner_id: e.owner_id, owner_name: owner && owner.name,
-      owner_email: owner && owner.email, attendees, my_response: e.owner_id === uid ? 'owner' : (mine ? mine.response : null), can_edit: e.owner_id === uid };
+      owner_email: owner && owner.email, attendees: attendees.map((a) => ({ ...a, outside: !a.user_id })), my_response: e.owner_id === uid ? 'owner' : (mine ? mine.response : null),
+      can_edit: e.owner_id === uid, call_channel: e.call_channel || null,
+      // only the organizer sees the guest link; guests get it in their invite
+      call_path: e.owner_id === uid && e.call_token && huddle.links && huddle.links.linkLive(e.call_token) ? huddle.links.linkPath(e.call_token) : null };
   }
   function visibleEvent(req, id) {
     const e = one('SELECT * FROM events WHERE id = ?', id);
@@ -334,43 +364,157 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
       all_day: b.all_day ? 1 : 0, repeat_until: b.repeat_until ? +b.repeat_until : null, tz: TZ.validTz(b.tz) ? b.tz : null, color: typeof b.color === 'string' ? b.color.slice(0, 9) : null, huddle: b.huddle ? 1 : 0 };
   }
 
-  app.post('/api/events', auth.requireUser, (req, res) => {
-    const v = readEventBody(req.body || {});
+  // ---------- invites to people outside the workspace ----------
+  // Outside guests get a standard calendar invite by email (see invites.js), with a Huddle call link when the
+  // event is a video call. Answers come back to the organizer's Relay address, or through the Yes/Maybe/No page.
+  function rsvpSecret() {
+    let s = metaGet('rsvp_secret');
+    if (!s) { s = crypto.randomBytes(32).toString('base64url'); metaSet('rsvp_secret', s); }
+    return s;
+  }
+  const outsideOf = (eventId) => all('SELECT addr, response FROM event_attendees WHERE event_id = ? AND user_id IS NULL', eventId);
+  const insideOf = (eventId) => all('SELECT user_id FROM event_attendees WHERE event_id = ? AND user_id IS NOT NULL', eventId).map((r) => r.user_id);
+  // when the event's last meeting ends; a repeat with no end date keeps its link for a bit over a year
+  const lastEnd = (e) => (e.recurrence === 'none' ? e.end_at : e.repeat_until ? e.repeat_until + (e.end_at - e.start_at) : Date.now() + 400 * DAY);
+  const MATERIAL = ['title', 'description', 'location', 'start_at', 'end_at', 'all_day', 'recurrence', 'repeat_until', 'tz', 'huddle'];
+
+  /**
+   * A video-call event gets its own private Huddle channel (the organizer and the people from the workspace
+   * it invites), and, when outside guests are invited, a guest link that works until a day after the last meeting.
+   * Returns the guest link's full address, or null.
+   */
+  function syncCall(req, e, { newLink = false } = {}) {
+    const L = huddle.links;
+    if (!L) return null;
+    if (!e.huddle) {
+      if (e.call_channel) L.archiveRoom(e.call_channel);
+      run('UPDATE events SET call_channel = NULL, call_token = NULL WHERE id = ?', e.id);
+      return null;
+    }
+    let cid = e.call_channel;
+    const room = cid && one('SELECT archived FROM channels WHERE id = ?', cid);
+    if (!room || room.archived) {
+      cid = L.makeRoom({ ownerId: e.owner_id, memberIds: insideOf(e.id), prefix: e.title, topic: `Call for ${e.title}` }).id;
+      run('UPDATE events SET call_channel = ?, call_token = NULL WHERE id = ?', cid, e.id);
+      e.call_token = null;
+    } else L.addToRoom(cid, insideOf(e.id));
+    if (!outsideOf(e.id).length) return null;
+    try { L.mayMakeLinks(req.user); } catch { return null; }
+    const until = lastEnd(e) + DAY;
+    let token = e.call_token;
+    if (token && (newLink || !L.linkLive(token))) { L.endLinkToken(token); token = null; }
+    if (token) L.setLinkExpiry(token, until);
+    else {
+      token = L.makeLink(cid, e.owner_id, { ttlMs: Math.max(until - Date.now(), DAY), reusable: true }).token;
+      run('UPDATE events SET call_token = ? WHERE id = ?', token, e.id);
+    }
+    return siteUrl(req) + L.linkPath(token);
+  }
+
+  /**
+   * Emails an invite (REQUEST) or a cancellation (CANCEL) to each outside guest in `to`, one mail each so
+   * each gets their own answer buttons. Returns { sent, failed, skipped } for Cadence to show.
+   */
+  async function emailInvites(req, e, { method = 'REQUEST', to, callUrl = null, updated = false }) {
+    const out = { sent: [], failed: [], skipped: null };
+    if (!to.length) return out;
+    if (!transport) { out.skipped = 'Outside email isn\'t set up on this workspace, so outside guests weren\'t emailed.'; return out; }
+    if (req.user.role === 'guest' || (plan && !plan.allows('outside_mail', req.user))) { out.skipped = 'Your role can\'t email people outside this workspace, so outside guests weren\'t emailed.'; return out; }
+    if (mailCap() && usedToday('mail_out_day') + to.length > mailCap()) {
+      out.skipped = `This workspace can email ${mailCap()} outside addresses a day and has ${Math.max(0, mailCap() - usedToday('mail_out_day'))} left today, so outside guests weren't emailed.`;
+      return out;
+    }
+    const sender = senderFor(req.user);
+    const organizer = { name: req.user.name, email: sender.replyTo };
+    const everyone = all('SELECT a.addr, a.response, u.name FROM event_attendees a LEFT JOIN users u ON u.id = a.user_id WHERE a.event_id = ?', e.id);
+    // a cancellation for someone taken off the guest list names only them
+    const attendees = method === 'CANCEL' ? to : everyone;
+    const ics = INV.inviteIcs(e, { method, organizer, attendees, callUrl });
+    const subject = (method === 'CANCEL' ? 'Cancelled: ' : updated ? 'Updated invitation: ' : 'Invitation: ') + e.title;
+    for (const g of to) {
+      const rsvpUrl = method === 'CANCEL' ? null : `${siteUrl(req)}${linkBase}/rsvp/${e.id}/${INV.rsvpToken(rsvpSecret(), e.id, g.addr)}`;
+      const html = INV.inviteHtml(e, { method, organizerName: req.user.name, callUrl: method === 'CANCEL' ? null : callUrl, rsvpUrl, updated });
+      const msg = { from: sender.from, replyTo: sender.replyTo, to: g.addr, subject, html, messageId: `<${A.id('inv')}@${idDomain()}>`,
+        icalEvent: { method, filename: 'invite.ics', content: ics } };
+      try { await sendOut(msg, sender, req, e.id); out.sent.push(g.addr); addToday('mail_out_day', 1); }
+      catch (err) { out.failed.push(g.addr); audit(req, 'event.invite_failed', e.id, { to: g.addr, why: String(err && err.message).slice(0, 200) }); }
+    }
+    if (out.sent.length) audit(req, method === 'CANCEL' ? 'event.cancel_sent' : 'event.invite_sent', e.id, { count: out.sent.length });
+    return out;
+  }
+  const mergeResults = (...rs) => ({ sent: rs.flatMap((r) => r.sent), failed: rs.flatMap((r) => r.failed), skipped: rs.map((r) => r.skipped).find(Boolean) || null });
+
+  app.post('/api/events', auth.requireUser, wrap(async (req, res) => {
+    const b = req.body || {};
+    const v = readEventBody(b);
     const eid = A.id('ev');
     const now = Date.now();
     let invited = [];
     tx(() => {
       run(`INSERT INTO events (id, owner_id, title, description, location, start_at, end_at, all_day, recurrence, repeat_until, tz, color, huddle, created_at, updated_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, eid, req.user.id, v.title, v.description, v.location, v.start, v.end, v.all_day, v.recurrence, v.repeat_until, v.tz, v.color, v.huddle, now, now);
-      invited = saveAttendees(eid, (req.body || {}).attendees, req.user.id);
+      invited = saveAttendees(eid, b.attendees, req.user.id);
     });
+    const e = one('SELECT * FROM events WHERE id = ?', eid);
+    const callUrl = syncCall(req, e);
     for (const uid of invited) huddle.sendTo(uid, { t: 'event.invite', from: req.user.name, title: v.title, id: eid });
     audit(req, 'event.created', eid, { attendees: invited.length });
-    res.status(201).json({ event: eventRow(one('SELECT * FROM events WHERE id = ?', eid), req.user.id) });
-  });
+    const invites = b.notify === false ? null : await emailInvites(req, e, { to: outsideOf(eid), callUrl });
+    res.status(201).json({ event: eventRow(one('SELECT * FROM events WHERE id = ?', eid), req.user.id), invites });
+  }));
 
-  app.patch('/api/events/:id', auth.requireUser, (req, res) => {
+  app.patch('/api/events/:id', auth.requireUser, wrap(async (req, res) => {
     const e = visibleEvent(req, req.params.id);
     if (e.owner_id !== req.user.id) throw new HttpError(403, 'Only the organizer can change this event.');
-    const v = readEventBody({ ...eventRow(e, req.user.id), ...req.body });
+    const b = req.body || {};
+    const v = readEventBody({ ...eventRow(e, req.user.id), ...b });
+    const before = new Map(outsideOf(e.id).map((g) => [g.addr.toLowerCase(), g]));
     let invited = [];
+    const next = { title: v.title, description: v.description, location: v.location, start_at: v.start, end_at: v.end, all_day: v.all_day,
+      recurrence: v.recurrence, repeat_until: v.repeat_until, tz: v.tz, huddle: v.huddle };
+    const changed = MATERIAL.some((k) => String(e[k] ?? '') !== String(next[k] ?? ''));
     tx(() => {
-      run(`UPDATE events SET title = ?, description = ?, location = ?, start_at = ?, end_at = ?, all_day = ?, recurrence = ?, repeat_until = ?, tz = ?, color = ?, huddle = ?, updated_at = ? WHERE id = ?`,
-        v.title, v.description, v.location, v.start, v.end, v.all_day, v.recurrence, v.repeat_until, v.tz, v.color, v.huddle, Date.now(), e.id);
-      if (req.body.attendees !== undefined) invited = saveAttendees(e.id, req.body.attendees, req.user.id);
+      run(`UPDATE events SET title = ?, description = ?, location = ?, start_at = ?, end_at = ?, all_day = ?, recurrence = ?, repeat_until = ?, tz = ?, color = ?, huddle = ?, updated_at = ?, seq = seq + ? WHERE id = ?`,
+        v.title, v.description, v.location, v.start, v.end, v.all_day, v.recurrence, v.repeat_until, v.tz, v.color, v.huddle, Date.now(), changed ? 1 : 0, e.id);
+      if (b.attendees !== undefined) invited = saveAttendees(e.id, b.attendees, req.user.id);
     });
+    const after = outsideOf(e.id);
+    const afterSet = new Set(after.map((g) => g.addr.toLowerCase()));
+    const removed = [...before.values()].filter((g) => !afterSet.has(g.addr.toLowerCase()));
+    const added = after.filter((g) => !before.has(g.addr.toLowerCase()));
+    const kept = after.filter((g) => before.has(g.addr.toLowerCase()));
+    const fresh = one('SELECT * FROM events WHERE id = ?', e.id);
+    // Someone taken off the guest list still has the old link, so it stops and the others get a new one.
+    const oldUrl = e.call_token && huddle.links && huddle.links.linkLive(e.call_token) ? siteUrl(req) + huddle.links.linkPath(e.call_token) : null;
+    const callUrl = syncCall(req, fresh, { newLink: removed.length > 0 });
+    const linkChanged = !!oldUrl && callUrl !== oldUrl;
     for (const uid of invited) huddle.sendTo(uid, { t: 'event.invite', from: req.user.name, title: v.title, id: e.id });
-    res.json({ event: eventRow(one('SELECT * FROM events WHERE id = ?', e.id), req.user.id) });
-  });
+    let invites = null;
+    if (b.notify !== false) {
+      // a cancellation needs a newer SEQUENCE than the invite it takes back
+      if (removed.length && !changed) run('UPDATE events SET seq = seq + 1 WHERE id = ?', e.id);
+      const now = one('SELECT * FROM events WHERE id = ?', e.id);
+      const toUpdate = changed || linkChanged ? kept : [];
+      invites = mergeResults(
+        await emailInvites(req, now, { method: 'CANCEL', to: removed }),
+        await emailInvites(req, now, { to: added, callUrl }),
+        await emailInvites(req, now, { to: toUpdate, callUrl, updated: true }));
+    }
+    res.json({ event: eventRow(one('SELECT * FROM events WHERE id = ?', e.id), req.user.id), invites });
+  }));
 
-  app.delete('/api/events/:id', auth.requireUser, (req, res) => {
+  app.delete('/api/events/:id', auth.requireUser, wrap(async (req, res) => {
     const e = visibleEvent(req, req.params.id);
     if (e.owner_id !== req.user.id) throw new HttpError(403, 'Only the organizer can cancel this event.');
     const attendees = all('SELECT user_id FROM event_attendees WHERE event_id = ? AND user_id IS NOT NULL', e.id);
+    const guests = outsideOf(e.id);
+    if (huddle.links && e.call_channel) huddle.links.archiveRoom(e.call_channel);
     run('DELETE FROM events WHERE id = ?', e.id);
     for (const a of attendees) huddle.sendTo(a.user_id, { t: 'event.cancelled', title: e.title });
-    res.json({ ok: true });
-  });
+    const invites = (req.query.notify === '0' || (req.body || {}).notify === false) ? null
+      : await emailInvites(req, { ...e, seq: (e.seq || 0) + 1 }, { method: 'CANCEL', to: guests });
+    res.json({ ok: true, invites });
+  }));
 
   app.post('/api/events/:id/rsvp', auth.requireUser, (req, res) => {
     const e = visibleEvent(req, req.params.id);
@@ -423,6 +567,48 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
     res.json({ imported: evs.length });
   });
 
+  // ---------- answering an invite from the email's Yes, Maybe and No buttons ----------
+  // The link opens a page with buttons; the answer is saved only when one is pressed (a POST), so mail
+  // scanners that open every link can't answer for the guest.
+  const rsvpLimit = A.rateLimiter(60, 15 * 60 * 1000);
+  const ANSWERS = { accepted: 'Yes, I\'ll be there', tentative: 'Maybe', declined: 'No, I can\'t make it' };
+  const pageEsc = (x) => String(x ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  function rsvpGuest(req) {
+    if (!rsvpLimit(req.ip)) throw new HttpError(429, 'Too many tries. Wait a few minutes.');
+    const e = one('SELECT * FROM events WHERE id = ?', String(req.params.eid));
+    const token = String(req.params.token);
+    const g = e && outsideOf(e.id).find((a) => INV.sameToken(INV.rsvpToken(rsvpSecret(), e.id, a.addr), token));
+    if (!g) throw new HttpError(404, 'This invite link isn\'t valid any more. The event may have been cancelled or changed.');
+    return { e, g };
+  }
+  function rsvpPage(res, { e, g, note = '', pick = null }) {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Robots-Tag', 'noindex');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    const owner = one('SELECT name FROM users WHERE id = ?', e.owner_id);
+    const btn = (r) => `<button name="r" value="${r}" style="display:block;width:100%;margin:8px 0;padding:12px;border-radius:8px;border:1px solid #ccc;font:inherit;cursor:pointer;${(pick || g.response) === r ? 'background:#2563eb;color:#fff;border-color:#2563eb' : 'background:#fff'}">${ANSWERS[r]}</button>`;
+    res.type('html').send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>${pageEsc(e.title)}</title></head><body style="font:16px/1.5 system-ui,sans-serif;max-width:420px;margin:40px auto;padding:0 16px;color:#111">
+<p style="color:#666;margin:0">${pageEsc(owner ? owner.name : 'Someone')} invited ${pageEsc(g.addr)}</p>
+<h1 style="font-size:22px;margin:4px 0 8px">${pageEsc(e.title)}</h1><p style="margin:0 0 16px">${pageEsc(INV.whenText(e))}</p>
+${note ? `<p style="padding:10px 12px;background:#ecfdf5;border-radius:8px">${pageEsc(note)}</p>` : ''}
+<form method="post">${btn('accepted')}${btn('tentative')}${btn('declined')}</form></body></html>`);
+  }
+  const formBody = require('express').urlencoded({ extended: false, limit: '4kb' });
+  app.get('/rsvp/:eid/:token', (req, res) => {
+    const x = rsvpGuest(req);
+    rsvpPage(res, { ...x, pick: ANSWERS[req.query.r] ? req.query.r : null });
+  });
+  app.post('/rsvp/:eid/:token', formBody, (req, res) => {
+    const x = rsvpGuest(req);
+    const r = String((req.body || {}).r || '');
+    if (!ANSWERS[r]) throw new HttpError(400, 'Pick Yes, Maybe or No.');
+    run('UPDATE event_attendees SET response = ? WHERE event_id = ? AND addr = ? AND user_id IS NULL', r, x.e.id, x.g.addr);
+    huddle.sendTo(x.e.owner_id, { t: 'event.rsvp', from: x.g.addr, title: x.e.title, response: r });
+    audit({ user: { id: x.e.owner_id }, ip: req.ip }, 'event.rsvp_by_link', x.e.id, { from: x.g.addr, response: r });
+    rsvpPage(res, { e: x.e, g: { ...x.g, response: r }, note: `Thanks. Your answer is saved: ${ANSWERS[r]}.` });
+  });
+
   // ---------- mail from outside (Postmark or CloudMailin inbound webhook) ----------
   // The service posts each message as JSON (CloudMailin's is turned into Postmark's shape first, see inbound-format.js). The part of the address after "+" (MailboxHash) says who it is for:
   // "<workspace>.<alias>" on Nexa Cloud, or "<alias>" on a server with one workspace.
@@ -462,11 +648,33 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
     const msgId = header(p, 'message-id').slice(0, 300) || null;
     // a reply to mail sent from Nexa joins that conversation
     const refs = (`${header(p, 'in-reply-to')} ${header(p, 'references')}`.match(/<[^<>\s]{1,300}>/g) || []).reverse();
-    const results = targets.map((u) => deliver(u, { p, from, fromName, subject, body, list, msgId, refs }));
+    // an answer to a Cadence invite (METHOD:REPLY) marks the guest's answer on the event
+    const rsvp = calendarReply(p, String(from).toLowerCase(), targets);
+    const results = targets.map((u) => deliver(u, { p, from, fromName, subject, body, list, msgId, refs, skipIcs: !!rsvp }));
+    if (rsvp) for (const r of results) r.rsvp = rsvp;
     if (results.some((r) => r.id)) addToday('mail_in_day', 1);
     return results.length === 1 ? results[0] : { ok: true, delivered: results.filter((r) => r.id).length, results };
   }
-  function deliver(u, { p, from, fromName, subject, body, list, msgId, refs }) {
+  /**
+   * Reads a guest's answer from their calendar. Only an answer for the address the mail came from counts,
+   * and only for an event that the person it was sent to organizes.
+   */
+  function calendarReply(p, from, targets) {
+    const raw = INV.calendarPart(p);
+    const r = raw && INV.parseReply(raw);
+    const eid = r && INV.eventIdFromUid(r.uid);
+    if (!eid) return null;
+    const e = one('SELECT id, owner_id, title FROM events WHERE id = ?', eid);
+    if (!e || !targets.some((u) => u.id === e.owner_id)) return null;
+    const mine = r.attendees.find((a) => a.addr === from);
+    if (!mine) return null;
+    const ch = run('UPDATE event_attendees SET response = ? WHERE event_id = ? AND addr = ? AND user_id IS NULL', mine.response, e.id, from);
+    if (!ch.changes) return null;
+    huddle.sendTo(e.owner_id, { t: 'event.rsvp', from, title: e.title, response: mine.response });
+    audit({ user: { id: e.owner_id }, ip: null }, 'event.rsvp_by_email', e.id, { from, response: mine.response });
+    return { event_id: e.id, response: mine.response };
+  }
+  function deliver(u, { p, from, fromName, subject, body, list, msgId, refs, skipIcs = false }) {
     let threadId = null;
     for (const r of refs) {
       const m = one('SELECT m.thread_id FROM mail_messages m JOIN mail_boxes b ON b.message_id = m.id AND b.user_id = ? WHERE m.msg_id = ?', u.id, r);
@@ -486,6 +694,8 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
       let folder = null;
       for (const a of (Array.isArray(p.Attachments) ? p.Attachments : []).slice(0, 20)) {
         const name = plainText(a.Name || 'attachment', 200) || 'attachment';
+        // the calendar file in an answer to an invite has done its job
+        if (skipIcs && (/^text\/calendar|application\/ics/i.test(String(a.ContentType || '')) || /\.ics$/i.test(name))) continue;
         const buf = Buffer.from(String(a.Content || ''), 'base64');
         if (!insertFile || !buf.length || buf.length > maxUpload) { skipped.push(name); continue; }
         try { if (vault) vault.checkQuota(u.id, buf.length); } catch { skipped.push(name); continue; }

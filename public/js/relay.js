@@ -158,10 +158,28 @@
     const drawAtts = () => { clear(attBox); for (const f of atts) attBox.append(h('span', { class: 'file-chip' }, fileIcon(f), f.title, h('button', { class: 'btn ghost icon sm', type: 'button', 'aria-label': 'Remove attachment', onclick: () => { atts = atts.filter((x) => x !== f); drawAtts(); } }, icon('close', 13)))); };
     drawAtts();
     const ex = (c, v) => (e) => { e.preventDefault(); document.execCommand(c, false, v); body.focus(); };
+    // where the cursor is in the message, so a button that waits on the server can still insert there
+    const keepCaret = () => { const s = getSelection(); return s.rangeCount && body.contains(s.anchorNode) ? s.getRangeAt(0).cloneRange() : null; };
+    const insertAtCaret = (html, at = keepCaret()) => {
+      body.focus();
+      const s = getSelection();
+      if (at) { s.removeAllRanges(); s.addRange(at); } else { const rg = document.createRange(); rg.selectNodeContents(body); rg.collapse(false); s.removeAllRanges(); s.addRange(rg); }
+      document.execCommand('insertHTML', false, html);
+      body.dispatchEvent(new Event('input'));
+    };
     const tool = (ic, title, fn) => h('button', { class: 'btn ghost icon sm', type: 'button', title, onmousedown: (e) => e.preventDefault(), onclick: fn }, icon(ic, 15));
     const bar = h('div', { class: 'row', style: { gap: '2px', flexWrap: 'wrap' } },
       tool('bold', 'Bold', ex('bold')), tool('italic', 'Italic', ex('italic')), tool('underline', 'Underline', ex('underline')), tool('list', 'Bullets', ex('insertUnorderedList')), tool('olist', 'Numbers', ex('insertOrderedList')),
       tool('link', 'Link', async (e) => { e.preventDefault(); const u = await Nexa.promptBox('Add a link', 'Web address', 'https://'); if (u && /^(https?:|mailto:)/i.test(u)) { body.focus(); document.execCommand('createLink', false, u); } }),
+      tool('smile', 'Emoji', (e) => Nexa.emojiPicker(e.currentTarget, (em) => { insertAtCaret(escapeHtml(em)); })),
+      tool('video', 'Add a Huddle call link', async () => {
+        if (Nexa.state.onlineCalls) return Nexa.call.online();
+        const at = keepCaret();
+        let r;
+        try { r = await api.post('/api/mail/call-link', { subject: subject.value }); } catch (err) { return fail(err); }
+        insertAtCaret(`<p><a href="${escapeHtml(r.url)}">Join my video call</a> (opens in the browser, no account needed)<br>${escapeHtml(r.url)}</p>`, at);
+        toast(`Call link added. When it's time, join from #${r.channel_name} in Huddle. The link works for 7 days.`);
+      }),
       tool('clip', 'Attach', (e) => menu(e.currentTarget, [
         { label: 'Upload from this device', icon: 'upload', onClick: async () => { const fs = await Nexa.pickFile('', true); for (const f of fs) { const v = await Nexa.vaultUpload(f); if (v) atts.push(v); } drawAtts(); } },
         { label: 'Pick from Vault', icon: 'vault', onClick: async () => { const f = await Nexa.pickVaultFile(); if (f) { atts.push(f); drawAtts(); } } },

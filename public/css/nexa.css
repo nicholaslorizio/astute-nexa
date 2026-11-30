@@ -126,6 +126,10 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-weight: 550;
 .menu button:hover { background: var(--bg-3); }
 .menu button.danger { color: var(--bad); }
 .menu .sep { height: 1px; background: var(--line); margin: 5px 4px; }
+.emoji-pop { width: 296px; }
+.emoji-pop .input { width: 100%; margin-bottom: 6px; }
+.emoji-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; max-height: 220px; overflow-y: auto; }
+.menu .emoji-grid button { justify-content: center; padding: 4px 0; font-size: 20px; line-height: 1.3; border-radius: 6px; }
 .menu .label { padding: 6px 10px 2px; font-size: 11px; font-weight: 700; color: var(--text-3); text-transform: uppercase; letter-spacing: .06em; }
 .scrim { position: fixed; inset: 0; background: rgba(8, 10, 24, .45); backdrop-filter: blur(3px); display: grid; place-items: center; z-index: 90; animation: fade .12s; }
 @keyframes fade { from { opacity: 0; } }

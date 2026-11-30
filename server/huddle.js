@@ -299,7 +299,7 @@ function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app,
     const t = setTimeout(() => {
       endTimers.delete(cid);
       if (calls.has(cid)) return;
-      for (const l of all('SELECT token_hash FROM call_links WHERE channel_id = ? AND used_at IS NOT NULL AND ended_at IS NULL', cid)) endLink(l.token_hash, 'ended');
+      for (const l of all('SELECT token_hash FROM call_links WHERE channel_id = ? AND used_at IS NOT NULL AND ended_at IS NULL AND reusable = 0', cid)) endLink(l.token_hash, 'ended');
     }, LINK_GRACE);
     t.unref();
     endTimers.set(cid, t);
@@ -313,17 +313,67 @@ function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app,
     for (const v of vals) if (v.guest) run('UPDATE call_links SET used_at = COALESCE(used_at, ?) WHERE token_hash = ?', Date.now(), v.linkHash);
   }
 
+  /** Throws unless this person may make call links. */
+  function mayMakeLinks(user) {
+    if (user.role === 'guest') throw new HttpError(403, 'Guests in this workspace cannot make call links.');
+    if (plan && !plan.allows('call_links', user)) throw new HttpError(403, 'Your role is not allowed to make call links in this workspace.');
+  }
+  /**
+   * A new link someone without an account can use to join this channel's call.
+   * reusable: it keeps working after a call it was used in ends (for calendar events), until expiresAt.
+   */
+  function makeLink(channelId, userId, { ttlMs = LINK_TTL, reusable = false } = {}) {
+    const token = crypto.randomBytes(32).toString('base64url');
+    const now = Date.now();
+    run('INSERT INTO call_links (token_hash, channel_id, created_by, created_at, expires_at, reusable) VALUES (?,?,?,?,?,?)',
+      hashToken(token), channelId, userId, now, now + ttlMs, reusable ? 1 : 0);
+    return { token, path: `${linkBase}/call/${token}`, expiresAt: now + ttlMs };
+  }
+  /** Moves a link's end; ended links stay ended. */
+  const setLinkExpiry = (token, expiresAt) => run('UPDATE call_links SET expires_at = ? WHERE token_hash = ?', expiresAt, hashToken(token));
+  const endLinkToken = (token) => { if (token) endLink(hashToken(token), 'ended'); };
+  const linkPath = (token) => `${linkBase}/call/${token}`;
+  /** True while the link still opens its call. */
+  const linkLive = (token) => !!linkFor(token);
+  /**
+   * A private channel to meet in: an email's call or a calendar event's call. The people given are its members.
+   * Its name starts with prefix and gets a few random letters, so names never clash.
+   */
+  function makeRoom({ ownerId, memberIds = [], prefix = 'call', topic = '' }) {
+    const slug = String(prefix).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'call';
+    let name;
+    do { name = `${slug}-${[...crypto.randomBytes(5)].map((x) => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join('')}`; } while (one("SELECT 1 AS x FROM channels WHERE name = ? AND kind != 'dm'", name));
+    const cid = A.id('c');
+    tx(() => {
+      run("INSERT INTO channels (id, name, topic, kind, created_by, created_at) VALUES (?,?,?,'private',?,?)", cid, name, plainText(topic, 250), ownerId, Date.now());
+      for (const uid of new Set([ownerId, ...memberIds])) run('INSERT OR IGNORE INTO channel_members (channel_id, user_id, joined_at) VALUES (?,?,?)', cid, uid, Date.now());
+    });
+    for (const uid of members(cid)) sendTo(uid, { t: 'channels.changed' });
+    return { id: cid, name };
+  }
+  /** Adds people to a room; nobody is taken out (they may have chatted there). */
+  function addToRoom(cid, ids) {
+    for (const uid of ids) {
+      const r = run('INSERT OR IGNORE INTO channel_members (channel_id, user_id, joined_at) VALUES (?,?,?)', cid, uid, Date.now());
+      if (r.changes) sendTo(uid, { t: 'channels.changed' });
+    }
+  }
+  function archiveRoom(cid) {
+    if (!cid) return;
+    const ids = members(cid);
+    run('UPDATE channels SET archived = 1 WHERE id = ?', cid);
+    for (const l of all('SELECT token_hash FROM call_links WHERE channel_id = ? AND ended_at IS NULL', cid)) endLink(l.token_hash, 'ended');
+    for (const uid of ids) sendTo(uid, { t: 'channels.changed' });
+  }
+
   app.post('/api/channels/:id/call-link', auth.requireUser, (req, res) => {
     const c = channelFor(req);
     if (c.archived) throw new HttpError(400, 'This channel is archived.');
-    if (req.user.role === 'guest') throw new HttpError(403, 'Guests in this workspace cannot make call links.');
-    if (plan && !plan.allows('call_links', req.user)) throw new HttpError(403, 'Your role is not allowed to make call links in this workspace.');
+    mayMakeLinks(req.user);
     if (!linkMade(req.user.id)) throw new HttpError(429, 'Too many call links. Wait a while, then try again.');
-    const token = crypto.randomBytes(32).toString('base64url');
-    const now = Date.now();
-    run('INSERT INTO call_links (token_hash, channel_id, created_by, created_at, expires_at) VALUES (?,?,?,?,?)', hashToken(token), c.id, req.user.id, now, now + LINK_TTL);
+    const l = makeLink(c.id, req.user.id);
     audit(req, 'call.link_made', c.id);
-    res.json({ path: `${linkBase}/call/${token}`, expiresAt: now + LINK_TTL });
+    res.json({ path: l.path, expiresAt: l.expiresAt });
   });
   // what the guest's page needs before joining: who invited them. Nothing about the channel or workspace.
   app.get('/api/guest/call/:token', (req, res) => {
@@ -569,7 +619,8 @@ function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app,
   let closing = false;
   const close = () => { closing = true; for (const t of endTimers.values()) clearTimeout(t); for (const cid of [...callTimers.keys()]) callEnded(cid); if (wss) { for (const c of wss.clients) c.terminate(); wss.close(); } };
 
-  return { attachSockets, notifyFile, kick, close, sendTo, broadcastAll };
+  return { attachSockets, notifyFile, kick, close, sendTo, broadcastAll,
+    links: { mayMakeLinks, makeLink, setLinkExpiry, endLinkToken, linkPath, linkLive, linkMade, makeRoom, addToRoom, archiveRoom } };
 }
 
 module.exports = { attachHuddle };

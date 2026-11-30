@@ -188,12 +188,29 @@
       e.my_response && e.my_response !== 'owner' ? h('div', { class: 'row' }, h('span', { class: 'muted small grow' }, 'Going?'), rsvpBtns(e, () => $$('.scrim').forEach((s) => s.remove()))) : null,
     ], actions: [
       e.huddle ? { label: 'Join Huddle call', kind: 'primary', onClick: () => joinCall(e) } : null,
+      e.call_path ? { label: 'Copy guest call link', onClick: () => { Nexa.copyText(location.origin + e.call_path); return false; } } : null,
       { label: 'Download .ics', onClick: () => { download(`/api/events/${e.id}/ics`); return false; } },
-      e.can_edit ? { label: 'Delete', kind: 'danger', onClick: async () => { if (!(await confirmBox('Cancel this event?', e.attendees.length ? 'Guests will be told it was cancelled.' : 'It will be removed from your calendar.', 'Cancel event', true))) return false; await api.del('/api/events/' + e.id).catch(fail); load(); } } : null,
+      e.can_edit ? { label: 'Delete', kind: 'danger', onClick: async () => { if (!(await confirmBox('Cancel this event?', e.attendees.length ? 'Guests will be told it was cancelled.' : 'It will be removed from your calendar.', 'Cancel event', true))) return false; try { const r = await api.del('/api/events/' + e.id); const n = invitesNote(r, true); if (n) toast(n.text, n.kind); } catch (err) { fail(err); } load(); } } : null,
       e.can_edit ? { label: 'Edit', kind: e.huddle ? '' : 'primary', onClick: () => editor(e) } : { label: 'Close' },
     ].filter(Boolean) });
   }
+  // what happened to the emails for guests outside the workspace
+  function invitesNote(r, cancelled = false) {
+    const v = r && r.invites;
+    if (!v) return null;
+    if (v.skipped) return { text: v.skipped, kind: 'bad' };
+    const n = v.sent.length;
+    if (v.failed.length) return { text: `Couldn't email ${v.failed.join(', ')}. Try again later.`, kind: 'bad' };
+    if (!n) return null;
+    return { text: `${cancelled ? 'Cancellation' : 'Invite'} emailed to ${n} outside guest${n === 1 ? '' : 's'}.` };
+  }
   async function joinCall(e) {
+    // a video-call event has its own channel in Huddle, with the organizer and the guests from the workspace
+    if (e.call_channel) {
+      Nexa.router.go('#/huddle/' + e.call_channel);
+      setTimeout(() => Nexa.call.start(e.call_channel, e.title, true), 400);
+      return;
+    }
     const ids = [...new Set([e.owner_id, ...e.attendees.map((a) => a.user_id)].filter((x) => x && x !== Nexa.state.user.id))];
     try {
       const r = await api.post('/api/dm', { user_ids: ids.length ? ids : [Nexa.state.user.id] });
@@ -218,6 +235,7 @@
     const loc = h('input', { class: 'input', value: e.location || '', placeholder: 'Room, address or link' });
     const desc = h('textarea', { class: 'input', rows: 3, placeholder: 'Agenda or notes' }, e.description || '');
     const huddle = h('input', { type: 'checkbox', checked: e.huddle });
+    const notify = h('input', { type: 'checkbox', checked: true });
     const guests = h('input', { class: 'input', list: 'nexa-people', value: e.attendees.map((a) => a.addr).join(', '), placeholder: 'Emails, separated by commas' });
     const dl = h('datalist', { id: 'nexa-people' }, Nexa.state.users.filter((u) => u.id !== Nexa.state.user.id).map((u) => h('option', { value: u.email }, u.name)));
     let color = e.color || COLORS[0];
@@ -262,16 +280,19 @@
       h('div', { class: 'row', style: { flexWrap: 'wrap' } }, h('label', { class: 'check' }, allDay, 'All day'), h('span', { class: 'grow' }), rec),
       h('label', { class: 'field' }, 'Guests', guests, dl), fb,
       h('label', { class: 'check' }, huddle, 'Add a Huddle video call'),
+      h('label', { class: 'check', title: 'Guests outside the workspace get a calendar invite by email that works with Google Calendar, Outlook and Apple Calendar.' }, notify,
+        e.id ? 'Email the changes to guests outside the workspace' : 'Email invites to guests outside the workspace'),
       h('label', { class: 'field' }, 'Where', loc), h('label', { class: 'field' }, 'Notes', desc), h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Color'), swatches),
     ], actions: [{ label: 'Cancel' }, { label: e.id ? 'Save' : 'Create', kind: 'primary', submit: true, onClick: async () => {
       const ad = allDay.checked;
       const s0 = ad ? parseLocal(date.value) : parseLocal(date.value, start.value);
       const e0 = ad ? parseLocal(endDate.value) + DAY - 60000 : parseLocal(endDate.value, end.value);
       if (!(e0 > s0)) { toast('The end has to be after the start.', 'bad'); return false; }
-      const body = { title: title.value, start_at: s0, end_at: e0, all_day: ad, recurrence: rec.value, location: loc.value, description: desc.value, color, huddle: huddle.checked, attendees: guests.value, ...(TZ ? { tz: TZ } : {}) };
+      const body = { title: title.value, start_at: s0, end_at: e0, all_day: ad, recurrence: rec.value, location: loc.value, description: desc.value, color, huddle: huddle.checked, attendees: guests.value, notify: notify.checked, ...(TZ ? { tz: TZ } : {}) };
       try {
-        if (e.id) await api.patch('/api/events/' + e.id, body); else await api.post('/api/events', body);
-        toast(e.id ? 'Event saved' : 'Event created'); if (C) { C.cursor = new Date(s0); load(); }
+        const r = e.id ? await api.patch('/api/events/' + e.id, body) : await api.post('/api/events', body);
+        const n = invitesNote(r);
+        toast((e.id ? 'Event saved. ' : 'Event created. ') + (n ? n.text : ''), n && n.kind); if (C) { C.cursor = new Date(s0); load(); }
       } catch (err) { fail(err); return false; }
     } }] });
     setTimeout(() => title.focus(), 50);
