@@ -12,6 +12,7 @@ const express = require('express');
 const { createServer } = require('./app');
 const A = require('./auth');
 const B = require('./billing');
+const { normalizeInbound } = require('./inbound-format');
 
 const WS_COOKIE = 'nexa_ws';
 const SSO_COOKIE = 'nexa_sso';
@@ -262,7 +263,7 @@ function createCloud(opts = {}) {
     });
   }
 
-  // ---------- mail from outside: Postmark's inbound webhook (server/relay-cadence.js) ----------
+  // ---------- mail from outside: Postmark's or CloudMailin's inbound webhook (server/relay-cadence.js) ----------
   // The address after "+" is "<workspace>.<person>", so one inbound address serves every workspace.
   function inboundMail(req, res, given) {
     const reply = (status, obj) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
@@ -275,6 +276,8 @@ function createCloud(opts = {}) {
       if (res.writableEnded) return;
       let p;
       try { p = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return reply(400, { error: 'Not JSON.' }); }
+      p = normalizeInbound(p, opts.inbound && opts.inbound.address);
+      if (!p) return reply(400, { error: 'Not a message Nexa can read. Use Postmark JSON or CloudMailin JSON (Normalized).' });
       const hash = String((p && p.MailboxHash) || '').toLowerCase();
       const ws = hash.split('.')[0];
       if (!exists(ws)) return reply(200, { ok: true, dropped: 'no such workspace' });
