@@ -267,8 +267,9 @@
     const wrap = h('div', { class: 'people' }, h('div', { class: 'hello' }, h('h1', {}, 'People'),
       admin ? h('button', { class: 'btn primary', onclick: invite }, icon('plus', 16), 'Invite by email') : null));
     view.append(wrap);
+    let settings = null;
     if (admin) {
-      const s = await api.get('/api/settings').catch(() => null);
+      const s = settings = await api.get('/api/settings').catch(() => null);
       if (s) {
         const link = location.origin + (Nexa.state.linkBase || '') + '/#/join/' + s.join_token;
         const linkInput = h('input', { class: 'input', readonly: true, value: link });
@@ -285,9 +286,10 @@
               await api.patch('/api/settings', { new_join_link: true }); people();
             } }, 'Reset') : null),
           h('label', { class: 'field', style: { marginTop: '12px' } }, 'Only allow emails at this domain', domain),
-          h('p', { class: 'muted small', style: { marginBottom: 0 } }, `${s.users} active ${s.users === 1 ? 'person' : 'people'} · Plan: ${s.plan === 'free' ? 'Free' : s.plan}`, s.external_mail ? ' · Outside email is on' : ' · Outside email is off (mail stays inside the workspace)')));
+          h('p', { class: 'muted small', style: { marginBottom: 0 } }, `${s.users} active ${s.users === 1 ? 'person' : 'people'} · Plan: ${s.plan === 'pro' ? 'Pro' : s.plan === 'free' ? 'Free' : s.plan}`, s.external_mail ? ' · Outside email is on' : ' · Outside email is off (mail stays inside the workspace)')));
       }
     }
+    if (admin && settings && settings.billing && settings.billing.enabled) wrap.append(planCard(settings, me.role === 'owner'));
     if (me.role === 'owner') {
       const pl = await api.get('/api/settings/links').catch(() => null);
       if (pl) {
@@ -318,6 +320,35 @@
       const a = await api.get('/api/audit').catch(() => ({ events: [] }));
       for (const ev of a.events.slice(0, 100)) box.append(h('div', { class: 'audit-row' }, h('span', { class: 'muted' }, new Date(ev.at).toLocaleString()), h('span', {}, ev.user_name || 'System'), h('span', { class: 'ellipsis' }, ev.action.replace(/[._]/g, ' '), ev.target ? h('span', { class: 'muted' }, ' · ' + ev.target) : null)));
     }
+  }
+  // The Pro plan, paid by card through Stripe Checkout. Shown only when the server has Stripe switched on.
+  function planCard(s, owner) {
+    const b = s.billing, pro = s.plan === 'pro';
+    const back = (location.hash.split('?')[1] || '').match(/(?:^|&)billing=(done|cancelled)/);
+    if (back && !sessionStorageGet('nexa_billing_seen_' + back[1])) {
+      sessionStorageSet('nexa_billing_seen_' + back[1], '1');
+      toast(back[1] === 'done' ? (pro ? 'Payment received. This workspace is on Pro.' : 'Payment received. Pro turns on as soon as Stripe confirms it.') : 'Checkout cancelled. Nothing was charged.');
+    }
+    const price = b.priceCents ? `$${(b.priceCents / 100).toFixed(b.priceCents % 100 ? 2 : 0)} a ${b.interval} for the whole workspace` : `Billed every ${b.interval}`;
+    const button = (label, kind, path, ico) => {
+      const x = h('button', { class: 'btn' + (kind ? ' ' + kind : '') }, ico ? icon(ico, 16) : null, label);
+      x.onclick = async () => {
+        x.disabled = true;
+        try { const r = await api.post(path, {}); location.href = r.url; } catch (e) { fail(e); x.disabled = false; }
+      };
+      return x;
+    };
+    const action = !owner ? h('span', { class: 'muted small' }, 'Only an owner can change the plan.')
+      : pro ? (b.can_manage ? button('Manage billing', '', '/api/billing/portal') : null)
+        : button('Upgrade to Pro', 'primary', '/api/billing/checkout', 'star');
+    return h('section', { class: 'card', style: { marginBottom: '18px' } },
+      h('h3', {}, icon('star', 16), 'Plan', h('span', { class: 'grow' }),
+        b.testMode ? h('span', { class: 'pill', title: 'Stripe test keys are in use, so no real card is charged.' }, 'Test mode') : null,
+        h('span', { class: 'pill' + (pro ? ' brand' : '') }, pro ? 'Pro' : 'Free')),
+      h('p', { class: 'muted small', style: { marginTop: 0 } }, pro
+        ? `${b.name} is on.${b.status === 'past_due' ? ' The last payment did not go through, so Stripe is trying the card again.' : ''} Change the card or cancel from Manage billing.`
+        : `${b.name}: ${price}.${b.proStorageBytes ? ` Includes ${+(b.proStorageBytes / 1024 ** 3).toFixed(1)} GB of storage for the workspace.` : ''} Pay by card on Stripe's secure checkout page. Cancel any time.`),
+      action);
   }
   function invite() {
     const email = h('input', { class: 'input', type: 'email', required: true, placeholder: 'name@company.com' });
