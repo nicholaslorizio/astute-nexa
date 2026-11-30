@@ -22,6 +22,7 @@ workspace gets everything below, as before.
 | Stock images | no | search free photos from Openverse, and Pexels with a key |
 | Claude | no | write, rewrite, summarize, ask about a doc, draft slides |
 | Outside email | 25 outside addresses a day | 300 outside addresses a day |
+| Your own email domain | no | send and receive as name@yourcompany.com |
 
 Mail between people in the same workspace is never capped.
 
@@ -46,6 +47,10 @@ Mail between people in the same workspace is never capped.
   Nexa itself (no font CDN). Pick one in Write's toolbar or in Deck's text panel.
 - **Stock images.** The **Stock image** button in Write and **Stock** in Deck search free photos. Nexa
   fetches each image itself and adds the credit line the license asks for under it.
+- **Your own email domain.** In **Admin console > Email domains**, an owner or admin adds the
+  domain, copies the DNS records Nexa shows, and clicks **Check**. Once verified, people send from
+  `name@yourcompany.com`, and mail forwarded to the domain's Nexa address lands in their inbox.
+  Steps and the forwarding options: [MAIL.md](MAIL.md#your-own-domain-pro).
 - **Claude.** The **Claude** button in Write and Deck. Each Pro workspace gets `NEXA_AI_DAILY_LIMIT`
   requests a day (100 by default). Claude only sees the text the person sends it.
 

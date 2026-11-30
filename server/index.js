@@ -19,6 +19,8 @@ function servicesFromEnv(env = process.env) {
     mailTransport: out.transport,
     mailVia: out.via,
     inbound,
+    // Pro: your own email domain, added to Brevo with the same key that sends mail (deploy/MAIL.md)
+    mailDomainApi: String(env.NEXA_BREVO_API_KEY || '').trim() ? require('./mail-domains').createBrevoDomains(String(env.NEXA_BREVO_API_KEY).trim()) : null,
     ai: env.ANTHROPIC_API_KEY ? { apiKey: env.ANTHROPIC_API_KEY.trim(), model: env.NEXA_AI_MODEL || 'claude-opus-5-5' } : null,
     stock: { pexelsKey: env.NEXA_PEXELS_API_KEY || '' },
   };

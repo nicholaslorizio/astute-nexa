@@ -2,7 +2,7 @@
    what each role may do, and a people list to download. */
 'use strict';
 (function () {
-  const { h, clear, icon, api, toast, fail, menu, avatar, confirmBox, timeAgo } = Nexa;
+  const { h, clear, icon, api, toast, fail, menu, avatar, confirmBox, promptBox, timeAgo, copyText } = Nexa;
 
   const ROLE_INFO = {
     owner: 'Everything, always: billing, settings, and making admins and owners.',
@@ -34,7 +34,7 @@
         stat(c.member, c.member === 1 ? 'member' : 'members'), stat(c.guest, c.guest === 1 ? 'guest' : 'guests'),
         c.disabled ? stat(c.disabled, 'turned off') : null, ov.invites.length ? stat(ov.invites.length, ov.invites.length === 1 ? 'invite waiting' : 'invites waiting') : null));
 
-    wrap.append(await peopleCard(me), invitesCard(ov, me), permissionsCard(ov), await claudeCard(me),
+    wrap.append(await peopleCard(me), invitesCard(ov, me), permissionsCard(ov), await domainsCard(), await claudeCard(me),
       h('p', { class: 'muted small', style: { marginTop: '18px' } }, 'The team link, public file links, plan and the activity log are on ',
         h('a', { href: '#/people' }, 'People'), '. Every change here is written to the activity log.'));
   }
@@ -135,6 +135,107 @@
       h('p', { class: 'muted small', style: { marginTop: 0 } }, edit ? 'Tick what each role may do. Changes apply right away, to everyone with that role.' : 'Only an owner can change these.'),
       h('div', { class: 'perm-wrap' }, h('table', { class: 'perm-table' }, h('thead', {}, head), body)),
       h('div', { class: 'role-info' }, Object.entries(ROLE_INFO).map(([r, t]) => h('div', { class: 'small' }, h('b', {}, cap(r) + ': '), h('span', { class: 'muted' }, t)))));
+  }
+
+  // ---------- Pro: email from the organization's own domain ----------
+  const PURPOSE = {
+    ownership: 'Proves this workspace owns the domain',
+    brevo_code: 'Lets Brevo send for the domain',
+    dkim: 'Signs your mail so it is trusted (DKIM)',
+    spf: 'Says Brevo may send for you (SPF). If the domain already has a "v=spf1" record, add include:spf.brevo.com to it instead of making a second one.',
+    dmarc: 'Tells mail services what to do with fakes (DMARC). Keep yours if the domain already has one.',
+  };
+  async function domainsCard() {
+    let d;
+    try { d = await api.get('/api/admin/mail-domains'); } catch (e) { fail(e); return null; }
+    const box = h('section', { class: 'card', style: { marginBottom: '18px' } }, h('h3', {}, icon('relay', 16), 'Email domains', !d.pro ? h('span', { class: 'pill brand', style: { marginLeft: '8px' } }, 'Pro') : null));
+    const redraw = async () => { const fresh = await domainsCard(); if (fresh) box.replaceWith(fresh); };
+    if (!d.pro) {
+      box.append(h('p', { class: 'muted small', style: { marginTop: 0 } }, 'On Nexa Pro, people send and receive mail as name@yourcompany.com instead of a shared Nexa address. An owner can upgrade on ',
+        h('a', { href: '#/people' }, 'People'), ', under Plan.'));
+      return box;
+    }
+    if (!d.ready) {
+      box.append(h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Your own domain needs Brevo for sending. Whoever runs this Nexa server adds NEXA_BREVO_API_KEY (see deploy/MAIL.md in the Nexa source).'));
+      return box;
+    }
+    box.append(h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Add a domain your organization owns, copy the records below into its DNS (where you bought the domain, or Cloudflare), then press Check. Once it says Ready, people send as their address on it.'));
+    for (const dom of d.domains) box.append(domainBlock(dom, d, redraw));
+    if (d.domains.length < d.max) {
+      box.append(h('button', { class: 'btn primary', onclick: async () => {
+        const v = await promptBox('Add an email domain', 'Domain, like yourcompany.com', '', 'Add');
+        if (!v) return;
+        try { await api.post('/api/admin/mail-domains', { domain: v }); toast('Added. Now copy the records into DNS.'); redraw(); } catch (e) { fail(e); }
+      } }, icon('plus', 16), 'Add a domain'));
+    }
+    box.append(addressesBlock(d, redraw));
+    return box;
+  }
+
+  function copyBtn(text, label) {
+    return h('button', { class: 'btn ghost sm', 'aria-label': label, onclick: () => { copyText(text); toast('Copied'); } }, icon('copy', 14), 'Copy');
+  }
+
+  function domainBlock(dom, d, redraw) {
+    const ready = dom.status === 'verified';
+    const rows = h('tbody', {});
+    for (const r of dom.records) {
+      const state = r.ok ? h('span', { class: 'pill brand' }, 'Found') : r.dns === true ? h('span', { class: 'pill' }, 'In DNS') : h('span', { class: 'pill' }, r.optional ? 'Recommended' : 'Missing');
+      rows.append(h('tr', {},
+        h('td', {}, r.type),
+        h('td', { style: { textAlign: 'left' } }, h('code', {}, r.host || '@'), ' ', copyBtn(r.host || '@', `Copy the name for the ${r.purpose} record`)),
+        h('td', { style: { textAlign: 'left', wordBreak: 'break-all' } }, h('code', {}, r.value), ' ', copyBtn(r.value, `Copy the value for the ${r.purpose} record`),
+          h('div', { class: 'muted small' }, PURPOSE[r.purpose] || '')),
+        h('td', {}, state)));
+    }
+    const catchSel = h('select', { class: 'select', style: { width: '200px' }, 'aria-label': `Who gets mail for unknown addresses at ${dom.domain}` },
+      h('option', { value: '' }, 'Nobody (drop it)'), d.people.map((p) => h('option', { value: p.id, selected: dom.catchall && dom.catchall.id === p.id }, p.name)));
+    catchSel.addEventListener('change', async () => {
+      try { await api.patch('/api/admin/mail-domains/' + encodeURIComponent(dom.domain), { catchall_user: catchSel.value || null }); toast('Saved'); } catch (e) { fail(e); }
+    });
+    return h('div', { class: 'card', style: { margin: '12px 0', background: 'var(--bg-2)' } },
+      h('div', { class: 'row', style: { gap: '8px', flexWrap: 'wrap', alignItems: 'center' } },
+        h('b', { style: { fontSize: '16px' } }, dom.domain), h('span', { class: 'pill' + (ready ? ' brand' : '') }, ready ? 'Ready' : 'Waiting for DNS'),
+        h('span', { class: 'grow' }),
+        h('button', { class: 'btn sm', onclick: async () => {
+          try {
+            const r = await api.post('/api/admin/mail-domains/' + encodeURIComponent(dom.domain) + '/check', {});
+            toast(r.domain.status === 'verified' ? `${dom.domain} is ready` : 'Not all records are there yet. DNS changes can take up to an hour.');
+            redraw();
+          } catch (e) { fail(e); }
+        } }, 'Check'),
+        h('button', { class: 'btn ghost sm', onclick: async () => {
+          if (!(await confirmBox(`Remove ${dom.domain}?`, 'People stop sending from it right away, and their addresses on it are cleared. Mail already received stays.', 'Remove', true))) return;
+          try { await api.del('/api/admin/mail-domains/' + encodeURIComponent(dom.domain)); toast('Removed'); redraw(); } catch (e) { fail(e); }
+        } }, 'Remove')),
+      dom.checked_at ? h('p', { class: 'muted small' }, 'Last checked ' + timeAgo(dom.checked_at)) : null,
+      h('h4', {}, '1. Sending: add these DNS records'),
+      h('div', { class: 'perm-wrap' }, h('table', { class: 'perm-table' }, h('thead', {}, h('tr', {}, h('th', {}, 'Type'), h('th', {}, 'Name'), h('th', {}, 'Value'), h('th', {}, ''))), rows)),
+      h('h4', {}, '2. Receiving: forward the domain\'s mail to Nexa'),
+      dom.forward_to
+        ? h('div', {},
+          h('p', { class: 'small', style: { marginTop: 0 } }, 'Forward all mail for @', dom.domain, ' to ', h('code', { style: { wordBreak: 'break-all' } }, dom.forward_to), ' ', copyBtn(dom.forward_to, 'Copy the forwarding address')),
+          h('p', { class: 'muted small' }, 'If the domain already has mailboxes (Google Workspace, Microsoft 365), add this as a forwarding address for everyone. If it has none, a free forwarder like Cloudflare Email Routing or ImprovMX can send all of it here; it shows you the MX records to add. Nexa gives each message to the person it was sent to.'),
+          h('p', { class: 'muted small' }, dom.last_mail_at ? 'Last forwarded mail arrived ' + timeAgo(dom.last_mail_at) + '.' : 'No forwarded mail has arrived yet.'),
+          h('div', { class: 'row', style: { gap: '8px', alignItems: 'center', flexWrap: 'wrap' } }, h('span', { class: 'small' }, 'Mail to an address nobody has goes to'), catchSel))
+        : h('p', { class: 'muted small' }, 'Receiving outside mail is not set up on this server yet (see deploy/MAIL.md, Receiving).'));
+  }
+
+  // each person's address on the workspace's domains
+  function addressesBlock(d, redraw) {
+    if (!d.domains.length) return h('div', {});
+    const list = h('div', {});
+    for (const p of d.people) {
+      list.append(h('div', { class: 'person' }, h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, p.name), h('div', { class: 'muted small ellipsis' }, p.address || 'Sends from the shared Nexa address')),
+        h('button', { class: 'btn sm', onclick: async () => {
+          const guess = p.address || (p.email.split('@')[0] + '@' + d.domains[0].domain);
+          const v = await promptBox(`${p.name}'s address`, 'Email address on one of your domains (leave empty to clear)', guess, 'Save');
+          if (v === null || v === undefined) return;
+          try { await api.put('/api/admin/mail-addresses/' + p.id, { address: v.trim() || null }); toast('Saved'); redraw(); } catch (e) { fail(e); }
+        } }, p.address ? 'Change' : 'Give an address')));
+    }
+    return h('div', { style: { marginTop: '14px' } }, h('h4', {}, 'People\'s addresses'),
+      h('p', { class: 'muted small', style: { marginTop: 0 } }, 'People whose sign-in email is on a domain get that address when it is ready. Their mail goes out from it once its domain says Ready.'), list);
   }
 
   // ---------- Claude (MCP) and call notes: workspace switches ----------

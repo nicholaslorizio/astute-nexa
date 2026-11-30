@@ -113,11 +113,11 @@ Both have Google and Apple sign-in ready to switch on.
 
 Nexa can sell a **Pro** plan to each workspace, paid by card through Stripe Checkout. It stays off until you add two Stripe keys. Steps, including where to paste the keys in Render and how to test with Stripe's test card first: [deploy/STRIPE.md](deploy/STRIPE.md).
 
-Pro adds 100 GB of storage, 16-person calls with no time limit and recording, a searchable activity log with CSV export, named versions, your logo and colors, more fonts, stock images and Claude. Free stays free, with 8-person calls of up to 60 minutes. What each perk does and the settings for it: [deploy/PRO.md](deploy/PRO.md).
+Pro adds 100 GB of storage, 16-person calls with no time limit and recording, a searchable activity log with CSV export, named versions, your logo and colors, more fonts, stock images, Claude, and email on your own domain (`name@yourcompany.com`). Free stays free, with 8-person calls of up to 60 minutes. What each perk does and the settings for it: [deploy/PRO.md](deploy/PRO.md).
 
 ### Email to outside addresses
 
-Relay can send to and receive from any email address, on Free and Pro, with free services and no domain of your own: Brevo to send (its web API works on Render's free plan, which blocks mail ports), Postmark to receive. Steps: [deploy/MAIL.md](deploy/MAIL.md).
+Relay can send to and receive from any email address, on Free and Pro, with free services and no domain of your own: Brevo to send (its web API works on Render's free plan, which blocks mail ports), Postmark to receive. On Pro, a workspace can also send and receive as `name@yourcompany.com` after adding a few DNS records from the admin console. Steps: [deploy/MAIL.md](deploy/MAIL.md).
 
 ## Sign up
 

@@ -22,6 +22,7 @@ const { attachPro } = require('./pro');
 const { attachAdmin } = require('./admin');
 const { attachMcp } = require('./mcp');
 const { attachCallNotes } = require('./callnotes');
+const { attachMailDomains } = require('./mail-domains');
 
 const KINDS = ['doc', 'sheet', 'deck', 'folder', 'upload'];
 const MAX_CONTENT = 25 * 1024 * 1024; // 25 MB per file
@@ -734,8 +735,11 @@ function createServer(opts = {}) {
   // ---------- Huddle REST ----------
   const callNotes = attachCallNotes({ store, auth, audit, HttpError, app, plan, getMeta, setMeta, insertFile });
   const huddle = attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app, wrap, ice: opts.ice, linkBase, callLinks: opts.callLinks, plan, brand, callNotes });
+  // Pro: sending and receiving as name@yourdomain.com (see server/mail-domains.js)
+  const mailDomains = attachMailDomains({ store, auth, audit, HttpError, app, wrap, plan, provider: opts.mailDomainApi || null, inbound: opts.inbound || null,
+    mailbox: opts.cloud ? opts.cloud.name : null, ...(opts.dnsResolver ? { resolver: opts.dnsResolver } : {}) });
   const relay = attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, smtpUrl: opts.smtpUrl, smtpFrom: opts.smtpFrom, transport: opts.mailTransport,
-    inbound: opts.inbound || null, mailbox: opts.cloud ? opts.cloud.name : null, plan, insertFile, vaultRef: () => vault, maxUpload });
+    inbound: opts.inbound || null, mailbox: opts.cloud ? opts.cloud.name : null, plan, insertFile, vaultRef: () => vault, maxUpload, domains: mailDomains });
   const proStorage = () => (billing && billing.proWorkspaceBytes ? billing.proWorkspaceBytes : opts.proWorkspaceBytes || 0);
   vault = attachVault({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, maxUpload, quotaBytes: opts.quotaBytes || 0, cleanContent, insertFile, meta, linkBase, plan,
     workspaceQuotaBytes: () => (plan.enforced && plan.isPro() && proStorage() ? proStorage() : opts.workspaceQuotaBytes || 0) });
