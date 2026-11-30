@@ -58,7 +58,8 @@ function attachVault({ store, auth, filePerm, audit, HttpError, app, wrap, huddl
   const usedAll = () => one('SELECT COALESCE(SUM(size),0) AS n FROM files').n
     + one('SELECT COALESCE(SUM(size),0) AS n FROM file_versions WHERE blob IS NOT NULL').n;
   function checkQuota(uid, adding) {
-    if (workspaceQuotaBytes && usedAll() + adding > workspaceQuotaBytes) throw new HttpError(507, `This workspace has used its ${fmtBytes(workspaceQuotaBytes)} of storage. Empty the trash or delete older files to make room.`);
+    const wq = typeof workspaceQuotaBytes === 'function' ? workspaceQuotaBytes() : workspaceQuotaBytes; // can depend on the plan
+    if (wq && usedAll() + adding > wq) throw new HttpError(507, `This workspace has used its ${fmtBytes(wq)} of storage. Empty the trash or delete older files to make room.`);
     if (quotaBytes && usedBy(uid) + adding > quotaBytes) throw new HttpError(507, `This would go over your ${fmtBytes(quotaBytes)} of storage. Empty the trash or delete older files to make room.`);
   }
   const notify = (f, user) => huddle.notifyFile(f.id, { t: 'file.saved', id: f.id, version: f.version + 1, by: user.id, byName: user.name });
