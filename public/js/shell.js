@@ -62,6 +62,8 @@
   Nexa.rt.on('mail.new', (m) => { Nexa.refreshBadges(); if (!location.hash.startsWith('#/relay')) toast(`New mail from ${m.from}: ${m.subject}`); });
   Nexa.rt.on('event.invite', (m) => toast(`${m.from} invited you to “${m.title}”`));
   Nexa.rt.on('event.rsvp', (m) => toast(`${m.from} ${m.response} “${m.title}”`));
+  // Astute Nexa Shield tells owners and admins at once when it pauses an AI agent or flags something
+  Nexa.rt.on('shield.alert', (m) => toast(`Astute Nexa Shield: ${m.title}${m.action === 'paused' ? '. It is paused until you turn it back on in People.' : ''}`));
 
   function toggleWaffle() {
     const ex = $('.waffle'); if (ex) return ex.remove();
@@ -338,6 +340,9 @@
       }
     }
     if (admin && settings && settings.billing && settings.billing.enabled) wrap.append(planCard(settings, me.role === 'owner'));
+    // Astute Nexa Shield: everyone sees it once it's on; owners and admins also see it while it's off, to turn it on
+    const sh = await api.get('/api/shield').catch(() => null);
+    if (sh && (sh.on || sh.can_manage)) wrap.append(shieldCard(sh, settings));
     if (admin && settings) wrap.append(...Nexa.pro.peopleCards(settings, me));
     if (me.role === 'owner') {
       const pl = await api.get('/api/settings/links').catch(() => null);
@@ -359,7 +364,11 @@
     for (const u of r.users) {
       const roleSel = admin && u.id !== me.id ? h('select', { class: 'select', style: { width: '120px' } }, ['owner', 'admin', 'member', 'guest'].map((x) => h('option', { value: x, selected: u.role === x }, x[0].toUpperCase() + x.slice(1)))) : h('span', { class: 'pill' }, u.role);
       if (roleSel.tagName === 'SELECT') roleSel.addEventListener('change', async () => { if (await changePerson(u, { role: roleSel.value })) { u.role = roleSel.value; toast('Role updated'); } else roleSel.value = u.role; });
+      // with Shield on, each covered person shows their devices' status; Nexa does not receive it from Shield's console yet
+      const device = sh && sh.on && u.status !== 'disabled' && u.role !== 'guest'
+        ? h('span', { class: 'pill', title: 'Device status comes from the Astute Nexa Shield console. Nexa does not show it yet.' }, icon('shield', 12), ' Devices: not reported yet') : null;
       list.append(h('div', { class: 'person' }, avatar(u), h('div', { class: 'grow' }, h('b', {}, u.name, u.id === me.id ? ' (you)' : ''), h('div', { class: 'muted small' }, [u.title, u.email].filter(Boolean).join(' · '), u.status === 'disabled' ? ' · disabled' : '')),
+        device,
         u.id !== me.id ? h('button', { class: 'btn sm', onclick: () => Nexa.apps.huddle.dm(u.id) }, icon('huddle', 14), 'Message') : null,
         roleSel,
         admin && u.id !== me.id ? h('button', { class: 'btn ghost icon sm', 'aria-label': 'More', onclick: (e) => menu(e.currentTarget, [
@@ -392,7 +401,7 @@
     card.hidden = !r.agents.length;
     clear(list);
     for (const a of r.agents) {
-      const by = a.paused_by_admin ? 'paused by an admin' : 'paused';
+      const by = a.paused_by_shield ? 'paused by Astute Nexa Shield' : a.paused_by_admin ? 'paused by an admin' : 'paused';
       const actions = a.can_manage ? h('button', { class: 'btn ghost icon sm', 'aria-label': 'More', onclick: (e) => menu(e.currentTarget, [
         { label: a.status === 'paused' ? 'Turn back on' : 'Pause', icon: a.status === 'paused' ? 'check' : 'close', onClick: async () => {
           try { await api.patch('/api/agents/' + a.id, { status: a.status === 'paused' ? 'active' : 'paused' }); toast(a.status === 'paused' ? `${a.name} is back on` : `${a.name} is paused`); agents(list, card, admin); } catch (e2) { fail(e2); }
@@ -406,7 +415,8 @@
           try { await api.del('/api/agents/' + a.id); toast(`${a.name} was removed`); agents(list, card, admin); } catch (e2) { fail(e2); }
         } }].filter(Boolean)) }, icon('more', 16)) : null;
       list.append(h('div', { class: 'person' }, avatar({ ...a, agent: true }),
-        h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, a.name, ' ', h('span', { class: 'pill' }, 'AI agent')),
+        h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, a.name, ' ', h('span', { class: 'pill' }, 'AI agent'),
+          a.guarded && a.status !== 'paused' ? h('span', { class: 'pill brand', style: { marginLeft: '6px' }, title: 'Agent Guard watches what this agent does and pauses it if something looks wrong.' }, icon('shield', 12), ' Guarded by Shield') : null),
           h('div', { class: 'muted small' }, `Connected by ${a.user_name}${a.user_id === Nexa.state.user.id ? ' (you)' : ''} · ${a.kind === 'key' ? 'key' : 'signed in with Allow'} · ${a.last_used ? 'last used ' + timeAgo(a.last_used) : 'not used yet'}${a.status === 'paused' ? ' · ' + by : ''}`)),
         actions));
     }
@@ -422,8 +432,9 @@
     // per seat: each person (not guests) and each AI agent account
     const n = b.seats || { people: 0, claude: 0, total: 0 };
     const counted = `${n.people} ${n.people === 1 ? 'person' : 'people'}${n.claude ? ` and ${n.claude} AI agent${n.claude === 1 ? '' : 's'}` : ''}`;
-    const each = b.priceCents ? `${money(b.priceCents)} a ${b.interval} for each person and AI agent. Guests and paused agents are free` : `Billed every ${b.interval} for each person and AI agent. Guests and paused agents are free`;
-    const total = b.priceCents ? `, so ${money(b.priceCents * n.total)} a ${b.interval}` : '';
+    const seat = seatCents(b);
+    const each = seat ? `${money(seat)} a ${b.interval} for each person and AI agent${b.shield_on ? `, with Astute Nexa Shield` : ''}. Guests and paused agents are free` : `Billed every ${b.interval} for each person and AI agent. Guests and paused agents are free`;
+    const total = seat ? `, so ${money(seat * n.total)} a ${b.interval}` : '';
     const button = (label, kind, path, ico) => {
       const x = h('button', { class: 'btn' + (kind ? ' ' + kind : '') }, ico ? icon(ico, 16) : null, label);
       x.onclick = async () => {
@@ -456,6 +467,78 @@
     } catch (e) { fail(e); }
   }
   const money = (cents) => '$' + (cents / 100).toFixed(cents % 100 ? 2 : 0);
+  // what one seat costs: Pro, plus Shield when it is on. null when a Stripe price id hides a price.
+  function seatCents(b) {
+    if (!b || !b.priceCents) return null;
+    if (!b.shield_on) return b.priceCents;
+    return b.shield && b.shield.priceCents ? b.priceCents + b.shield.priceCents : null;
+  }
+  // Astute Nexa Shield on the People page: the on/off switch with the new bill, the device link and Agent Guard's alerts
+  function shieldCard(sh, settings) {
+    const card = h('section', { class: 'card', style: { marginBottom: '18px' } });
+    const p = sh.price || {};
+    const per = (c) => (c ? `${money(c)} a ${p.interval || 'month'}` : null);
+    const shieldEach = per(p.cents);
+    const both = p.cents && p.pro_cents ? per(p.cents + p.pro_cents) : null;
+    const toggle = sh.can_manage ? h('input', { type: 'checkbox', checked: sh.on }) : null;
+    if (toggle) toggle.addEventListener('change', async () => {
+      const want = toggle.checked;
+      toggle.checked = !want;
+      if (!want && !(await confirmBox('Turn off Astute Nexa Shield?', 'People\'s devices stop being covered and AI agents are no longer watched. The Shield line comes off the bill, and Stripe credits the rest of this period.', 'Turn off', true))) return;
+      try {
+        await api.patch('/api/shield', { on: want });
+      } catch (e) {
+        const sc = e.status === 409 && e.data && e.data.shield_confirm;
+        if (!sc) return fail(e);
+        const iv = sc.interval || 'month';
+        const line = sc.cents ? `Shield is ${money(sc.cents)} a ${iv} for each person and AI agent${sc.seat_cents ? `, so each seat goes to ${money(sc.seat_cents)} a ${iv} with Pro` : ''}. ` : 'Shield adds a price for each person and AI agent. ';
+        const tot = sc.total_cents ? `With ${sc.seats} seats, Shield adds ${money(sc.total_cents)} a ${iv}. ` : `The workspace has ${sc.seats} seats. `;
+        if (!(await confirmBox('Turn on Astute Nexa Shield?', line + tot + `Stripe charges the difference for the rest of this ${iv}.`, 'Turn on'))) return;
+        try { await api.patch('/api/shield', { on: true, confirm: true }); } catch (e2) { return fail(e2); }
+      }
+      toast(want ? 'Astute Nexa Shield is on' : 'Astute Nexa Shield is off');
+      people();
+    });
+    const what = sh.on
+      ? `Covers ${sh.covers.people} ${sh.covers.people === 1 ? 'person' : 'people'}${sh.covers.agents ? ` and ${sh.covers.agents} AI agent${sh.covers.agents === 1 ? '' : 's'}` : ''}. It follows the people in this workspace, directory sync included, and flags the devices of anyone who leaves so they can be unenrolled. Agent Guard watches each AI agent and pauses one if something looks wrong.`
+      : `Protects each person's devices and every AI agent. ${shieldEach ? `${shieldEach} for each person and AI agent on top of Pro${both ? `, so ${both} a seat in all` : ''}. ` : ''}Guests and paused agents are free. Agent Guard watches each AI agent for unusual activity, malicious content and instructions hidden in what it reads, and pauses it until an owner or admin turns it back on.`;
+    card.append(h('h3', {}, icon('shield', 16), 'Astute Nexa Shield', h('span', { class: 'grow' }),
+      toggle ? h('label', { class: 'check small' }, toggle, 'On') : h('span', { class: 'pill brand' }, 'On')),
+    h('p', { class: 'muted small', style: { marginTop: 0 } }, what));
+    if (sh.can_manage && sh.needs_pro) card.append(h('p', { class: 'muted small' }, 'Shield needs Pro. Upgrade in Plan above first.'));
+    if (sh.can_manage && !sh.needs_pro && sh.billed && !sh.per_seat && !sh.on) card.append(h('p', { class: 'muted small' }, 'Shield is billed per seat, and this workspace pays a flat Pro price. Start a per-seat Pro plan from Manage billing first.'));
+    if (sh.on) {
+      card.append(sh.enroll_url
+        ? h('a', { class: 'btn primary', href: sh.enroll_url, target: '_blank', rel: 'noopener noreferrer' }, icon('shield', 16), 'Protect my devices')
+        : h('p', { class: 'muted small' }, sh.can_manage ? 'Add the device link below so people can protect their devices.' : 'Your admin has not added the device link yet.'));
+    }
+    if (sh.can_manage) {
+      const url = h('input', { class: 'input', type: 'url', placeholder: 'https://…', value: sh.enroll_url || '' });
+      url.addEventListener('change', async () => { try { await api.patch('/api/shield/settings', { enroll_url: url.value }); toast('Saved'); } catch (e) { fail(e); } });
+      card.append(h('label', { class: 'field', style: { marginTop: '12px' } }, 'Device link: the enrollment page from your Shield console', url));
+      const box = h('div', {});
+      card.append(h('h4', { style: { margin: '14px 0 6px' } }, 'Alerts'), box);
+      const load = async () => {
+        let r;
+        try { r = await api.get('/api/shield/alerts'); } catch { return; }
+        clear(box);
+        if (!r.alerts.length) box.append(h('p', { class: 'muted small', style: { margin: 0 } }, 'Nothing yet.'));
+        for (const a of r.alerts.slice(0, 50)) {
+          const act = (action) => async () => {
+            try { await api.post('/api/shield/alerts/' + a.id, { action }); toast(action === 'resume' ? `${a.agent.name} is back on` : 'Alert dismissed'); load(); if (action === 'resume') people(); } catch (e) { fail(e); }
+          };
+          box.append(h('div', { class: 'person' },
+            h('span', { class: 'pill' + (a.severity === 'high' ? ' brand' : '') }, a.severity === 'high' ? 'High' : a.severity === 'medium' ? 'Medium' : 'Low'),
+            h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, a.title),
+              h('div', { class: 'muted small' }, timeAgo(a.created_at), a.action === 'paused' ? ' · agent paused' : a.action === 'warned' ? ' · agent warned to treat it as data' : '', a.status === 'resolved' ? ' · handled' : '')),
+            a.status === 'open' && a.agent && a.agent.status === 'paused' ? h('button', { class: 'btn sm', onclick: act('resume') }, 'Turn agent back on') : null,
+            a.status === 'open' ? h('button', { class: 'btn ghost sm', onclick: act('dismiss') }, 'Dismiss') : null));
+        }
+      };
+      load();
+    }
+    return card;
+  }
   /**
    * Changes a person's role or status. On per-seat Pro, when the change adds a seat, the server answers with the new
    * count and total first, and this asks the admin to confirm before trying again. Returns true when the change was made.
@@ -476,8 +559,9 @@
     if (!b || !b.per_seat || !b.seats) return '';
     if (role === 'guest') return 'Guests are free.';
     const n = b.seats.total + 1;
-    const each = b.priceCents ? `${money(b.priceCents)} a ${b.interval}` : `one more seat every ${b.interval}`;
-    return `Pro is ${each} for each person. Once they join, the workspace has ${n} seats${b.priceCents ? `, so ${money(b.priceCents * n)} a ${b.interval}` : ''}. Stripe charges the difference for the rest of this ${b.interval}.`;
+    const seat = seatCents(b);
+    const each = seat ? `${money(seat)} a ${b.interval}` : `one more seat every ${b.interval}`;
+    return `${b.shield_on ? 'Pro with Astute Nexa Shield' : 'Pro'} is ${each} for each person. Once they join, the workspace has ${n} seats${seat ? `, so ${money(seat * n)} a ${b.interval}` : ''}. Stripe charges the difference for the rest of this ${b.interval}.`;
   }
   function invite(done) {
     const email = h('input', { class: 'input', type: 'email', required: true, placeholder: 'name@company.com' });

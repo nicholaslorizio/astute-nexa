@@ -77,6 +77,9 @@ These are optional. Add any of them in Render's **Environment** to change the de
 | `NEXA_PRO_INTERVAL` | `month` | `month` or `year`. |
 | `NEXA_PRO_NAME` | `Astute Nexa Pro` | The name shown in Nexa and on Stripe's checkout page and receipts. |
 | `NEXA_PRO_PRICE_ID` | none | A price you made in Stripe (`price_...`). When set, it replaces the three settings above. It must be a per-unit price (Stripe's standard pricing), because Nexa bills by quantity. |
+| `NEXA_SHIELD_PRICE_USD` | `5` | What the Astute Nexa Shield add-on costs for each seat, every `NEXA_PRO_INTERVAL`, on top of Pro. |
+| `NEXA_SHIELD_NAME` | `Astute Nexa Shield` | The add-on's name in Nexa and on Stripe's invoices. |
+| `NEXA_SHIELD_PRICE_ID` | none | A Shield price you made in Stripe (`price_...`), per unit, with the same interval as Pro. When set, it replaces the two settings above. Without it, Nexa makes the price on Stripe the first time an owner or admin turns Shield on. |
 | `NEXA_PRO_WORKSPACE_GB` | none | Storage for a Pro workspace, in place of `NEXA_WORKSPACE_GB`. Leave it out to keep the same storage on both plans. On Render, files are kept in your GitHub data repo, so keep this modest. |
 
 Changing the price affects new checkouts only. People already on Pro keep the price they signed up at,

@@ -4,6 +4,7 @@
 // Guests are free, and a person's mailbox comes with them. Only subscriptions started with per-seat
 // checkout are counted; a workspace that subscribed at the old flat price keeps it.
 // The Stripe subscription's quantity follows the count, with Stripe prorating each change.
+// When the Astute Nexa Shield add-on is on (meta 'shield'), a second line on the subscription bills the same seats.
 
 /**
  * @param {object} o
@@ -28,6 +29,8 @@ function createSeats({ one, getMeta, setMeta, billing, B, audit, quiet }) {
     return { people, claude, total: Math.max(1, people + claude) };
   }
   const perSeat = () => getMeta('plan') === 'pro' && getMeta('billing_mode') === 'seat' && !!getMeta('stripe_subscription');
+  const shieldOn = () => getMeta('shield') === 'on';
+  const shieldPrices = (cfg) => [cfg.shieldPriceId, getMeta('shield_price_id')];
 
   let running = null, again = false;
   /** Brings the subscription's quantity in line with the count. Safe to call often: it only calls Stripe when the count moved. */
@@ -40,17 +43,25 @@ function createSeats({ one, getMeta, setMeta, billing, B, audit, quiet }) {
       do {
         again = false;
         const want = counts().total;
-        if (String(want) === getMeta('seats_billed')) continue;
+        const shieldWant = shieldOn() ? want : 0;
+        if (String(want) === getMeta('seats_billed') && String(shieldWant) === (getMeta('shield_billed') || '0')) continue;
         const sub = getMeta('stripe_subscription');
         try {
           const s = await B.stripeGet(cfg, '/v1/subscriptions/' + encodeURIComponent(sub));
-          const item = s && s.items && s.items.data && s.items.data[0];
+          const { pro: item, shield } = B.splitItems(s, shieldPrices(cfg));
           if (!item) throw new Error('The subscription has no line item.');
           const from = item.quantity;
-          if (from !== want) await B.setSeatQuantity(cfg, { subscription: sub, item: item.id, quantity: want });
-          if (getMeta('stripe_subscription') === sub) setMeta('seats_billed', String(want));
+          const shieldFrom = shield ? shield.quantity : 0;
+          const items = [];
+          if (from !== want) items.push({ id: item.id, quantity: want });
+          if (shieldWant && !shield) items.push({ price: await B.ensureShieldPrice(cfg, { getMeta, setMeta }), quantity: shieldWant });
+          else if (shieldWant && shieldFrom !== shieldWant) items.push({ id: shield.id, quantity: shieldWant });
+          else if (!shieldWant && shield) items.push({ id: shield.id, deleted: true });
+          if (items.length) await B.setItems(cfg, { subscription: sub, items });
+          if (getMeta('stripe_subscription') === sub) { setMeta('seats_billed', String(want)); setMeta('shield_billed', String(shieldWant)); }
           if (from !== want) audit({ user: null, ip: null }, 'billing.seats_changed', null, { from, to: want });
-          out = { from, to: want };
+          if (shieldFrom !== shieldWant) audit({ user: null, ip: null }, shieldWant ? 'billing.shield_seats' : 'billing.shield_removed', null, { from: shieldFrom, to: shieldWant });
+          out = { from, to: want, shield: shieldWant };
         } catch (e) {
           // left as it is; the next change, or the next note from Stripe, tries again
           audit({ user: null, ip: null }, 'billing.seats_failed', null, { to: want, error: String(e.message || e).slice(0, 200) });
@@ -63,11 +74,22 @@ function createSeats({ one, getMeta, setMeta, billing, B, audit, quiet }) {
     return running;
   }
   /** What one seat costs, or null when the workspace isn't billed per seat. cents is null when a Stripe price id sets it. */
+  // With Shield on, it also gives shield_cents, what Shield adds to each seat.
   function price() {
     const cfg = billing();
-    return cfg && perSeat() ? { cents: cfg.priceId ? null : cfg.priceCents, interval: cfg.interval } : null;
+    if (!cfg || !perSeat()) return null;
+    const p = { cents: cfg.priceId ? null : cfg.priceCents, interval: cfg.interval };
+    if (shieldOn()) p.shield_cents = cfg.shieldPriceId ? null : cfg.shieldPriceCents;
+    return p;
   }
-  return { counts, perSeat, price, sync };
+  /** What one seat costs with everything the workspace pays for: Pro, plus Shield when it is on. null when a price id hides it. */
+  function seatCents() {
+    const p = price();
+    if (!p || p.cents === null) return null;
+    if (p.shield_cents === undefined) return p.cents;
+    return p.shield_cents === null ? null : p.cents + p.shield_cents;
+  }
+  return { counts, perSeat, price, seatCents, sync, shieldOn };
 }
 
 module.exports = { createSeats };

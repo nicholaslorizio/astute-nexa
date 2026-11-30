@@ -16,6 +16,7 @@ function billingFromEnv(env = process.env) {
   if (!secretKey || !webhookSecret) return null;
   const usd = env.NEXA_PRO_PRICE_USD !== undefined && env.NEXA_PRO_PRICE_USD !== '' ? +env.NEXA_PRO_PRICE_USD : 10;
   const interval = env.NEXA_PRO_INTERVAL === 'year' ? 'year' : 'month';
+  const shieldUsd = env.NEXA_SHIELD_PRICE_USD !== undefined && env.NEXA_SHIELD_PRICE_USD !== '' ? +env.NEXA_SHIELD_PRICE_USD : 5;
   return {
     secretKey,
     webhookSecret,
@@ -24,6 +25,11 @@ function billingFromEnv(env = process.env) {
     priceCents: Number.isFinite(usd) && usd > 0 ? Math.round(usd * 100) : 1000,
     interval,
     planName: String(env.NEXA_PRO_NAME || '').trim() || 'Astute Nexa Pro',
+    // Astute Nexa Shield, the optional security add-on: billed per seat on the same seats as Pro (see server/shield.js).
+    // NEXA_SHIELD_PRICE_ID names a Stripe price to use; without it Nexa makes one price at NEXA_SHIELD_PRICE_USD (5 by default).
+    shieldPriceId: String(env.NEXA_SHIELD_PRICE_ID || '').trim() || null,
+    shieldPriceCents: Number.isFinite(shieldUsd) && shieldUsd > 0 ? Math.round(shieldUsd * 100) : 500,
+    shieldName: String(env.NEXA_SHIELD_NAME || '').trim() || 'Astute Nexa Shield',
     proWorkspaceBytes: proStorageBytes(env), // 100 GB unless NEXA_PRO_WORKSPACE_GB says otherwise
     publicUrl: String(env.NEXA_PUBLIC_URL || env.RENDER_EXTERNAL_URL || '').replace(/\/$/, ''),
   };
@@ -32,7 +38,8 @@ function billingFromEnv(env = process.env) {
 /** What the browser may see about billing: never a key. */
 function publicInfo(cfg) {
   if (!cfg) return { enabled: false };
-  return { enabled: true, testMode: cfg.testMode, name: cfg.planName, interval: cfg.interval, priceCents: cfg.priceId ? null : cfg.priceCents, proStorageBytes: cfg.proWorkspaceBytes || 0 };
+  return { enabled: true, testMode: cfg.testMode, name: cfg.planName, interval: cfg.interval, priceCents: cfg.priceId ? null : cfg.priceCents, proStorageBytes: cfg.proWorkspaceBytes || 0,
+    shield: { name: cfg.shieldName, priceCents: cfg.shieldPriceId ? null : cfg.shieldPriceCents } };
 }
 
 // Stripe takes form bodies with nested keys written as a[b][c]=v.
@@ -68,16 +75,17 @@ const stripeGet = (cfg, path) => stripeCall(cfg, 'GET', path);
  * Starts a Stripe Checkout page for the Pro plan. Returns { id, url }.
  * seats is how many people and AI assistant connections the workspace has: the price is per seat, so it is the quantity.
  */
-async function createCheckout(cfg, { workspace, email, customer, successUrl, cancelUrl, seats = 1 }) {
+async function createCheckout(cfg, { workspace, email, customer, successUrl, cancelUrl, seats = 1, shieldPrice = null }) {
   const quantity = Math.max(1, Math.floor(+seats) || 1);
   const item = cfg.priceId
     ? { price: cfg.priceId, quantity }
     : { price_data: { currency: 'usd', unit_amount: cfg.priceCents, recurring: { interval: cfg.interval }, product_data: { name: cfg.planName, unit_label: 'seat' } }, quantity };
   // per_seat marks a subscription whose quantity follows the seat count; older subscriptions without it stay at one.
-  const metadata = { workspace, per_seat: '1' };
+  // shield marks one that started with the Shield add-on, a second line on the same seats.
+  const metadata = { workspace, per_seat: '1', ...(shieldPrice ? { shield: '1' } : {}) };
   const s = await stripePost(cfg, '/v1/checkout/sessions', {
     mode: 'subscription',
-    line_items: { 0: item },
+    line_items: shieldPrice ? { 0: item, 1: { price: shieldPrice, quantity } } : { 0: item },
     success_url: successUrl,
     cancel_url: cancelUrl,
     client_reference_id: workspace,
@@ -94,6 +102,45 @@ async function setSeatQuantity(cfg, { subscription, item, quantity }) {
     items: { 0: { id: item, quantity: Math.max(1, quantity) } },
     proration_behavior: 'create_prorations',
   });
+}
+
+/**
+ * Changes several lines of a subscription in one call, prorated: each entry is { id, quantity }, { id, deleted: true }
+ * or { price, quantity } for a new line.
+ */
+async function setItems(cfg, { subscription, items }) {
+  const list = {};
+  items.forEach((it, i) => { list[i] = it.deleted ? { id: it.id, deleted: 'true' } : it.id ? { id: it.id, quantity: Math.max(1, it.quantity) } : { price: it.price, quantity: Math.max(1, it.quantity) }; });
+  return stripePost(cfg, '/v1/subscriptions/' + encodeURIComponent(subscription), { items: list, proration_behavior: 'create_prorations' });
+}
+
+/**
+ * The Stripe price for the Shield add-on: NEXA_SHIELD_PRICE_ID when it is set, else one Nexa made earlier (kept in the
+ * workspace's settings), else a new one, marked so Nexa can tell a Shield line from the Pro line on any subscription.
+ */
+async function ensureShieldPrice(cfg, { getMeta, setMeta }) {
+  if (cfg.shieldPriceId) return cfg.shieldPriceId;
+  const known = getMeta('shield_price_id');
+  if (known) return known;
+  const p = await stripePost(cfg, '/v1/prices', {
+    currency: 'usd', unit_amount: cfg.shieldPriceCents, recurring: { interval: cfg.interval },
+    product_data: { name: cfg.shieldName, unit_label: 'seat', metadata: { nexa_addon: 'shield' } }, metadata: { nexa_addon: 'shield' },
+  });
+  setMeta('shield_price_id', p.id);
+  return p.id;
+}
+
+/** True when a subscription line is the Shield add-on. */
+function isShieldItem(item, shieldPrices = []) {
+  const p = item && item.price;
+  if (!p) return false;
+  const id = typeof p === 'string' ? p : p.id;
+  return shieldPrices.filter(Boolean).includes(id) || !!(p.metadata && p.metadata.nexa_addon === 'shield');
+}
+/** The Pro line and the Shield line of a subscription (either may be missing). */
+function splitItems(sub, shieldPrices = []) {
+  const data = (sub && sub.items && Array.isArray(sub.items.data)) ? sub.items.data : [];
+  return { pro: data.find((i) => !isShieldItem(i, shieldPrices)) || null, shield: data.find((i) => isShieldItem(i, shieldPrices)) || null };
 }
 
 /** Opens Stripe's billing page, where the owner can change the card or cancel. Returns { url }. */
@@ -133,28 +180,35 @@ const ACTIVE = new Set(['active', 'trialing', 'past_due']);
  * { workspace, plan: 'pro' | 'free', customer, subscription, status, perSeat, quantity }
  * perSeat is true for subscriptions started with per-seat checkout; quantity is the seats Stripe bills, when the event says.
  */
-function planChange(event) {
+// shield is only added when the event says something about the Shield line
+const withShield = (c, shield) => (shield === null ? c : { ...c, shield });
+
+function planChange(event, shieldPrices = []) {
   const o = event && event.data && event.data.object;
   if (!o || typeof o !== 'object') return null;
   const workspace = (o.metadata && o.metadata.workspace) || o.client_reference_id || null;
   if (!workspace) return null;
   const customer = typeof o.customer === 'string' ? o.customer : (o.customer && o.customer.id) || null;
   const perSeat = !!(o.metadata && o.metadata.per_seat === '1');
-  const item = o.items && Array.isArray(o.items.data) ? o.items.data[0] : null;
+  const hasItems = !!(o.items && Array.isArray(o.items.data));
+  const { pro: item, shield: shieldItem } = splitItems(o, shieldPrices);
   const quantity = item && Number.isInteger(item.quantity) ? item.quantity : null;
+  // whether the subscription carries the Shield add-on; null when the event does not list its lines
+  const shield = hasItems ? !!shieldItem : null;
   switch (event.type) {
     case 'checkout.session.completed':
       if (o.mode !== 'subscription' || !o.subscription) return null;
       if (o.payment_status && !['paid', 'no_payment_required'].includes(o.payment_status)) return null;
-      return { workspace, plan: 'pro', customer, subscription: typeof o.subscription === 'string' ? o.subscription : o.subscription.id, status: 'active', perSeat, quantity: null };
+      return withShield({ workspace, plan: 'pro', customer, subscription: typeof o.subscription === 'string' ? o.subscription : o.subscription.id, status: 'active', perSeat, quantity: null },
+        o.metadata && o.metadata.shield === '1' ? true : null);
     case 'customer.subscription.created':
     case 'customer.subscription.updated':
-      return { workspace, plan: ACTIVE.has(o.status) ? 'pro' : 'free', customer, subscription: o.id, status: o.status, perSeat, quantity };
+      return withShield({ workspace, plan: ACTIVE.has(o.status) ? 'pro' : 'free', customer, subscription: o.id, status: o.status, perSeat, quantity }, shield);
     case 'customer.subscription.deleted':
-      return { workspace, plan: 'free', customer, subscription: o.id, status: 'canceled', perSeat, quantity };
+      return withShield({ workspace, plan: 'free', customer, subscription: o.id, status: 'canceled', perSeat, quantity }, false);
     default:
       return null;
   }
 }
 
-module.exports = { billingFromEnv, publicInfo, createCheckout, createPortal, setSeatQuantity, stripeGet, verifyWebhook, planChange, signForTest, form };
+module.exports = { billingFromEnv, publicInfo, createCheckout, createPortal, setSeatQuantity, setItems, ensureShieldPrice, isShieldItem, splitItems, stripeGet, verifyWebhook, planChange, signForTest, form };

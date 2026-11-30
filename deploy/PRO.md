@@ -62,6 +62,52 @@ Mail between people in the same workspace is never capped.
 - **Claude.** The **Claude** button in Write and Deck. Each Pro workspace gets `NEXA_AI_DAILY_LIMIT`
   requests a day (100 by default). Claude only sees the text the person sends it.
 
+## Astute Nexa Shield (add-on)
+
+Shield is an optional add-on for Pro workspaces: **$5 a month per seat** on top of Pro, so a seat is
+$15 in all. It bills the same seats as Pro (each person and each AI agent; guests and paused agents
+are free), as a second line on the same Stripe subscription, so adding or removing someone changes
+both lines together and Stripe prorates the difference.
+
+- **Turning it on.** An owner or admin turns it on in **People > Astute Nexa Shield**. Nexa shows the
+  new per-seat price and total first, and nothing changes until they confirm. The workspace must be
+  on per-seat Pro. Turning Shield off takes the line off the bill, and Stripe credits the rest of
+  the period. Removing the Shield line in Stripe's billing portal turns it off in Nexa too, and a
+  workspace that leaves Pro loses Shield with it.
+- **People's devices.** Everyone sees a **Protect my devices** button that opens the enrollment link an
+  admin pastes in (the enrollment page from the Shield console). Coverage follows the people in the
+  workspace, directory sync included: when someone is removed, turned off or made a guest, Shield
+  adds an alert to unenroll their devices, and says when directory sync made the change. Each person
+  row shows a device status pill; it reads "not reported yet" until Nexa receives status from the
+  Shield console.
+- **AI agents (Agent Guard).** Agents have no device, so Shield watches what each one does through
+  Nexa's AI connection:
+  - **Known malicious content** in what an agent tries to save (test virus files, download-and-run
+    commands and similar, plus any file on the block list): stopped before it is saved, and the agent
+    is paused.
+  - **Instructions hidden for AI assistants** in a file, mail, chat or meeting notes it reads: the
+    agent gets a warning in front of the content telling it to treat it as data, and admins get an
+    alert. If the agent then drafts mail to a new outside domain, Shield stops it and pauses the agent.
+  - **Unusual activity**: a burst of requests, reading many different files at once, many changes or
+    deletions in 10 minutes (paused), work in a place it has never touched before, and mail drafts to
+    outside domains nobody in the workspace has written to (flagged).
+  A paused agent stays paused until an owner or admin turns it back on from the alert or the agent's
+  row. Owners and admins get a notice in Nexa as soon as something is paused or flagged.
+
+Shield settings (all optional; add them in Render's Environment, never in the code):
+
+| Variable | Default | What it does |
+|---|---|---|
+| `NEXA_SHIELD_PRICE_USD` | `5` | Shield's price per seat, every `NEXA_PRO_INTERVAL`. |
+| `NEXA_SHIELD_NAME` | `Astute Nexa Shield` | The name in Nexa and on Stripe's invoices. |
+| `NEXA_SHIELD_PRICE_ID` | none | A per-unit Shield price made in Stripe, with the same interval as Pro. Replaces the two above. |
+| `NEXA_SHIELD_BLOCKLIST_SHA256` | none | SHA-256 hashes of files agents may never save, separated by commas. |
+| `NEXA_SHIELD_ACTIONS_WARN` | `150` | Agent requests in 10 minutes that raise an alert. |
+| `NEXA_SHIELD_ACTIONS_PAUSE` | `400` | Agent requests in 10 minutes that pause the agent. |
+| `NEXA_SHIELD_WRITES_PAUSE` | `60` | Files made, edits suggested, comments and drafts in 10 minutes that pause the agent. |
+| `NEXA_SHIELD_READS_PAUSE` | `80` | Different files read in 10 minutes that pause the agent. |
+| `NEXA_SHIELD_DELETES_PAUSE` | `10` | Deletions in 10 minutes that pause the agent. |
+
 ## Settings to add in Render
 
 Open the service in Render, then **Environment > Add Environment Variable**. All are optional.

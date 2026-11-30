@@ -59,7 +59,9 @@
 
   // on per-seat Pro, an AI assistant connection is billed like a person
   function seatLine(p) {
-    const cost = p.cents ? ', ' + '$' + (p.cents / 100).toFixed(p.cents % 100 ? 2 : 0) + ' a ' + p.interval : '';
+    // with Astute Nexa Shield on, a seat is Pro plus Shield, and Shield's Agent Guard watches each agent too
+    const cents = p.cents && p.shield_cents !== undefined ? (p.shield_cents === null ? null : p.cents + p.shield_cents) : p.cents;
+    const cost = cents ? ', ' + '$' + (cents / 100).toFixed(cents % 100 ? 2 : 0) + ' a ' + p.interval + (p.shield_cents !== undefined ? ' with Astute Nexa Shield' : '') : '';
     return `Each AI assistant you connect, Claude, ChatGPT or any other, works as its own AI agent account, and this workspace's Pro plan counts each agent as a seat${cost}, the same as a person. Pausing or removing one gives the seat back.`;
   }
   async function makeKey(info) {

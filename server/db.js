@@ -232,6 +232,8 @@ function openDb(file) {
   if (!cols('events').includes('call_token')) db.exec('ALTER TABLE events ADD COLUMN call_token TEXT');
   // a call link for a calendar event keeps working for every meeting until the event is over
   if (!cols('call_links').includes('reusable')) db.exec('ALTER TABLE call_links ADD COLUMN reusable INTEGER NOT NULL DEFAULT 0');
+  // why an AI agent was paused: 'shield' when Astute Nexa Shield stopped it (server/shield.js), so only an owner or admin turns it back on
+  if (cols('agents').length && !cols('agents').includes('paused_reason')) db.exec('ALTER TABLE agents ADD COLUMN paused_reason TEXT');
   const tx = (fn) => {
     db.exec('BEGIN');
     try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }

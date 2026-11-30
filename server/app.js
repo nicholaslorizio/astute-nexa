@@ -26,6 +26,7 @@ const { attachMcp } = require('./mcp');
 const { attachCallNotes } = require('./callnotes');
 const { attachMailDomains } = require('./mail-domains');
 const { attachDirectory } = require('./directory');
+const { attachShield } = require('./shield');
 
 const KINDS = ['doc', 'sheet', 'deck', 'folder', 'upload'];
 const MAX_CONTENT = 25 * 1024 * 1024; // 25 MB per file
@@ -88,9 +89,13 @@ function createServer(opts = {}) {
   app.use('/api', express.json({ limit: MAX_CONTENT }));
   // Per-seat Pro: after anything that may add or remove a person or an AI assistant connection, keep Stripe's seat count in step.
   // It is a quick count; Stripe is called only when the count moved (server/seats.js).
-  let seats = null;
+  // With Astute Nexa Shield on, its coverage follows the same changes: people who left get their devices flagged (server/shield.js).
+  let seats = null, shield = null;
   app.use((req, res, next) => {
-    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') res.on('finish', () => { if (seats) seats.sync().catch(() => {}); });
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') res.on('finish', () => {
+      if (shield) { try { shield.reconcile(); } catch (e) { if (!opts.quiet) console.error('Shield could not update its coverage:', e.message); } }
+      if (seats) seats.sync().catch(() => {});
+    });
     next();
   });
 
@@ -255,8 +260,10 @@ function createServer(opts = {}) {
     if (allowed && seats.perSeat() && !counted(target.role, target.status) && counted(role ?? target.role, status ?? target.status) && (req.body || {}).confirm_seat !== true) {
       const p = seats.price() || {};
       const n = seats.counts().total + 1;
+      // with Shield on, a seat costs Pro plus Shield
+      const cents = seats.seatCents();
       return res.status(409).json({ error: 'This adds a Pro seat. Confirm the new total to go on.',
-        seat_confirm: { seats: n, cents: p.cents ?? null, total_cents: p.cents ? p.cents * n : null, interval: p.interval || 'month' } });
+        seat_confirm: { seats: n, cents, total_cents: cents ? cents * n : null, interval: p.interval || 'month', ...(p.shield_cents !== undefined ? { shield_cents: p.shield_cents } : {}) } });
     }
     if (role !== undefined) {
       if (!A.ROLES.includes(role)) throw bad('Unknown role.');
@@ -680,7 +687,9 @@ function createServer(opts = {}) {
       users: one("SELECT COUNT(*) AS n FROM users WHERE status = 'active'").n,
       billing: { ...B.publicInfo(billing), status: getMeta('billing_status') || null, can_manage: !!getMeta('stripe_customer'),
         // per_seat: this workspace pays for each person and AI assistant connection. Free workspaces see the count they would pay for.
-        per_seat: seats.perSeat(), seats: seats.counts(), billed: +getMeta('seats_billed') || null } });
+        per_seat: seats.perSeat(), seats: seats.counts(), billed: +getMeta('seats_billed') || null,
+        // the Astute Nexa Shield add-on, billed on the same seats (server/shield.js)
+        shield_on: seats.shieldOn(), shield_billed: +getMeta('shield_billed') || null } });
   });
   app.patch('/api/settings', auth.requireRole('owner'), (req, res) => {
     const b = req.body || {};
@@ -742,9 +751,12 @@ function createServer(opts = {}) {
     needBilling();
     if (getMeta('plan') === 'pro' && getMeta('stripe_subscription')) throw new HttpError(409, 'This workspace is already on Pro.');
     const back = siteUrl(req) + linkBase + '/#/people?billing=';
+    // { shield: true } starts Pro with the Astute Nexa Shield add-on on the same seats
+    const withShield = (req.body || {}).shield === true;
+    const shieldPrice = withShield ? await B.ensureShieldPrice(billing, { getMeta, setMeta }) : null;
     const s = await B.createCheckout(billing, { workspace: billingRef(), email: req.user.email, customer: getMeta('stripe_customer') || null,
-      successUrl: back + 'done', cancelUrl: back + 'cancelled', seats: seats.counts().total });
-    audit(req, 'billing.checkout_started', null, { session: s.id });
+      successUrl: back + 'done', cancelUrl: back + 'cancelled', seats: seats.counts().total, shieldPrice });
+    audit(req, 'billing.checkout_started', null, { session: s.id, shield: withShield });
     res.json({ url: s.url });
   }));
   app.post('/api/billing/portal', auth.requireRole('owner'), wrap(async (req, res) => {
@@ -769,9 +781,21 @@ function createServer(opts = {}) {
         // per-seat subscriptions follow the seat count; one bought at the old flat price stays as it is
         setMeta('billing_mode', c.perSeat ? 'seat' : 'flat');
         if (c.quantity) setMeta('seats_billed', String(c.quantity));
+        // Shield: shield_billed is what Nexa last put on the subscription, so only a change made on Stripe's side
+        // (a checkout with Shield, or the line removed in the billing portal) turns it on or off here
+        if (c.shield === true && getMeta('shield') !== 'on' && !(+getMeta('shield_billed') > 0)) {
+          setMeta('shield', 'on');
+          if (c.quantity) setMeta('shield_billed', String(c.quantity));
+        } else if (c.shield === false && getMeta('shield') === 'on' && +getMeta('shield_billed') > 0) {
+          setMeta('shield', 'off');
+          setMeta('shield_billed', '0');
+        }
       } else {
         setMeta('billing_mode', '');
         setMeta('seats_billed', '');
+        // Shield needs Pro, so it goes with it
+        setMeta('shield', 'off');
+        setMeta('shield_billed', '');
       }
     });
     audit({ user: null, ip: null }, 'billing.plan_changed', null, { plan: c.plan, status: c.status, per_seat: !!c.perSeat });
@@ -783,7 +807,7 @@ function createServer(opts = {}) {
     if (!billing) return res.status(404).json({ error: 'Not found.' });
     let event;
     try { event = B.verifyWebhook(billing, req.body, req.get('stripe-signature')); } catch (e) { return res.status(400).json({ error: e.message }); }
-    applyBilling(B.planChange(event));
+    applyBilling(B.planChange(event, [billing.shieldPriceId, getMeta('shield_price_id')]));
     res.json({ received: true });
   });
 
@@ -799,8 +823,10 @@ function createServer(opts = {}) {
   vault = attachVault({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, maxUpload, quotaBytes: opts.quotaBytes || 0, cleanContent, insertFile, meta, linkBase, plan,
     workspaceQuotaBytes: () => (plan.enforced && plan.isPro() && proStorage() ? proStorage() : opts.workspaceQuotaBytes || 0) });
   attachAdmin({ store, auth, audit, HttpError, app, plan, isRemoved });
+  // Astute Nexa Shield, the per-seat security add-on: people's devices and Agent Guard for AI agents (server/shield.js)
+  shield = attachShield({ store, auth, audit, HttpError, app, plan, getMeta, setMeta, huddle, seats, billing: () => billing });
   attachMcp({ store, auth, audit, HttpError, app, plan, filePerm, huddle, linkBase, workspaceName, getMeta, setMeta, callNotes,
-    seatPrice: () => seats.price() });
+    seatPrice: () => seats.price(), guard: shield });
   attachPro({ store, auth, audit, HttpError, app, wrap, plan, getMeta, setMeta, huddle, vault, plainText, insertFile, maxUpload, ai: opts.ai || null, stock: opts.stock || {} });
   const account = attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkBase, workspaceName, loginLimit,
     deleteWorkspace: opts.deleteWorkspace || null, cloudName: opts.cloud ? opts.cloud.name : null,
@@ -898,7 +924,7 @@ function createServer(opts = {}) {
 
   const server = http.createServer(app);
   huddle.attachSockets(server);
-  return { app, server, store, ssoSignIn, applyBilling, syncSeats: () => seats.sync(), receiveMail: relay.receiveMail, close: () => { huddle.close(); server.close(); store.db.close(); } };
+  return { app, server, store, ssoSignIn, applyBilling, syncSeats: () => seats.sync(), receiveMail: relay.receiveMail, close: () => { huddle.close(); if (shield) shield.close(); server.close(); store.db.close(); } };
 }
 
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
