@@ -39,8 +39,21 @@
       if (!r.ok) return null;
       const d = await r.json();
       host = d.host || host;
+      brand(d.brand);
       return true;
     } catch { return null; }
+  }
+
+  // the host workspace's logo and color (Pro), when it set them
+  function brand(b) {
+    if (!b) return;
+    if (b.color && /^#[0-9a-f]{6}$/i.test(b.color)) document.documentElement.style.setProperty('--go', b.color);
+    if (b.logo && /^data:image\/(png|jpeg|webp);base64,/.test(b.logo) && !$('j-logo')) {
+      const img = document.createElement('img');
+      img.id = 'j-logo'; img.src = b.logo; img.alt = '';
+      Object.assign(img.style, { width: '56px', height: '56px', objectFit: 'contain', borderRadius: '10px', display: 'block', margin: '0 auto 12px' });
+      $('j-title').before(img);
+    }
   }
 
   async function start() {
@@ -132,7 +145,16 @@
     } else if (m.t === 'call.left') {
       drop(m.user_id); waiting();
     } else if (m.t === 'call.full') {
-      done('This call is full', 'Only 8 people can be in a call at once. Try again later.', true);
+      done('This call is full', `Only ${m.max || 8} people can be in a call at once. Try again later.`, true);
+    } else if (m.t === 'call.ending') {
+      status('This call ends in 5 minutes.');
+    } else if (m.t === 'call.timeup') {
+      done('The call ended', `This call reached its ${m.minutes}-minute limit. Your host can start a new one.`, true);
+    } else if (m.t === 'call.recording') {
+      const names = m.recording || [];
+      let b = $('c-rec');
+      if (!b && names.length) { b = document.createElement('div'); b.id = 'c-rec'; b.className = 'gc-status'; b.style.background = '#E5484D'; $('c-status').after(b); }
+      if (b) { b.hidden = !names.length; b.textContent = names.length ? `● ${names.join(', ')} is recording this call` : ''; }
     } else if (m.t === 'call.signal') {
       if (m.name) G.names.set(m.from, m.name);
       signal(m);

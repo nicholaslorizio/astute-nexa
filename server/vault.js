@@ -23,7 +23,7 @@ const NATIVE_MIME = {
 const BLOB_VERSIONS_KEPT = 20;
 const DAY = 86400000;
 
-function attachVault({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, maxUpload, quotaBytes, cleanContent, insertFile, meta, linkBase = '', workspaceQuotaBytes = 0 }) {
+function attachVault({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, maxUpload, quotaBytes, cleanContent, insertFile, meta, linkBase = '', workspaceQuotaBytes = 0, plan = null }) {
   const { one, all, run, tx, db } = store;
   const PERM_RANK = { none: 0, view: 1, edit: 2, owner: 3 };
   const bad = (m) => new HttpError(400, m);
@@ -71,8 +71,9 @@ function attachVault({ store, auth, filePerm, audit, HttpError, app, wrap, huddl
     tx(() => {
       run('INSERT INTO file_versions (file_id, version, title, content, blob, mime, size, created_at, created_by) VALUES (?,?,?,?,?,?,?,?,?)',
         f.id, f.version, f.title, null, f.blob, f.mime, f.size, f.updated_at, f.updated_by);
-      run(`DELETE FROM file_versions WHERE file_id = ? AND blob IS NOT NULL AND id NOT IN
-        (SELECT id FROM file_versions WHERE file_id = ? AND blob IS NOT NULL ORDER BY version DESC LIMIT ${BLOB_VERSIONS_KEPT})`, f.id, f.id);
+      // named versions (Pro) are never pruned
+      run(`DELETE FROM file_versions WHERE file_id = ? AND blob IS NOT NULL AND label IS NULL AND id NOT IN
+        (SELECT id FROM file_versions WHERE file_id = ? AND blob IS NOT NULL AND label IS NULL ORDER BY version DESC LIMIT ${BLOB_VERSIONS_KEPT})`, f.id, f.id);
       run('UPDATE files SET blob = ?, size = ?, mime = ?, version = version + 1, updated_at = ?, updated_by = ? WHERE id = ?',
         buf, buf.length, mime || f.mime, Date.now(), user.id, f.id);
     });
@@ -152,6 +153,7 @@ function attachVault({ store, auth, filePerm, audit, HttpError, app, wrap, huddl
     if (!f || filePerm(req.user, f) !== 'owner') throw new HttpError(403, 'Only the owner can make a public link.');
     if (!linksAllowed()) throw new HttpError(403, 'An owner of this workspace has turned off public links.');
     if (req.user.role === 'guest') throw new HttpError(403, 'Guests cannot make public links.');
+    if (plan && !plan.allows('public_links', req.user)) throw new HttpError(403, 'Only admins can make public links in this workspace.');
     const b = req.body || {};
     const days = Math.min(365, Math.max(0, Math.floor(+b.expires_days || 0)));
     const token = crypto.randomBytes(18).toString('base64url');

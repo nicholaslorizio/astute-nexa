@@ -3,19 +3,50 @@
 // Mail between workspace members is delivered instantly inside Nexa.
 // Mail to outside addresses goes through an SMTP server the owner configures
 // (NEXA_SMTP_URL); without one, outside addresses are refused with a clear message.
+// Mail from outside comes in through an inbound mail service (Postmark's inbound webhook),
+// set with NEXA_INBOUND_ADDRESS and NEXA_INBOUND_SECRET. Each person gets their own address,
+// like inbox+team.k3x9q2@inbound.postmarkapp.com, so no domain of your own is needed. See deploy/MAIL.md.
 const A = require('./auth');
+const crypto = require('node:crypto');
 const { sanitizeDocHtml, plainText } = require('./sanitize');
 const TZ = require('./tz');
 
 const DAY = 86400000;
 
-function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, smtpUrl, smtpFrom }) {
+const ATTACH_OUT_MAX = 10 * 1024 * 1024; // what most mail servers accept, counted before encoding
+const ALIAS = /^[a-z0-9]{6,24}$/;
+
+function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, smtpUrl, smtpFrom, transport: injected = null, inbound = null,
+  mailbox = null, plan = null, insertFile = null, vaultRef = () => null, maxUpload = 100 * 1024 * 1024 }) {
   const { one, all, run, tx } = store;
-  let transport = null;
-  if (smtpUrl) {
+  let transport = injected;
+  if (!transport && smtpUrl) {
     const nodemailer = require('nodemailer');
     transport = nodemailer.createTransport(smtpUrl);
   }
+  const metaGet = (k) => (one('SELECT v FROM meta WHERE k = ?', k) || {}).v;
+  const metaSet = (k, v) => run('INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v', k, String(v));
+  const today = () => new Date().toISOString().slice(0, 10);
+  const usedToday = (key) => { const [d, n] = String(metaGet(key) || '').split(':'); return d === today() ? +n || 0 : 0; };
+  const addToday = (key, n) => metaSet(key, `${today()}:${usedToday(key) + n}`);
+  const mailCap = () => (plan ? plan.limits().mailPerDay : 0) || 0;
+
+  // ---------- each person's outside address ----------
+  const inboundAddr = inbound && A.validEmail(String(inbound.address || '')) ? String(inbound.address).toLowerCase() : null;
+  function aliasFor(uid) {
+    const u = one('SELECT mail_alias FROM users WHERE id = ?', uid);
+    if (u && u.mail_alias) return u.mail_alias;
+    let a;
+    do { a = [...crypto.randomBytes(10)].map((x) => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join(''); } while (one('SELECT 1 AS x FROM users WHERE mail_alias = ?', a));
+    run('UPDATE users SET mail_alias = ? WHERE id = ?', a, uid);
+    return a;
+  }
+  function addressFor(uid) {
+    if (!inboundAddr) return null;
+    const [local, domain] = inboundAddr.split('@');
+    return `${local.split('+')[0]}+${mailbox ? mailbox + '.' : ''}${aliasFor(uid)}@${domain}`;
+  }
+  const idDomain = () => String(smtpFrom || inboundAddr || 'nexa.local').split('@').pop().replace(/[^a-z0-9.-]/gi, '') || 'nexa.local';
 
   const splitAddrs = (v) => (Array.isArray(v) ? v : String(v || '').split(/[,;]/)).map((s) => String(s).trim()).filter(Boolean).slice(0, 100);
   const validAddr = (a) => A.validEmail(a);
@@ -51,7 +82,8 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
         preview: m.body_html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) });
     }
     const unread = one("SELECT COUNT(*) AS n FROM mail_boxes WHERE user_id = ? AND folder = 'inbox' AND is_read = 0", req.user.id).n;
-    res.json({ folder, threads, unread, external: !!transport });
+    res.json({ folder, threads, unread, external: !!transport, my_address: req.user.role === 'guest' ? null : addressFor(req.user.id),
+      outside_left: transport && mailCap() ? Math.max(0, mailCap() - usedToday('mail_out_day')) : null });
   });
 
   app.get('/api/mail/threads/:thread', auth.requireUser, (req, res) => {
@@ -82,6 +114,11 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
       throw new HttpError(400, `Outside email isn't set up on this workspace yet, so Nexa can't reach ${external.join(', ')}. An owner can add an SMTP server in Settings.`);
     }
     if (req.user.role === 'guest' && external.length) throw new HttpError(403, 'Guests can only email people in this workspace.');
+    if (!draft && external.length && plan && !plan.allows('outside_mail', req.user)) throw new HttpError(403, 'Only admins can email people outside this workspace.');
+    if (!draft && external.length && mailCap() && usedToday('mail_out_day') + external.length > mailCap()) {
+      const left = Math.max(0, mailCap() - usedToday('mail_out_day'));
+      throw new HttpError(429, `This workspace can email ${mailCap()} outside addresses a day${plan && !plan.isPro() ? ' on Free' : ''}, and has ${left} left today. The count resets at midnight UTC.`);
+    }
     const atts = Array.isArray(b.attachments) ? b.attachments.slice(0, 20) : [];
     // Sending a file gives the people it goes to view access, so only its owner or an editor can do that,
     // the same rule as sharing a file in a Huddle channel. Someone who can only view a file can still
@@ -98,20 +135,22 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
       }
     }
     let threadId = A.id('t');
+    let parentMsgId = null;
     if (b.reply_to) {
-      const parent = one('SELECT m.thread_id FROM mail_messages m JOIN mail_boxes x ON x.message_id = m.id AND x.user_id = ? WHERE m.id = ?', req.user.id, b.reply_to);
-      if (parent) threadId = parent.thread_id;
+      const parent = one('SELECT m.thread_id, m.msg_id FROM mail_messages m JOIN mail_boxes x ON x.message_id = m.id AND x.user_id = ? WHERE m.id = ?', req.user.id, b.reply_to);
+      if (parent) { threadId = parent.thread_id; parentMsgId = parent.msg_id; }
     }
     const mid = A.id('ml');
+    const msgId = `<${mid}.${crypto.randomBytes(6).toString('hex')}@${idDomain()}>`;
     const now = Date.now();
     tx(() => {
       if (b.draft_id) {
         const d = one("SELECT message_id FROM mail_boxes WHERE message_id = ? AND user_id = ? AND folder = 'drafts'", b.draft_id, req.user.id);
         if (d) run('DELETE FROM mail_messages WHERE id = ?', d.message_id);
       }
-      run(`INSERT INTO mail_messages (id, thread_id, from_user, from_addr, from_name, subject, body_html, to_list, cc_list, created_at, external_status)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?)`, mid, threadId, req.user.id, req.user.email, req.user.name, subject || '(no subject)', body,
-        JSON.stringify(to), JSON.stringify(cc), now, !draft && external.length ? 'sending' : null);
+      run(`INSERT INTO mail_messages (id, thread_id, from_user, from_addr, from_name, subject, body_html, to_list, cc_list, created_at, external_status, msg_id)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, mid, threadId, req.user.id, req.user.email, req.user.name, subject || '(no subject)', body,
+        JSON.stringify(to), JSON.stringify(cc), now, !draft && external.length ? 'sending' : null, msgId);
       run('INSERT INTO mail_boxes (message_id, user_id, folder, is_read) VALUES (?,?,?,1)', mid, req.user.id, draft ? 'drafts' : 'sent');
       for (const fid of atts) run('INSERT OR IGNORE INTO mail_attachments (message_id, file_id) VALUES (?,?)', mid, fid);
       if (!draft) {
@@ -130,11 +169,26 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
       for (const [uid] of internal) if (uid !== req.user.id) huddle.sendTo(uid, { t: 'mail.new', from: req.user.name, subject: subject || '(no subject)', thread_id: threadId });
       audit(req, 'mail.sent', mid, { internal: internal.size, external: external.length });
       if (external.length) {
+        // Files uploaded to Vault go with the mail. Docs, sheets and slides stay in Nexa (outside people can't open them).
+        const attachments = [];
+        const left = [];
+        let total = 0;
+        for (const fid of atts) {
+          const f = one('SELECT title, kind, blob, mime, size FROM files WHERE id = ?', fid);
+          if (!f) continue;
+          if (f.kind === 'upload' && f.blob && total + f.blob.length <= ATTACH_OUT_MAX) { total += f.blob.length; attachments.push({ filename: f.title, content: Buffer.from(f.blob), contentType: f.mime || undefined }); }
+          else left.push(f.title);
+        }
+        const replyTo = addressFor(req.user.id) || req.user.email;
+        const name = String(req.user.name).replace(/["\\\r\n]/g, '');
         try {
-          await transport.sendMail({ from: smtpFrom ? `"${req.user.name}" <${smtpFrom}>` : `"${req.user.name}" <${req.user.email}>`, replyTo: req.user.email,
+          await transport.sendMail({ from: smtpFrom ? `"${name}" <${smtpFrom}>` : `"${name}" <${req.user.email}>`, replyTo,
             to: to.filter((a) => external.includes(a)), cc: cc.filter((a) => external.includes(a)), bcc: bcc.filter((a) => external.includes(a)),
-            subject: subject || '(no subject)', html: body });
+            subject: subject || '(no subject)', html: body, messageId: msgId, attachments,
+            ...(parentMsgId ? { inReplyTo: parentMsgId, references: [parentMsgId] } : {}) });
           run("UPDATE mail_messages SET external_status = 'sent' WHERE id = ?", mid);
+          addToday('mail_out_day', external.length);
+          if (left.length) return res.status(201).json({ id: mid, thread_id: threadId, not_attached: left });
         } catch (e) {
           run("UPDATE mail_messages SET external_status = 'failed' WHERE id = ?", mid);
           return res.status(502).json({ error: 'The outside mail server refused the message: ' + String(e.message).slice(0, 200), id: mid });
@@ -349,7 +403,84 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
     res.json({ imported: evs.length });
   });
 
-  return {};
+  // ---------- mail from outside (Postmark inbound webhook) ----------
+  // Postmark posts each message as JSON. The part of the address after "+" (MailboxHash) says who it is for:
+  // "<workspace>.<alias>" on Nexa Cloud, or "<alias>" on a server with one workspace.
+  const header = (p, name) => { const h = (p.Headers || []).find((x) => String(x.Name).toLowerCase() === name); return h ? String(h.Value) : ''; };
+  const inboundCap = () => +(inbound && inbound.perDay) || 500;
+  function receiveMail(p, alias) {
+    if (!p || typeof p !== 'object') return { ok: false, status: 400, reason: 'not a message' };
+    alias = String(alias ?? p.MailboxHash ?? '').toLowerCase();
+    if (mailbox && alias.startsWith(mailbox + '.')) alias = alias.slice(mailbox.length + 1);
+    const u = ALIAS.test(alias) && one("SELECT id, name, email, role FROM users WHERE mail_alias = ? AND status = 'active'", alias);
+    if (!u || u.role === 'guest') return { ok: true, dropped: 'no such address' };
+    const spamScore = parseFloat(header(p, 'x-spam-score'));
+    const limit = inbound && inbound.spamScore !== undefined ? +inbound.spamScore : 5;
+    if (/^yes/i.test(header(p, 'x-spam-status')) || (Number.isFinite(spamScore) && spamScore >= limit)) return { ok: true, dropped: 'spam' };
+    if (usedToday('mail_in_day') >= inboundCap()) return { ok: true, dropped: 'daily limit' };
+    const from = (p.FromFull && p.FromFull.Email) || p.From || '';
+    if (!A.validEmail(String(from))) return { ok: true, dropped: 'no sender' };
+    const fromName = plainText((p.FromFull && p.FromFull.Name) || p.FromName || '', 120) || String(from);
+    const subject = plainText(p.Subject || '', 300).trim() || '(no subject)';
+    let body = p.HtmlBody ? sanitizeDocHtml(String(p.HtmlBody).slice(0, 2_000_000)) : '';
+    if (!body.trim()) {
+      const esc = String(p.TextBody || '').slice(0, 500_000).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      body = esc.split(/\r?\n\r?\n/).map((para) => `<p>${para.replace(/\r?\n/g, '<br>')}</p>`).join('');
+    }
+    const list = (full, plain) => (Array.isArray(full) ? full.map((x) => x.Email) : String(plain || '').split(',')).map((a) => String(a).trim()).filter(A.validEmail).slice(0, 100);
+    const msgId = header(p, 'message-id').slice(0, 300) || null;
+    // a reply to mail sent from Nexa joins that conversation
+    const refs = `${header(p, 'in-reply-to')} ${header(p, 'references')}`.match(/<[^<>\s]{1,300}>/g) || [];
+    let threadId = null;
+    for (const r of refs.reverse()) {
+      const m = one('SELECT m.thread_id FROM mail_messages m JOIN mail_boxes b ON b.message_id = m.id AND b.user_id = ? WHERE m.msg_id = ?', u.id, r);
+      if (m) { threadId = m.thread_id; break; }
+    }
+    if (msgId && one('SELECT 1 AS x FROM mail_messages m JOIN mail_boxes b ON b.message_id = m.id AND b.user_id = ? WHERE m.msg_id = ?', u.id, msgId)) return { ok: true, dropped: 'already delivered' };
+    const mid = A.id('ml');
+    const saved = [];
+    const skipped = [];
+    tx(() => {
+      run(`INSERT INTO mail_messages (id, thread_id, from_user, from_addr, from_name, subject, body_html, to_list, cc_list, created_at, external_status, msg_id)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, mid, threadId || A.id('t'), null, String(from).toLowerCase(), fromName, subject, body,
+        JSON.stringify(list(p.ToFull, p.To)), JSON.stringify(list(p.CcFull, p.Cc)), Date.now(), 'received', msgId);
+      run("INSERT INTO mail_boxes (message_id, user_id, folder) VALUES (?,?, 'inbox')", mid, u.id);
+      // attachments become files in the person's Vault, in a folder called Mail attachments
+      const vault = vaultRef();
+      let folder = null;
+      for (const a of (Array.isArray(p.Attachments) ? p.Attachments : []).slice(0, 20)) {
+        const name = plainText(a.Name || 'attachment', 200) || 'attachment';
+        const buf = Buffer.from(String(a.Content || ''), 'base64');
+        if (!insertFile || !buf.length || buf.length > maxUpload) { skipped.push(name); continue; }
+        try { if (vault) vault.checkQuota(u.id, buf.length); } catch { skipped.push(name); continue; }
+        if (!folder) folder = one("SELECT * FROM files WHERE owner_id = ? AND kind = 'folder' AND parent_id IS NULL AND title = 'Mail attachments' AND trashed = 0", u.id)
+          || insertFile(u, { kind: 'folder', title: 'Mail attachments' });
+        const mime = /^[\w.+-]+\/[\w.+-]+$/.test(String(a.ContentType || '')) ? String(a.ContentType) : 'application/octet-stream';
+        const f = insertFile(u, { kind: 'upload', title: name, parent_id: folder.id, blob: buf, mime, size: buf.length });
+        run('INSERT OR IGNORE INTO mail_attachments (message_id, file_id) VALUES (?,?)', mid, f.id);
+        saved.push(name);
+      }
+    });
+    addToday('mail_in_day', 1);
+    const m = one('SELECT thread_id FROM mail_messages WHERE id = ?', mid);
+    huddle.sendTo(u.id, { t: 'mail.new', from: fromName, subject, thread_id: m.thread_id });
+    audit({ user: u, ip: null }, 'mail.received', mid, { attachments: saved.length, skipped: skipped.length });
+    return { ok: true, id: mid, thread_id: m.thread_id, attachments: saved.length, skipped };
+  }
+  // Postmark's webhook address carries a secret, so only Postmark (or whoever has the secret) can deliver mail.
+  const secretOk = (given) => {
+    const want = String((inbound && inbound.secret) || '');
+    if (want.length < 16) return false;
+    const a = crypto.createHash('sha256').update(String(given)).digest(), b = crypto.createHash('sha256').update(want).digest();
+    return crypto.timingSafeEqual(a, b);
+  };
+  app.post('/mail/inbound/:secret', require('express').json({ limit: '40mb' }), (req, res) => {
+    if (!inboundAddr || !secretOk(req.params.secret)) return res.status(403).json({ error: 'Not allowed.' });
+    const r = receiveMail(req.body);
+    res.status(r.status || 200).json(r);
+  });
+
+  return { receiveMail, secretOk, addressFor };
 }
 
 // ---------- iCalendar helpers ----------

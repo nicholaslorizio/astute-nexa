@@ -198,6 +198,11 @@ function openDb(file) {
   if (!cols('events').includes('tz')) db.exec('ALTER TABLE events ADD COLUMN tz TEXT');
   // 1 once Google or Apple has confirmed the person owns the account's email
   if (!cols('users').includes('email_checked')) db.exec('ALTER TABLE users ADD COLUMN email_checked INTEGER NOT NULL DEFAULT 0');
+  // Pro: a named version is never pruned
+  if (!cols('file_versions').includes('label')) db.exec('ALTER TABLE file_versions ADD COLUMN label TEXT');
+  // mail through a relay: each person's outside address, and the Message-ID that replies point back to
+  if (!cols('users').includes('mail_alias')) db.exec('ALTER TABLE users ADD COLUMN mail_alias TEXT');
+  if (!cols('mail_messages').includes('msg_id')) db.exec('ALTER TABLE mail_messages ADD COLUMN msg_id TEXT; CREATE INDEX IF NOT EXISTS mail_messages_msgid ON mail_messages(msg_id)');
   const tx = (fn) => {
     db.exec('BEGIN');
     try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }

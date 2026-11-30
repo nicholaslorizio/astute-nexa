@@ -1,7 +1,7 @@
 /* Shared editor chrome: title, autosave with conflict checks, sharing, versions, export, presence. */
 'use strict';
 (function () {
-  const { h, $, clear, icon, api, toast, fail, modal, menu, avatar, timeAgo, download, confirmBox } = Nexa;
+  const { h, $, clear, icon, api, toast, fail, modal, menu, avatar, timeAgo, download, confirmBox, promptBox } = Nexa;
 
   // Opens a file and builds the header. `getContent` returns the current content; `onRemote` reloads.
   async function openEditor({ id, appId, exportFormats, build }) {
@@ -68,12 +68,26 @@
 
     async function versions() {
       const r = await api.get(`/api/files/${id}/versions`);
-      modal({ title: 'Version history', body: r.versions.length ? r.versions.map((v) => h('div', { class: 'person' },
-        h('div', { class: 'grow' }, h('b', {}, 'Version ' + v.version), h('div', { class: 'muted small' }, `${new Date(v.created_at).toLocaleString()} · ${v.by || 'Someone'}`)),
+      const closeAll = () => $$('.scrim').forEach((s) => s.remove());
+      const named = (v) => async () => {
+        const label = await promptBox(v ? 'Name this version' : 'Name the current version', 'Name (leave it empty to clear it)', (v && v.label) || '', 'Save');
+        if (label === null || label === undefined) return;
+        try {
+          if (!v) await save();
+          await api.post(`/api/files/${id}/versions/name`, { version: v ? v.version : undefined, label });
+          closeAll(); toast(label ? 'Version named. Named versions are kept until you clear the name.' : 'Name cleared'); versions();
+        } catch (e) { fail(e); }
+      };
+      const top = canEdit && r.can_name ? h('button', { class: 'btn', type: 'button', style: { marginBottom: '10px' }, onclick: named(null) }, icon('star', 16), 'Name the current version')
+        : (canEdit && !Nexa.pro.isPro() ? h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Naming versions, so they are kept for good, is part of Pro.') : null);
+      modal({ title: 'Version history', body: [top, ...(r.versions.length ? r.versions.map((v) => h('div', { class: 'person' },
+        h('div', { class: 'grow' }, h('b', {}, v.label || 'Version ' + v.version), v.label ? h('span', { class: 'pill brand', style: { marginLeft: '6px' } }, 'Named') : null,
+          h('div', { class: 'muted small' }, `${v.label ? 'Version ' + v.version + ' · ' : ''}${new Date(v.created_at).toLocaleString()} · ${v.by || 'Someone'}`)),
+        canEdit && r.can_name ? h('button', { class: 'btn ghost sm', type: 'button', title: 'Name this version', 'aria-label': 'Name this version', onclick: named(v) }, icon('edit', 14)) : null,
         canEdit ? h('button', { class: 'btn sm', type: 'button', onclick: async () => {
           if (!(await confirmBox('Restore this version?', 'The current version stays in history, so you can come back to it.', 'Restore'))) return;
           await save(); await api.post(`/api/files/${id}/versions/${v.version}/restore`); $$('.scrim').forEach((s) => s.remove()); Nexa.router.resolve(); toast('Version restored');
-        } }, 'Restore') : null)) : h('p', { class: 'muted' }, 'Older versions appear here as you edit.'), actions: [{ label: 'Close' }] });
+        } }, 'Restore') : null)) : [h('p', { class: 'muted' }, 'Older versions appear here as you edit.')])], actions: [{ label: 'Close' }] });
     }
     const $$ = Nexa.$$;
 

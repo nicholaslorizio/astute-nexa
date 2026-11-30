@@ -87,6 +87,8 @@ function createCloud(opts = {}) {
       secureCookies: secure, trustProxy: opts.trustProxy, maxUpload: opts.maxUpload || 25 * 1024 * 1024,
       workspaceQuotaBytes: opts.workspaceQuotaBytes ?? 1024 ** 3, ssoProviders: ssoList, cloud: { name },
       setupGate: (req) => req.nexaCloudCreate === true, quiet: opts.quiet, billing: opts.billing || null,
+      smtpUrl: opts.smtpUrl || null, smtpFrom: opts.smtpFrom || null, mailTransport: opts.mailTransport || null, inbound: opts.inbound || null,
+      ai: opts.ai || null, stock: opts.stock || {}, planLimits: opts.planLimits,
       // the owner deleted the workspace: remove it once the answer has gone out, and forget it in this browser
       deleteWorkspace: (res) => { res.on('finish', () => setImmediate(() => remove(name))); return wsCookie('', 0); },
     });
@@ -260,11 +262,33 @@ function createCloud(opts = {}) {
     });
   }
 
+  // ---------- mail from outside: Postmark's inbound webhook (server/relay-cadence.js) ----------
+  // The address after "+" is "<workspace>.<person>", so one inbound address serves every workspace.
+  function inboundMail(req, res, given) {
+    const reply = (status, obj) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+    const want = String((opts.inbound && opts.inbound.secret) || '');
+    const h = (s) => crypto.createHash('sha256').update(String(s)).digest();
+    if (want.length < 16 || !crypto.timingSafeEqual(h(given), h(want))) return reply(403, { error: 'Not allowed.' });
+    const chunks = []; let size = 0;
+    req.on('data', (c) => { size += c.length; if (size > 40 * 1024 * 1024) { reply(413, { error: 'Too large.' }); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => {
+      if (res.writableEnded) return;
+      let p;
+      try { p = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return reply(400, { error: 'Not JSON.' }); }
+      const hash = String((p && p.MailboxHash) || '').toLowerCase();
+      const ws = hash.split('.')[0];
+      if (!exists(ws)) return reply(200, { ok: true, dropped: 'no such workspace' });
+      try { reply(200, load(ws).receiveMail(p, hash)); } catch (e) { if (!opts.quiet) console.error(e); reply(500, { error: 'Could not save the message.' }); }
+    });
+  }
+
   // ---------- routing between the start page and workspaces ----------
   function handle(req, res) {
     const u = new URL(req.url, 'http://x');
     const p = u.pathname;
     if (p === '/billing/stripe-webhook' && req.method === 'POST') return stripeWebhook(req, res);
+    const mi = p.match(/^\/mail\/inbound\/([^/]{1,200})$/);
+    if (mi && req.method === 'POST') { let s = ''; try { s = decodeURIComponent(mi[1]); } catch { /* bad address */ } return inboundMail(req, res, s); }
     if (p === '/' && !exists(cookies(req)[WS_COOKIE])) return redirect(res, '/cloud/');
     if (p === '/w' || p === '/w/') return redirect(res, '/cloud/', wsCookie('', 0));
     if (p === '/cloud/create' && req.method === 'POST') {

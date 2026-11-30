@@ -15,6 +15,8 @@
     Nexa.state.sourceUrl = s.sourceUrl; Nexa.state.version = s.version;
     Nexa.state.linkBase = s.linkBase || ''; Nexa.state.sso = s.sso || []; Nexa.state.cloud = s.cloud || null;
     Nexa.state.onlineCalls = s.onlineCalls || null;
+    Nexa.state.plan = s.plan || null;
+    Nexa.pro.applyBrand(s.brand || null);
     const hash = location.hash.slice(1);
     const [, joinTok] = hash.match(PUBLIC[0]) || [];
     const [, inviteTok] = hash.match(PUBLIC[1]) || [];

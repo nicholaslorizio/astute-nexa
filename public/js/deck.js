@@ -13,7 +13,7 @@
       const node = h('div', { class: 'el ' + e.type + (e.type === 'shape' ? ' ' + (st.shape || 'rect') : '') + (st.bullets ? ' bullets' : '') + (sel === e.id ? ' selected' : ''), 'data-id': e.id,
         style: { left: e.x + 'px', top: e.y + 'px', width: e.w + 'px', height: e.h + 'px', transform: e.r ? `rotate(${e.r}deg)` : '' } });
       if (e.type === 'text') {
-        Object.assign(node.style, { fontSize: (st.size || 24) + 'px', fontWeight: st.bold ? '700' : '400', fontStyle: st.italic ? 'italic' : '', textDecoration: st.underline ? 'underline' : '', color: st.color || t.text, textAlign: st.align || 'left', background: st.fill || '', fontFamily: st.font === 'mono' ? 'var(--mono)' : '' });
+        Object.assign(node.style, { fontSize: (st.size || 24) + 'px', fontWeight: st.bold ? '700' : '400', fontStyle: st.italic ? 'italic' : '', textDecoration: st.underline ? 'underline' : '', color: st.color || t.text, textAlign: st.align || 'left', background: st.fill || '', fontFamily: st.font === 'mono' ? 'var(--mono)' : (window.NexaFonts && window.NexaFonts.byName(st.font) ? window.NexaFonts.byName(st.font).css : '') });
         if (st.bullets) (e.text || '').split('\n').forEach((line) => node.append(h('div', { class: 'li' }, line || '​')));
         else node.textContent = e.text || '';
       } else if (e.type === 'shape') {
@@ -46,7 +46,7 @@
       const inspector = h('aside', { class: 'inspector' });
       const tb = (ic, label, fn) => h('button', { class: 'btn', type: 'button', title: label, onclick: fn }, icon(ic, 16), h('span', {}, label));
       const toolbar = h('div', { class: 'toolbar' },
-        canEdit ? [tb('plus', 'Slide', () => addSlide()), h('span', { class: 'sep' }), tb('text', 'Text', () => addEl('text')), tb('list', 'Bullets', () => addEl('bullets')), tb('shape', 'Shape', (e) => shapeMenu(e.currentTarget)), tb('image', 'Image', addImage), h('span', { class: 'sep' }),
+        canEdit ? [tb('plus', 'Slide', () => addSlide()), h('span', { class: 'sep' }), tb('text', 'Text', () => addEl('text')), tb('list', 'Bullets', () => addEl('bullets')), tb('shape', 'Shape', (e) => shapeMenu(e.currentTarget)), tb('image', 'Image', addImage), tb('image', 'Stock', addStock), tb('sparkle', 'Claude', askClaude), h('span', { class: 'sep' }),
           h('button', { class: 'btn', title: 'Undo', onclick: () => { if (undo.length) { redo.push(JSON.stringify(deck)); restore(undo.pop()); } } }, icon('undo', 16)),
           h('button', { class: 'btn', title: 'Redo', onclick: () => { if (redo.length) { undo.push(JSON.stringify(deck)); restore(redo.pop()); } } }, icon('redo', 16))] : null,
         h('span', { class: 'grow' }),
@@ -103,6 +103,10 @@
           inspector.append(h('div', { class: 'row' }, h('label', { class: 'field grow' }, 'Size', size), h('label', { class: 'field' }, 'Color', colorInput(st.color || (e.type === 'shape' ? '#ffffff' : (THEMES[deck.theme] || THEMES.aurora).text), (v) => set('color', v)))),
             h('div', { class: 'row' }, ['bold', 'italic', 'underline'].map((k) => h('button', { class: 'btn sm' + (st[k] ? ' on' : ''), type: 'button', onclick: () => set(k, !st[k]) }, icon(k, 14))),
               ['left', 'center', 'right'].map((a) => h('button', { class: 'btn sm' + ((st.align || 'left') === a ? ' on' : ''), type: 'button', onclick: () => set('align', a) }, icon(a === 'left' ? 'alignL' : a === 'center' ? 'alignC' : 'alignR', 14)))));
+          if (e.type === 'text') {
+            const fs = Nexa.pro.fontSelect((css, f) => set('font', f ? f.name : undefined), st.font);
+            inspector.append(h('label', { class: 'field' }, 'Font', fs));
+          }
           if (e.type === 'text') inspector.append(h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!st.bullets, onchange: (ev) => set('bullets', ev.target.checked) }), 'Bullet list'));
         }
         if (e.type === 'shape') {
@@ -148,10 +152,42 @@
         const [f] = await pickFile('image/png,image/jpeg,image/gif,image/webp');
         if (!f) return;
         if (f.size > 4 * 1024 * 1024) return toast('Pick an image under 4 MB.', 'bad');
-        const src = await readAsDataURL(f);
+        placeImage(await readAsDataURL(f));
+      }
+      function placeImage(src, credit) {
         const img = new Image();
-        img.onload = () => { snap(); const sc = Math.min(1, 600 / img.width, 400 / img.height); const w = Math.round(img.width * sc), hh = Math.round(img.height * sc); const e = { id: uid('e'), type: 'image', x: (W - w) / 2, y: (H - hh) / 2, w, h: hh, src }; slide().elements.push(e); sel = e.id; draw(); changed(); };
+        img.onload = () => {
+          snap();
+          const sc = Math.min(1, 600 / img.width, 400 / img.height); const w = Math.round(img.width * sc), hh = Math.round(img.height * sc);
+          const e = { id: uid('e'), type: 'image', x: (W - w) / 2, y: (H - hh) / 2, w, h: hh, src };
+          slide().elements.push(e);
+          // the credit line the image's license asks for, under the image
+          if (credit) slide().elements.push({ id: uid('e'), type: 'text', x: e.x, y: Math.min(H - 30, e.y + hh + 4), w: Math.max(w, 300), h: 26, text: credit, style: { size: 12, italic: true } });
+          sel = e.id; draw(); changed();
+        };
         img.src = src;
+      }
+      async function addStock() {
+        const r = await Nexa.pro.stockPicker();
+        if (r) placeImage(r.data_url, Nexa.pro.creditText(r.credit));
+      }
+      function askClaude() {
+        const cur = sel && elById(sel);
+        const slideText = () => (cur && cur.type === 'text' ? cur.text : slide().elements.filter((x) => x.type === 'text').map((x) => x.text).join('\n'));
+        Nexa.pro.aiPanel({ tasks: ['rewrite', 'summarize', 'slides'], getText: slideText, onInsert: (text, replace) => {
+          snap();
+          if (replace && cur && cur.type === 'text') cur.text = text.trim();
+          else {
+            const lines = text.trim().split(/\n+/).map((l) => l.replace(/^\s*[-*•]\s*/, ''));
+            const t = THEMES[deck.theme] || THEMES.aurora;
+            const title = lines.shift() || 'Slide';
+            deck.slides.splice(idx + 1, 0, { id: uid('s'), elements: [
+              { id: uid('e'), type: 'text', x: 80, y: 60, w: 800, h: 70, text: title, style: { size: 40, bold: true } },
+              { id: uid('e'), type: 'text', x: 80, y: 160, w: 800, h: 320, text: lines.join('\n'), style: { size: 26, bullets: true, color: t.text } }], notes: '' });
+            idx += 1; sel = null;
+          }
+          draw(); changed();
+        } });
       }
       function removeSel() { if (!sel) return; snap(); slide().elements = slide().elements.filter((e) => e.id !== sel); sel = null; draw(); changed(); }
       function editText(node) {

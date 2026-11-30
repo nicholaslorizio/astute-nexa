@@ -1,5 +1,10 @@
 'use strict';
 const sanitizeHtml = require('sanitize-html');
+const { FONTS } = require('../shared/fonts');
+
+// font-family: one of the fonts Nexa ships, then only generic fallbacks
+const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const FONT_FAMILY = new RegExp(`^\\s*["']?(${FONTS.map((f) => esc(f.name)).join('|')})["']?(\\s*,\\s*(Georgia|system-ui|sans-serif|serif|ui-monospace|monospace|cursive))*\\s*$`, 'i');
 
 // Allow-list for Write documents. Anything else (scripts, event handlers,
 // iframes, javascript: links) is stripped before storage and before export.
@@ -22,6 +27,7 @@ const DOC_OPTIONS = {
       'background-color': [/^#[0-9a-f]{3,6}$/i, /^rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)$/i],
       'text-align': [/^(left|right|center|justify)$/],
       'font-weight': [/^(bold|[1-9]00)$/],
+      'font-family': [FONT_FAMILY],
     },
   },
   allowedSchemes: ['http', 'https', 'mailto'],

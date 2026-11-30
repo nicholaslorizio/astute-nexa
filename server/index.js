@@ -5,19 +5,35 @@ const os = require('node:os');
 const { createServer } = require('./app');
 const { proxyHops } = require('./proxy');
 
+/** Mail, Claude AI and stock image settings, from the environment. See deploy/MAIL.md and deploy/PRO.md. */
+function servicesFromEnv(env = process.env) {
+  const inbound = env.NEXA_INBOUND_ADDRESS && env.NEXA_INBOUND_SECRET
+    ? { address: env.NEXA_INBOUND_ADDRESS.trim(), secret: env.NEXA_INBOUND_SECRET.trim(), perDay: +env.NEXA_INBOUND_PER_DAY || 500,
+      ...(env.NEXA_INBOUND_SPAM_SCORE ? { spamScore: +env.NEXA_INBOUND_SPAM_SCORE } : {}) }
+    : null;
+  return {
+    smtpUrl: env.NEXA_SMTP_URL || null,
+    smtpFrom: env.NEXA_SMTP_FROM || null,
+    inbound,
+    ai: env.ANTHROPIC_API_KEY ? { apiKey: env.ANTHROPIC_API_KEY.trim(), model: env.NEXA_AI_MODEL || 'claude-opus-5-5' } : null,
+    stock: { pexelsKey: env.NEXA_PEXELS_API_KEY || '' },
+  };
+}
+
 function start({ open = false } = {}) {
   const port = +(process.env.PORT || 4580);
   const host = process.env.HOST || '0.0.0.0';
   const dataDir = process.env.NEXA_DATA || path.join(os.homedir(), '.astute-nexa');
   const billing = require('./billing').billingFromEnv(process.env);
   if (billing) console.log(`Card payments through Stripe are on${billing.testMode ? ' in test mode' : ''}.`);
+  const svc = servicesFromEnv();
+  console.log(`Outside email: sending ${svc.smtpUrl ? 'on' : 'off'}, receiving ${svc.inbound ? 'on' : 'off'}. Claude AI ${svc.ai ? 'on' : 'off'}.`);
   if (process.env.NEXA_CLOUD === '1') return startCloud({ port, host, dataDir, billing });
   const { server } = createServer({
     dbPath: path.join(dataDir, 'nexa.db'),
     secureCookies: process.env.NEXA_SECURE_COOKIES === '1',
     trustProxy: proxyHops(),
-    smtpUrl: process.env.NEXA_SMTP_URL || null,
-    smtpFrom: process.env.NEXA_SMTP_FROM || null,
+    ...servicesFromEnv(),
     maxUpload: (+process.env.NEXA_MAX_UPLOAD_MB || 100) * 1024 * 1024,
     quotaBytes: (+process.env.NEXA_QUOTA_GB || 0) * 1024 ** 3,
     onlineCalls: onlineCallsUrl(host),
@@ -70,6 +86,7 @@ function startCloud({ port, host, dataDir, billing }) {
       ...(process.env.NEXA_MIN_FREE_MB ? { minFreeBytes: +process.env.NEXA_MIN_FREE_MB * 1024 * 1024 } : {}),
       providers: providersFromEnv(),
       billing,
+      ...servicesFromEnv(),
     });
     const { server } = cloud;
     server.listen(port, host, () => console.log(`Astute Nexa online is running on port ${port}. Workspaces are stored in ${dataDir}/workspaces`));
@@ -96,4 +113,4 @@ function openBrowser(url) {
 }
 
 if (require.main === module) start({ open: process.env.NEXA_OPEN === '1' });
-module.exports = { onlineCallsUrl, start };
+module.exports = { onlineCallsUrl, start, servicesFromEnv };

@@ -31,7 +31,7 @@
       sh = h('div', { class: 'shell' },
         h('header', { class: 'topbar' },
           h('button', { class: 'btn ghost icon', 'aria-label': 'All apps', onclick: toggleWaffle }, icon('apps', 20)),
-          h('a', { class: 'brand', href: '#/home' }, logo(28), h('span', {}, 'Nexa'), h('span', { class: 'app-name', 'data-appname': '' })),
+          h('a', { class: 'brand', href: '#/home' }, Nexa.pro.brandLogo(28), h('span', {}, 'Nexa'), h('span', { class: 'app-name', 'data-appname': '' })),
           h('button', { class: 'search-trigger', onclick: () => palette() }, icon('search', 16), h('span', {}, 'Search files, messages and people'), h('span', { class: 'kbd' }, navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K')),
           h('button', { class: 'btn ghost sm hidden', 'data-install': '', onclick: install }, icon('install', 16), 'Install app'),
           h('a', { class: 'btn ghost icon', href: '#/huddle', title: 'Huddle', style: { position: 'relative' } }, icon('huddle'), h('span', { class: 'badge hidden', 'data-badge': 'chat', style: { position: 'absolute', top: '-2px', right: '-4px' } })),
@@ -324,6 +324,7 @@
       }
     }
     if (admin && settings && settings.billing && settings.billing.enabled) wrap.append(planCard(settings, me.role === 'owner'));
+    if (admin && settings) wrap.append(...Nexa.pro.peopleCards(settings, me));
     if (me.role === 'owner') {
       const pl = await api.get('/api/settings/links').catch(() => null);
       if (pl) {
@@ -355,9 +356,14 @@
     }
     if (admin) {
       const box = h('div', { style: { maxHeight: '320px', overflow: 'auto' } });
-      wrap.append(h('section', { class: 'card', style: { marginTop: '18px' } }, h('h3', {}, icon('shield', 16), 'Activity log'), box));
+      const render = (events) => {
+        box.textContent = '';
+        if (!events.length) box.append(h('p', { class: 'muted small' }, 'Nothing matches.'));
+        for (const ev of events.slice(0, 200)) box.append(h('div', { class: 'audit-row' }, h('span', { class: 'muted' }, new Date(ev.at).toLocaleString()), h('span', {}, ev.user_name || 'System'), h('span', { class: 'ellipsis' }, ev.action.replace(/[._]/g, ' '), ev.target ? h('span', { class: 'muted' }, ' · ' + ev.target) : null)));
+      };
+      wrap.append(h('section', { class: 'card', style: { marginTop: '18px' } }, h('h3', {}, icon('shield', 16), 'Activity log'), Nexa.pro.auditTools(box, render), box));
       const a = await api.get('/api/audit').catch(() => ({ events: [] }));
-      for (const ev of a.events.slice(0, 100)) box.append(h('div', { class: 'audit-row' }, h('span', { class: 'muted' }, new Date(ev.at).toLocaleString()), h('span', {}, ev.user_name || 'System'), h('span', { class: 'ellipsis' }, ev.action.replace(/[._]/g, ' '), ev.target ? h('span', { class: 'muted' }, ' · ' + ev.target) : null)));
+      render(a.events);
     }
   }
   // The Pro plan, paid by card through Stripe Checkout. Shown only when the server has Stripe switched on.
