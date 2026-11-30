@@ -111,9 +111,9 @@ Both have Google and Apple sign-in ready to switch on.
 
 ### Take card payments (Pro plan)
 
-Nexa can sell a **Pro** plan to each workspace, paid by card through Stripe Checkout, at $10 a month per seat: each person and each AI agent account (an AI assistant someone connected: Claude, ChatGPT or any other) is a seat, and guests and paused agents are free. The bill follows the count as people and agents come and go. It stays off until you add two Stripe keys. Steps, including where to paste the keys in Render and how to test with Stripe's test card first: [deploy/STRIPE.md](deploy/STRIPE.md).
+Nexa can sell a **Pro** plan to each workspace, paid by card through Stripe Checkout, at $10 a month per seat: each person and each AI agent account (any AI assistant someone connected) is a seat, and guests and paused agents are free. The bill follows the count as people and agents come and go. It stays off until you add two Stripe keys. Steps, including where to paste the keys in Render and how to test with Stripe's test card first: [deploy/STRIPE.md](deploy/STRIPE.md).
 
-Pro adds 100 GB of storage, 16-person calls with no time limit and recording, a searchable activity log with CSV export, named versions, your logo and colors, more fonts, stock images, Claude, email on your own domain (`name@yourcompany.com`), and single sign-on and directory sync with your company's identity provider. Free stays free, with 8-person calls of up to 60 minutes. What each perk does and the settings for it: [deploy/PRO.md](deploy/PRO.md).
+Pro adds 100 GB of storage, 16-person calls with no time limit and recording, a searchable activity log with CSV export, named versions, your logo and colors, more fonts, stock images, built-in AI writing help, email on your own domain (`name@yourcompany.com`), and single sign-on and directory sync with your company's identity provider. Free stays free, with 8-person calls of up to 60 minutes. What each perk does and the settings for it: [deploy/PRO.md](deploy/PRO.md).
 
 **Enterprise** is for large organizations: the owner picks a seat count and pays on the same checkout, sees that the workspace is set up within 2 business days, and you get an email to upgrade hosting first. Higher limits (1,000 GB of storage, 50-person calls and more) turn on once you mark the workspace set up. Steps and settings: [deploy/ENTERPRISE.md](deploy/ENTERPRISE.md).
 
@@ -140,9 +140,9 @@ Relay can send to and receive from any email address, on Free and Pro, with free
 
 | App | What it does |
 |---|---|
-| **Write** | Documents with headings, lists, tables, images, links and version history. Opens and saves `.docx`. On Pro: more fonts, stock images, Claude and named versions. |
+| **Write** | Documents with headings, lists, tables, images, links and version history. Opens and saves `.docx`. On Pro: more fonts, stock images, built-in AI writing help and named versions. |
 | **Grid** | Spreadsheets with 73 built-in functions, several sheets, cross-sheet references, formatting and charts. Opens and saves `.xlsx` and `.csv`. |
-| **Deck** | Slide decks with five themes, text, shapes and images, and a full-screen presenter. Opens and saves `.pptx`. On Pro: more fonts, stock images and Claude. |
+| **Deck** | Slide decks with five themes, text, shapes and images, and a full-screen presenter. Opens and saves `.pptx`. On Pro: more fonts, stock images and built-in AI writing help. |
 | **Huddle** | Team channels, direct messages, threads, reactions, file sharing, and voice and video calls with screen sharing. Call notes write down what people say, for everyone in the call to see. On Pro: 16-person calls with no time limit, and recording. |
 | **Relay** | Mail for your team, with threads, drafts, attachments, emoji and search. **Add a Huddle call link** puts a video call link in an email that anyone can join from their browser. Sends to and receives from outside addresses once mail is set up ([deploy/MAIL.md](deploy/MAIL.md)). |
 | **Cadence** | Calendars with invites, RSVPs, free/busy, repeating events, and `.ics` import and export. Guests outside the workspace get standard calendar invites that Google Calendar, Outlook and Apple Calendar accept, with the Huddle call link, and their answers come back to Cadence. |
@@ -152,7 +152,7 @@ Sharing works the same everywhere: a file is private until you share it, people 
 
 ## Use your own AI assistant in Nexa
 
-Nexa has a built-in MCP server, so anyone in a workspace can connect their own AI assistant (Claude, ChatGPT, or any other app that takes a remote MCP server) and ask it to work with their files, mail, calendar, chat and call notes. Nexa adds no AI charges: each person uses their own assistant's plan. It works on the free plan.
+Nexa has a built-in MCP server, so anyone in a workspace can connect their own AI assistant (any app that takes a remote MCP server) and ask it to work with their files, mail, calendar, chat and call notes. Nexa adds no AI charges: each person uses their own assistant's plan. It works on the free plan.
 
 In Nexa, open your account menu and choose **Connect an AI assistant**. Copy the address it shows. On the online version it looks like `https://astute-nexa.onrender.com/w/<your-workspace>/mcp`. Every assistant uses this same address.
 
@@ -179,11 +179,11 @@ On ChatGPT Business, Enterprise or Edu, a workspace admin may need to allow cust
 
 **AI agent accounts:** each assistant someone connects works as its own agent account, named for the app and the person, like "ChatGPT for Nick". It is listed on the People page with an AI agent label and its person's name. Files, mail drafts, call notes, comments and suggestions it makes are marked as its own, and the activity log shows it as the agent of its person. It never sees more than its person can, and it stops when its person is turned off or removed. Its person or an admin can pause it (an agent an admin paused stays paused until an admin turns it back on), remove it, or give it a photo.
 
-**Approve-first admin:** an AI agent can propose inviting someone or changing a person's role, account status, name or job title, never make the change. Nexa also flags inactive people and agents, agents whose person is turned off, too many admins, unusual agent activity and invites left unaccepted, and proposes a fix for each. Every proposal waits on the People page until an owner or admin approves it, with the usual seat confirmation on Pro. Details: [deploy/CLAUDE.md](deploy/CLAUDE.md#approve-first-admin).
+**Approve-first admin:** an AI agent can propose inviting someone or changing a person's role, account status, name or job title, never make the change. Nexa also flags inactive people and agents, agents whose person is turned off, too many admins, unusual agent activity and invites left unaccepted, and proposes a fix for each. Every proposal waits on the People page until an owner or admin approves it, with the usual seat confirmation on Pro. Details: [deploy/AI-ASSISTANTS.md](deploy/AI-ASSISTANTS.md#approve-first-admin).
 
 **Profile photos:** people can add a photo from **Your profile** in the account menu. Without one, they show their initials, and agents show the agent mark. The browser shrinks a photo to 256 pixels before it is sent; Nexa takes PNG, JPEG or WebP pictures up to 512 KB.
 
-**For admins:** in the admin console, owners can turn AI assistant connections and call notes off for the whole workspace, and disconnect everyone. Roles and permissions say which roles may connect an assistant and take call notes. Every change an assistant makes is written to the activity log. Details are in [deploy/CLAUDE.md](deploy/CLAUDE.md).
+**For admins:** in the admin console, owners can turn AI assistant connections and call notes off for the whole workspace, and disconnect everyone. Roles and permissions say which roles may connect an assistant and take call notes. Every change an assistant makes is written to the activity log. Details are in [deploy/AI-ASSISTANTS.md](deploy/AI-ASSISTANTS.md).
 
 ### Call notes
 
@@ -244,8 +244,8 @@ Set these as environment variables before you start Nexa. All are optional.
 | `NEXA_PRO_PRICE_ID` | none | Use a price made in Stripe (`price_...`) instead of the three settings above. |
 | `NEXA_PRO_WORKSPACE_GB` | `100` | Storage for a Pro workspace in place of `NEXA_WORKSPACE_GB`. |
 | `NEXA_FREE_CALL_PEOPLE`, `NEXA_FREE_CALL_MINUTES`, `NEXA_PRO_CALL_PEOPLE` | `8`, `60`, `16` | Call size and length on Free, and call size on Pro. `0` minutes means no limit. |
-| `ANTHROPIC_API_KEY` | none | Turns on Claude for Pro workspaces. Anthropic bills per use. See [deploy/PRO.md](deploy/PRO.md). |
-| `NEXA_AI_MODEL`, `NEXA_AI_DAILY_LIMIT` | `claude-opus-5-5`, `100` | Which Claude model, and Claude requests per Pro workspace per day. |
+| `ANTHROPIC_API_KEY` | none | Turns on built-in AI writing help for Pro workspaces. The AI provider bills per use. See [deploy/PRO.md](deploy/PRO.md). |
+| `NEXA_AI_MODEL`, `NEXA_AI_DAILY_LIMIT` | `claude-opus-5-5`, `100` | Which AI model, and AI requests per Pro workspace per day. |
 | `NEXA_PEXELS_API_KEY` | none | Adds Pexels to stock image search. Openverse works without a key. |
 | `NEXA_ICE_POLICY` | `all` | Set to `relay` to send every call through TURN, to check the relay works. |
 | `NEXA_ONLINE_URL` | `https://astute-nexa.onrender.com` | Where a Nexa that only its own computer can reach (the downloaded app, or `HOST=127.0.0.1`) sends people to make calls. Set to `off` to keep its own call buttons. |

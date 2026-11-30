@@ -85,19 +85,19 @@ as Stripe does for any subscription.
 ## Per-seat billing
 
 Pro is billed per seat. Each person in the workspace (owner, admins and members) is one seat, and
-each AI agent account is one more: every AI assistant someone connects (Claude, ChatGPT or any other) works as its own
+each AI agent account is one more: every AI assistant someone connects works as its own
 agent account, listed on the People page. Guests and paused agents are free, and each person's mailbox comes with their seat.
 So a workspace with 3 people and 1 AI agent pays 4 x $10 = $40 a month.
 
 - **At checkout**, the quantity is the workspace's seat count at that moment.
 - **After that**, Nexa keeps the subscription's quantity in step. Inviting a member, connecting
-  Claude, disconnecting it, making someone a guest, or turning someone off changes the count, and
+  an AI assistant, disconnecting it, making someone a guest, or turning someone off changes the count, and
   Nexa updates the subscription right away. Stripe prorates the change: it charges or credits the
   difference for the rest of the billing period on the next invoice.
 - **Before an admin adds someone**, the invite window shows the new seat count and the new monthly
   total. Making a guest a member, admin or owner, or turning an account back on, asks the admin to
   confirm the new count and total first, on the People page and in the admin console. The server
-  holds the change until it is confirmed. The Claude page says what a connection adds.
+  holds the change until it is confirmed. The **Connect an AI assistant** page says what a connection adds.
   **People > Plan** shows the current count.
 - **If Stripe can't be reached**, nothing in Nexa is blocked. The activity log notes it, and the next
   change, or the next note from Stripe, brings the count up to date.

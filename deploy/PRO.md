@@ -22,7 +22,7 @@ workspace gets everything below, as before.
 | Branding | Nexa's look | your logo and accent color, in the workspace and on guest call links |
 | Fonts | Serif and Sans | 11 more fonts, shipped with Nexa |
 | Stock images | no | search free photos from Openverse, and Pexels with a key |
-| Claude | no | write, rewrite, summarize, ask about a doc, draft slides |
+| Built-in AI writing help | no | write, rewrite, summarize, ask about a doc, draft slides |
 | Outside email | 25 outside addresses a day | 300 outside addresses a day |
 | Your own email domain | no | send and receive as name@yourcompany.com |
 | Single sign-on | no | sign in with a work account through any OpenID Connect provider, and require it for your domains |
@@ -59,8 +59,8 @@ Mail between people in the same workspace is never capped.
   an owner connects the company's identity provider. People sign in with their work account, and
   the provider adds, turns off and removes people here (each counts toward seats like anyone
   else). Needs `NEXA_SECRET_KEY` on the server. Steps: [DIRECTORY.md](DIRECTORY.md).
-- **Claude.** The **Claude** button in Write and Deck. Each Pro workspace gets `NEXA_AI_DAILY_LIMIT`
-  requests a day (100 by default). Claude only sees the text the person sends it.
+- **Built-in AI writing help.** The AI button in Write and Deck. Each Pro workspace gets `NEXA_AI_DAILY_LIMIT`
+  requests a day (100 by default). The AI only sees the text the person sends it.
 
 ## Settings to add in Render
 
@@ -68,10 +68,10 @@ Open the service in Render, then **Environment > Add Environment Variable**. All
 
 | Variable | Default | What it does |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | none | Turns on Claude for Pro workspaces. Make a key at <https://console.anthropic.com>. **Using Claude costs money**, billed by Anthropic per use. |
-| `NEXA_AI_MODEL` | `claude-opus-5-5` | Which Claude model to use. |
+| `ANTHROPIC_API_KEY` | none | Turns on built-in AI writing help for Pro workspaces. Make a key at <https://console.anthropic.com>. **Using it costs money**, billed by the AI provider per use. |
+| `NEXA_AI_MODEL` | `claude-opus-5-5` | Which AI model to use. |
 | `NEXA_SECRET_KEY` | none | A long random value, so owners can save single sign-on settings. Keep it the same once set. See [DIRECTORY.md](DIRECTORY.md). |
-| `NEXA_AI_DAILY_LIMIT` | `100` | Claude requests per Pro workspace per day. Lower it to cap the Anthropic bill. |
+| `NEXA_AI_DAILY_LIMIT` | `100` | AI requests per Pro workspace per day. Lower it to cap the AI bill. |
 | `NEXA_PEXELS_API_KEY` | none | Adds Pexels to stock image search. Free key at <https://www.pexels.com/api/>. Openverse works without any key. |
 | `NEXA_PRO_WORKSPACE_GB` | `100` | Storage for a Pro workspace. |
 | `NEXA_FREE_CALL_PEOPLE` | `8` | Most people in a Free call. |
