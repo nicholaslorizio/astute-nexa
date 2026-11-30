@@ -90,6 +90,7 @@ function createCloud(opts = {}) {
       setupGate: (req) => req.nexaCloudCreate === true, quiet: opts.quiet, billing: opts.billing || null,
       smtpUrl: opts.smtpUrl || null, smtpFrom: opts.smtpFrom || null, mailTransport: opts.mailTransport || null, inbound: opts.inbound || null, mailDomainApi: opts.mailDomainApi || null, dnsResolver: opts.dnsResolver || null,
       ai: opts.ai || null, stock: opts.stock || {}, planLimits: opts.planLimits,
+      publicUrl: publicUrl || null, secretKey: opts.secretKey || null, oidcFetch: opts.oidcFetch || null, oidcInsecure: !!opts.oidcInsecure,
       // the owner deleted the workspace: remove it once the answer has gone out, and forget it in this browser
       deleteWorkspace: (res) => { res.on('finish', () => setImmediate(() => remove(name))); return wsCookie('', 0); },
     });

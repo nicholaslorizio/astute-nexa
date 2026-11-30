@@ -34,7 +34,7 @@
         stat(c.member, c.member === 1 ? 'member' : 'members'), stat(c.guest, c.guest === 1 ? 'guest' : 'guests'),
         c.disabled ? stat(c.disabled, 'turned off') : null, ov.invites.length ? stat(ov.invites.length, ov.invites.length === 1 ? 'invite waiting' : 'invites waiting') : null));
 
-    wrap.append(await peopleCard(me), invitesCard(ov, me), permissionsCard(ov), await domainsCard(), await claudeCard(me),
+    wrap.append(await peopleCard(me), invitesCard(ov, me), permissionsCard(ov), await domainsCard(), await directoryCard(), await claudeCard(me),
       h('p', { class: 'muted small', style: { marginTop: '18px' } }, 'The team link, public file links, plan and the activity log are on ',
         h('a', { href: '#/people' }, 'People'), '. Every change here is written to the activity log.'));
   }
@@ -236,6 +236,101 @@
     }
     return h('div', { style: { marginTop: '14px' } }, h('h4', {}, 'People\'s addresses'),
       h('p', { class: 'muted small', style: { marginTop: 0 } }, 'People whose sign-in email is on a domain get that address when it is ready. Their mail goes out from it once its domain says Ready.'), list);
+  }
+
+  // ---------- single sign-on (OpenID Connect) and directory sync (SCIM) ----------
+  async function directoryCard() {
+    let d;
+    try { d = await api.get('/api/admin/directory'); } catch (e) { fail(e); return null; }
+    const box = h('section', { class: 'card', style: { marginBottom: '18px' } }, h('h3', {}, icon('shield', 16), 'Single sign-on and directory sync', !d.pro ? h('span', { class: 'pill brand', style: { marginLeft: '8px' } }, 'Pro') : null));
+    const redraw = async () => { const fresh = await directoryCard(); if (fresh) box.replaceWith(fresh); };
+    const intro = 'Connect your company directory so people sign in with their work account, and are added, changed and removed here when IT changes them there. It works with any identity provider that supports OpenID Connect and SCIM 2.0. Setup steps are in deploy/DIRECTORY.md in the Nexa source.';
+    if (!d.pro) {
+      box.append(h('p', { class: 'muted small', style: { marginTop: 0 } }, intro + ' This is part of Nexa Pro. An owner can upgrade on ', h('a', { href: '#/people' }, 'People'), ', under Plan.'));
+      if (!d.sso.configured) return box;
+    } else box.append(h('p', { class: 'muted small', style: { marginTop: 0 } }, intro));
+    const owner = d.can_edit && d.pro;
+    const copyRow = (label, value) => h('div', { class: 'row', style: { gap: '8px', alignItems: 'center', flexWrap: 'wrap', margin: '6px 0' } },
+      h('span', { class: 'muted small', style: { minWidth: '150px' } }, label), h('code', { style: { wordBreak: 'break-all' } }, value), copyBtn(value, 'Copy ' + label));
+
+    // --- single sign-on ---
+    const s = d.sso;
+    box.append(h('h4', { style: { margin: '14px 0 4px' } }, 'Single sign-on'),
+      h('p', { class: 'muted small', style: { margin: '0 0 6px' } }, s.configured
+        ? `On: people with ${s.domains.map((x) => '@' + x).join(', ')} email can use Sign in with ${s.label}.${s.enforce ? ' They must use it; owners can still use their password.' : ''}${s.jit ? ' Anyone your provider lets in gets an account as a member.' : ' Only people who already have an account (or an invite) get in.'}`
+        : 'Off. In your identity provider, make an OpenID Connect web app with the sign-in redirect address below, then enter its details here.'),
+      copyRow('Sign-in redirect URI', s.redirect_uri), copyRow('Sign-in start address', s.sign_in_url));
+    if (!s.key_ready) box.append(h('p', { class: 'muted small' }, 'Before single sign-on can be saved, whoever runs this Nexa server adds NEXA_SECRET_KEY (see deploy/DIRECTORY.md).'));
+    if (owner && s.key_ready) {
+      const f = (label, attrs) => h('label', { class: 'field' }, label, h('input', { class: 'input', ...attrs }));
+      const check = (name, label, on) => h('label', { class: 'row', style: { gap: '8px', alignItems: 'flex-start', margin: '6px 0' } }, h('input', { type: 'checkbox', name, checked: on }), h('span', { class: 'small' }, label));
+      const err = h('div', { class: 'err', role: 'alert' });
+      const form = h('form', { style: { marginTop: '8px' } },
+        f('Issuer address', { name: 'issuer', required: true, value: s.issuer || '', placeholder: 'https://sign-in.yourprovider.com/...' }),
+        f('Client ID (application ID)', { name: 'client_id', required: true, value: s.client_id || '', autocomplete: 'off' }),
+        f(s.secret_saved ? 'Client secret (leave empty to keep the saved one)' : 'Client secret', { name: 'client_secret', type: 'password', autocomplete: 'new-password', required: !s.secret_saved }),
+        f('Email domains, separated by commas', { name: 'domains', required: true, value: (s.domains || []).join(', '), placeholder: 'yourcompany.com' }),
+        f('Button name (optional)', { name: 'label', value: s.configured ? s.label : '', placeholder: 'your work account' }),
+        check('jit', 'Give an account to anyone your provider lets in (as a member)', s.configured ? s.jit : true),
+        check('enforce', 'Require it for these domains: no passwords, Google or Apple for them. Owners keep their password in case sign-on breaks.', !!s.enforce),
+        err,
+        h('div', { class: 'row', style: { gap: '8px', flexWrap: 'wrap' } },
+          h('button', { class: 'btn primary', type: 'submit' }, s.configured ? 'Save changes' : 'Turn on single sign-on'),
+          s.configured ? h('button', { class: 'btn', type: 'button', onclick: async () => {
+            if (!(await confirmBox('Turn off single sign-on?', 'The Sign in button goes away. People who have no password ask an admin for a password reset link.', 'Turn off', true))) return;
+            try { await api.del('/api/admin/sso'); toast('Single sign-on is off'); redraw(); } catch (e) { fail(e); }
+          } }, 'Turn off') : null));
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        err.textContent = '';
+        const btn = form.querySelector('button[type=submit]');
+        btn.disabled = true;
+        const v = Object.fromEntries(new FormData(form));
+        try {
+          const r = await api.put('/api/admin/sso', { ...v, jit: form.elements.jit.checked, enforce: form.elements.enforce.checked });
+          toast(`Saved. Try Sign in with ${r.label} in a private window before you sign out.`);
+          redraw();
+        } catch (ex) { err.textContent = ex.message; btn.disabled = false; }
+      });
+      box.append(form);
+    } else if (!d.can_edit) box.append(h('p', { class: 'muted small' }, 'Only an owner can change single sign-on.'));
+
+    // --- directory sync ---
+    const c = d.scim;
+    box.append(h('h4', { style: { margin: '18px 0 4px' } }, 'Directory sync (SCIM)'),
+      h('p', { class: 'muted small', style: { margin: '0 0 6px' } }, c.on
+        ? `On. ${c.people} ${c.people === 1 ? 'person' : 'people'} and ${c.groups.length} ${c.groups.length === 1 ? 'group' : 'groups'} came from your directory.${c.last_used_at ? ' Last sync ' + timeAgo(c.last_used_at) + '.' : ' No sync yet.'} People it adds join as members, sign in with single sign-on, and count toward your seats.`
+        : 'Off. Make a token, then paste it and the address below into your identity provider’s provisioning settings.'),
+      copyRow('SCIM base URL', c.base_url));
+    if (owner) {
+      box.append(h('div', { class: 'row', style: { gap: '8px', flexWrap: 'wrap', margin: '8px 0' } },
+        h('button', { class: c.on ? 'btn' : 'btn primary', onclick: async () => {
+          if (c.on && !(await confirmBox('Make a new token?', 'The old token stops working at once. Paste the new one into your identity provider.', 'Make new token', true))) return;
+          let r;
+          try { r = await api.post('/api/admin/scim/token', {}); } catch (e) { return fail(e); }
+          const tokenBox = h('div', { class: 'card', style: { margin: '8px 0' } }, h('b', {}, 'Your SCIM token. Copy it now: it is shown only once.'), copyRow('Token', r.token));
+          await redraw();
+          const fresh = document.querySelector('.admin section .scim-token-slot');
+          if (fresh) fresh.append(tokenBox);
+        } }, c.on ? 'Make a new token' : 'Turn on and make a token'),
+        c.on ? h('button', { class: 'btn', onclick: async () => {
+          if (!(await confirmBox('Turn off directory sync?', 'Your identity provider can no longer add or change people. Everyone here keeps their account.', 'Turn off', true))) return;
+          try { await api.del('/api/admin/scim/token'); toast('Directory sync is off'); redraw(); } catch (e) { fail(e); }
+        } }, 'Turn off') : null));
+    }
+    box.append(h('div', { class: 'scim-token-slot' }));
+    if (c.groups.length) {
+      const sel = h('select', { class: 'input', disabled: !owner, 'aria-label': 'Group whose members are admins' },
+        h('option', { value: '' }, 'No group: roles are set here'),
+        c.groups.map((g) => h('option', { value: g.id, selected: g.id === c.admin_group }, `${g.name} (${g.members})`)));
+      sel.addEventListener('change', async () => {
+        try { await api.patch('/api/admin/scim', { admin_group: sel.value || null }); toast(sel.value ? 'Members of that group are now admins' : 'Saved'); } catch (e) { fail(e); }
+      });
+      box.append(h('label', { class: 'field' }, 'Members of this directory group are admins', sel),
+        h('p', { class: 'muted small', style: { margin: 0 } }, 'People leaving the group go back to members. Owners are never changed.'));
+    }
+    if (!d.can_edit) box.append(h('p', { class: 'muted small' }, 'Only an owner can change directory sync.'));
+    return box;
   }
 
   // ---------- Claude (MCP) and call notes: workspace switches ----------
