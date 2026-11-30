@@ -112,8 +112,14 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
     for (const a of all3) {
       // a colleague's address on the workspace's own domain stays inside Nexa too
       const u = one("SELECT id, email, role FROM users WHERE email = ? AND status = 'active'", a) || (domains && domains.userByAddress(a));
-      if (u) internal.set(u.id, u); else external.push(a);
+      // Mail to your own address goes out by email when outside mail is set up, so it reaches your real inbox
+      // (people often test that way). Inside Nexa it would only sit in Sent.
+      if (u && u.id === req.user.id && transport && req.user.role !== 'guest') external.push(a);
+      else if (u) internal.set(u.id, u); else external.push(a);
     }
+    // who got it inside Nexa instead of by email, so Relay can say so
+    const inside = [...internal.values()].filter((u) => u.id !== req.user.id).map((u) => u.email);
+    const selfOnly = !external.length && !inside.length && internal.has(req.user.id);
     if (!draft && external.length && !transport) {
       throw new HttpError(400, `Outside email isn't set up on this workspace yet, so Nexa can't reach ${external.join(', ')}. An owner can add an SMTP server in Settings.`);
     }
@@ -202,14 +208,14 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
           }
           run("UPDATE mail_messages SET external_status = 'sent' WHERE id = ?", mid);
           addToday('mail_out_day', external.length);
-          if (left.length) return res.status(201).json({ id: mid, thread_id: threadId, not_attached: left });
+          if (left.length) return res.status(201).json({ id: mid, thread_id: threadId, not_attached: left, inside, emailed: external });
         } catch (e) {
           run("UPDATE mail_messages SET external_status = 'failed' WHERE id = ?", mid);
           return res.status(502).json({ error: 'The outside mail server refused the message: ' + String(e.message).slice(0, 200), id: mid });
         }
       }
     }
-    res.status(201).json({ id: mid, thread_id: threadId });
+    res.status(201).json(draft ? { id: mid, thread_id: threadId } : { id: mid, thread_id: threadId, inside, emailed: external, ...(selfOnly ? { self_only: true } : {}) });
   }));
 
   app.patch('/api/mail/:id', auth.requireUser, (req, res) => {

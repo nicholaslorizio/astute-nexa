@@ -184,12 +184,23 @@
           if (!to.value().length && !cc.value().length && !bcc.value().length) { toast('Add at least one recipient.', 'bad'); return false; }
           try {
             autosave.cancel(); const r = await api.post('/api/mail', payload(false)); sent = true;
-            toast(r && r.not_attached && r.not_attached.length ? `Sent. Outside people got it without ${r.not_attached.join(', ')}, since only Vault uploads up to 10 MB go along.` : 'Sent');
+            toast(sentNote(r), r && r.self_only ? 'bad' : undefined);
             if (R) load();
           } catch (e) { fail(e); return false; }
         } },
       ].filter(Boolean) });
     setTimeout(() => (to.value().length ? body : to.input).focus(), 50);
+  }
+
+  // says where the mail went: by email, inside Nexa, or nowhere but Sent
+  function sentNote(r) {
+    r = r || {};
+    const parts = [];
+    if (r.self_only) return "That's your own address, and outside email isn't set up here, so it's only in your Sent folder.";
+    if (r.emailed && r.emailed.length) parts.push(`Emailed ${r.emailed.join(', ')}.`);
+    if (r.inside && r.inside.length) parts.push(`${r.inside.join(', ')} ${r.inside.length === 1 ? 'is' : 'are'} in this workspace, so ${r.inside.length === 1 ? 'it' : 'they'} got it in Relay, not by email.`);
+    if (r.not_attached && r.not_attached.length) parts.push(`Outside people got it without ${r.not_attached.join(', ')}, since only Vault uploads up to 10 MB go along.`);
+    return parts.length ? 'Sent. ' + parts.join(' ') : 'Sent';
   }
 
   Nexa.Router.add('/relay', (p) => open({ folder: new URLSearchParams(p.qs || '').get('folder') }));

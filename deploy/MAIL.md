@@ -15,6 +15,9 @@ Both work on Free and Pro. Free can email 25 outside addresses a day per workspa
 - **Sending.** Nexa sends through Brevo's web API or your SMTP account. The From name is the person's
   name, the From address is `NEXA_MAIL_FROM`, and **Reply-To** is that person's own Nexa address. Vault uploads up
   to 10 MB go along as attachments.
+- **Who gets email.** Mail to someone who has an account in the workspace stays inside Nexa and lands
+  in their Relay inbox, not their outside inbox, and Relay says so after sending. Mail to your own
+  sign-in address goes out by email, so sending yourself a test reaches your real inbox.
 - **Receiving.** Each person gets a private address like
   `abc123+acme.k7m2p9q4rt@cloudmailin.net`, shown in Relay under the folders. Mail to it,
   and replies to mail they sent, land in their Relay inbox. Replies join the right conversation.
