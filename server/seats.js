@@ -61,7 +61,12 @@ function createSeats({ one, getMeta, setMeta, billing, B, audit, quiet }) {
     })().finally(() => { running = null; });
     return running;
   }
-  return { counts, perSeat, sync };
+  /** What one seat costs, or null when the workspace isn't billed per seat. cents is null when a Stripe price id sets it. */
+  function price() {
+    const cfg = billing();
+    return cfg && perSeat() ? { cents: cfg.priceId ? null : cfg.priceCents, interval: cfg.interval } : null;
+  }
+  return { counts, perSeat, price, sync };
 }
 
 module.exports = { createSeats };

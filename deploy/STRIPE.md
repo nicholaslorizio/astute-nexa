@@ -94,7 +94,10 @@ So a workspace with 3 people and 1 Claude connection pays 4 x $10 = $40 a month.
   Nexa updates the subscription right away. Stripe prorates the change: it charges or credits the
   difference for the rest of the billing period on the next invoice.
 - **Before an admin adds someone**, the invite window shows the new seat count and the new monthly
-  total. The Claude page says what a connection adds. **People > Plan** shows the current count.
+  total. Making a guest a member, admin or owner, or turning an account back on, asks the admin to
+  confirm the new count and total first, on the People page and in the admin console. The server
+  holds the change until it is confirmed. The Claude page says what a connection adds.
+  **People > Plan** shows the current count.
 - **If Stripe can't be reached**, nothing in Nexa is blocked. The activity log notes it, and the next
   change, or the next note from Stripe, brings the count up to date.
 - **Workspaces that paid before per-seat billing** keep their flat price. Nexa leaves those

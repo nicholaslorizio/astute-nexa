@@ -78,7 +78,7 @@
     if (role.tagName === 'SELECT') role.addEventListener('change', async () => {
       const to = role.value;
       if ((to === 'owner' || to === 'admin') && !(await confirmBox(`Make ${u.name} ${to === 'owner' ? 'an owner' : 'an admin'}?`, ROLE_INFO[to], 'Change role'))) { role.value = u.role; return; }
-      try { await api.patch('/api/users/' + u.id, { role: to }); toast(`${u.name} is now ${to === 'admin' || to === 'owner' ? 'an' : 'a'} ${to}`); u.role = to; } catch (e) { fail(e); role.value = u.role; }
+      if (await Nexa.changePerson(u, { role: to })) { toast(`${u.name} is now ${to === 'admin' || to === 'owner' ? 'an' : 'a'} ${to}`); u.role = to; } else role.value = u.role;
     });
     const seen = u.last_login ? 'Signed in ' + timeAgo(u.last_login) : 'Never signed in';
     return h('div', { class: 'person' }, avatar(u),
@@ -89,7 +89,7 @@
       canChange ? h('button', { class: 'btn ghost icon sm', 'aria-label': `More for ${u.name}`, onclick: (e) => menu(e.currentTarget, [
         u.status !== 'disabled' && { label: 'Make a password reset link', icon: 'link', onClick: () => Nexa.resetLink(u) },
         { label: u.status === 'disabled' ? 'Turn account back on' : 'Turn off account (signs them out)', danger: u.status !== 'disabled', onClick: async () => {
-          try { await api.patch('/api/users/' + u.id, { status: u.status === 'disabled' ? 'active' : 'disabled' }); toast(u.status === 'disabled' ? `${u.name} can sign in again` : `${u.name} is signed out and can't sign in`); reload(); } catch (e2) { fail(e2); }
+          if (await Nexa.changePerson(u, { status: u.status === 'disabled' ? 'active' : 'disabled' })) { toast(u.status === 'disabled' ? `${u.name} can sign in again` : `${u.name} is signed out and can't sign in`); reload(); }
         } },
         { label: 'Remove from workspace', danger: true, onClick: async () => {
           if (!(await confirmBox(`Remove ${u.name}?`, `${u.name}'s account, files, mail and calendar events are deleted for good. Files of other people inside their folders move to those people's own files. Their past chat messages stay, shown as from a former member.`, 'Remove', true))) return;

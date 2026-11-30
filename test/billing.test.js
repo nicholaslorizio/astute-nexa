@@ -263,10 +263,29 @@ test('per-seat Pro: each person and Claude connection is a seat, and Stripe foll
   await owner.patch('/api/users/' + annId, { role: 'guest' });
   await settle(srv);
   assert.equal(stripe.subs.sub_9, 2);
-  await owner.patch('/api/users/' + annId, { role: 'member' });
+  // making a guest a member adds a seat, so the admin sees the new count and total and confirms first
+  let ask = await owner.patch('/api/users/' + annId, { role: 'member' });
+  assert.equal(ask.status, 409);
+  assert.deepEqual(ask.body.seat_confirm, { seats: 3, cents: 1000, total_cents: 3000, interval: 'month' });
+  await settle(srv);
+  assert.equal(stripe.subs.sub_9, 2, 'nothing changes until it is confirmed');
+  assert.equal((await owner.get('/api/users')).body.users.find((u) => u.id === annId).role, 'guest');
+  assert.equal((await owner.patch('/api/users/' + annId, { role: 'member', confirm_seat: true })).status, 200);
   await settle(srv);
   assert.equal(stripe.subs.sub_9, 3);
-  await owner.patch('/api/users/' + annId, { status: 'disabled' });
+  // a change that adds no seat needs no confirming
+  assert.equal((await owner.patch('/api/users/' + annId, { role: 'admin' })).status, 200);
+  assert.equal((await owner.patch('/api/users/' + annId, { status: 'disabled' })).status, 200);
+  await settle(srv);
+  assert.equal(stripe.subs.sub_9, 2);
+  // turning an account back on adds a seat too
+  ask = await owner.patch('/api/users/' + annId, { status: 'active' });
+  assert.equal(ask.status, 409);
+  assert.equal(ask.body.seat_confirm.seats, 3);
+  assert.equal((await owner.patch('/api/users/' + annId, { status: 'active', confirm_seat: true })).status, 200);
+  await settle(srv);
+  assert.equal(stripe.subs.sub_9, 3);
+  assert.equal((await owner.patch('/api/users/' + annId, { status: 'disabled' })).status, 200);
   await settle(srv);
   assert.equal(stripe.subs.sub_9, 2);
 
@@ -311,6 +330,9 @@ test('a workspace already on the flat Pro price keeps it', async (t) => {
   await post(srv.base, '/billing/stripe-webhook', good, B.signForTest(WHSEC, good));
   await addUser(srv, owner, 'max@test.example');
   await addUser(srv, owner, 'ann@test.example', 'admin', 'Ann Admin');
+  await addUser(srv, owner, 'gus@test.example', 'guest', 'Gus Guest');
+  const gus = (await owner.get('/api/users')).body.users.find((u) => u.email === 'gus@test.example');
+  assert.equal((await owner.patch('/api/users/' + gus.id, { role: 'member' })).status, 200, 'no seat to confirm on the flat price');
   await settle(srv);
   const s = (await owner.get('/api/settings')).body;
   assert.equal(s.plan, 'pro');
