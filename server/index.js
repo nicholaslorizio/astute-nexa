@@ -6,6 +6,41 @@ const { createServer } = require('./app');
 const { proxyHops } = require('./proxy');
 const PKG_VERSION = require('../package.json').version;
 
+// Every NEXA_ setting Nexa reads. A name close to one of these is likely a typo.
+const KNOWN = ['NEXA_INBOUND_ADDRESS', 'NEXA_INBOUND_SECRET', 'NEXA_INBOUND_PER_DAY', 'NEXA_INBOUND_SPAM_SCORE',
+  'NEXA_MAIL_FROM', 'NEXA_SMTP_FROM', 'NEXA_SMTP_URL', 'NEXA_SMTP_OK', 'NEXA_BREVO_API_KEY'];
+// one letter added, missing or changed, or two next to each other swapped
+function nearMiss(a, b) {
+  if (a === b || Math.abs(a.length - b.length) > 1) return false;
+  if (a.length === b.length) {
+    const d = [...a].map((c, i) => (c !== b[i] ? i : -1)).filter((i) => i >= 0);
+    if (d.length === 2 && d[1] === d[0] + 1 && a[d[0]] === b[d[1]] && a[d[1]] === b[d[0]]) return true;
+  }
+  let i = 0, j = 0, edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++edits > 1) return false;
+    if (a.length > b.length) i++; else if (a.length < b.length) j++; else { i++; j++; }
+  }
+  return edits + (a.length - i) + (b.length - j) <= 1;
+}
+
+/** Plain-words warnings about mail settings that are half set or misspelled, for the startup log. */
+function settingWarnings(env = process.env) {
+  const out = [];
+  const has = (k) => String(env[k] || '').trim() !== '';
+  if (has('NEXA_INBOUND_ADDRESS') !== has('NEXA_INBOUND_SECRET')) {
+    const missing = has('NEXA_INBOUND_ADDRESS') ? 'NEXA_INBOUND_SECRET' : 'NEXA_INBOUND_ADDRESS';
+    out.push(`Outside email: receiving stays off because ${missing} is missing or empty.`);
+  }
+  for (const k of Object.keys(env)) {
+    if (!/^NEXA_(INBOUND|MAIL|SMTP|BREVO)/.test(k) || KNOWN.includes(k)) continue;
+    const meant = KNOWN.find((n) => nearMiss(k, n));
+    if (meant) out.push(`Setting ${k} isn't one Nexa reads. Did you mean ${meant}?`);
+  }
+  return out;
+}
+
 /** Mail, Claude AI and stock image settings, from the environment. See deploy/MAIL.md and deploy/PRO.md. */
 function servicesFromEnv(env = process.env) {
   const inbound = env.NEXA_INBOUND_ADDRESS && env.NEXA_INBOUND_SECRET
@@ -54,6 +89,7 @@ function start({ open = false } = {}) {
   if (billing) console.log(`Card payments through Stripe are on${billing.testMode ? ' in test mode' : ''}.`);
   const svc = servicesFromEnv();
   console.log(`Outside email: sending ${svc.mailVia ? `on (${svc.mailVia === 'brevo' ? 'Brevo' : 'SMTP'})` : 'off'}, receiving ${svc.inbound ? 'on' : 'off'}. Claude AI ${svc.ai ? 'on' : 'off'}.`);
+  for (const w of settingWarnings()) console.log(w);
   if (svc.mailVia === 'brevo' && !svc.smtpFrom) console.log('Outside email: set NEXA_MAIL_FROM to the sender address you verified in Brevo, or Brevo will refuse the mail.');
   if (svc.mailVia === 'smtp' && process.env.RENDER && !process.env.NEXA_SMTP_OK) console.log("Outside email: Render's free plan blocks mail ports, so SMTP may time out there. Use NEXA_BREVO_API_KEY instead (see deploy/MAIL.md).");
   if (process.env.NEXA_CLOUD === '1') return startCloud({ port, host, dataDir, billing });
@@ -142,4 +178,4 @@ function openBrowser(url) {
 }
 
 if (require.main === module) start({ open: process.env.NEXA_OPEN === '1' });
-module.exports = { onlineCallsUrl, start, servicesFromEnv };
+module.exports = { onlineCallsUrl, start, servicesFromEnv, settingWarnings };
