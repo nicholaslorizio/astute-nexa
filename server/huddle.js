@@ -11,7 +11,20 @@ let sharedIce = null; // one TURN login cache for every workspace in this proces
 const MAX_BODY = 8000;
 const CHANNEL_NAME = /^[a-z0-9][a-z0-9-_]{0,59}$/;
 
-function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app, wrap, ice, linkBase = '', callLinks = {}, plan = null, brand = () => null, callNotes = null }) {
+// only the fields and shapes shared/callnet.js sends, so nothing else ever reaches the log
+function cleanDiag(d) {
+  if (!d || typeof d !== 'object') return null;
+  const word = (v) => (typeof v === 'string' && /^[a-z-]{1,20}$/.test(v) ? v : null);
+  const counts = (v) => (typeof v === 'string' && /^(host|srflx|prflx|relay)=\d{1,3}(,(host|srflx|prflx|relay)=\d{1,3}){0,3}$/.test(v) ? v : null);
+  const num = (v) => (Number.isInteger(v) && v >= 0 && v < 1000 ? v : null);
+  const out = { side: word(d.side), code: word(d.code) };
+  if (!out.side || !out.code) return null;
+  for (const k of ['local', 'remote']) if (counts(d[k])) out[k] = d[k];
+  for (const k of ['relay_tcp', 'pairs', 'succeeded', 'failed', 'attempt']) if (num(d[k]) != null) out[k] = d[k];
+  return out;
+}
+
+function attachHuddle({ log = console, store, auth, filePerm, audit, HttpError, plainText, app, wrap, ice, linkBase = '', callLinks = {}, plan = null, brand = () => null, callNotes = null }) {
   const { one, all, run, tx } = store;
   const sockets = new Map(); // userId -> Set<ws>
   const guests = new Set(); // ids of people in a call through a call link, without an account
@@ -534,6 +547,7 @@ function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app,
       case 'call.recording': callRecording(ws, user, cid, msg); break;
       case 'call.notes': callNotesSwitch(ws, user, cid, msg); break;
       case 'call.caption': callCaption(user, cid, msg); break;
+      case 'call.diag': callDiag(ws, user, cid, msg); break;
       case 'ping': ws.send(JSON.stringify({ t: 'pong' })); break;
       default: break;
     }
@@ -583,6 +597,16 @@ function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app,
     audit({ user, ip: null }, msg.on ? 'call.recording_started' : 'call.recording_stopped', cid);
     callBroadcast(cid, { t: 'call.recording', channel_id: cid, recording: [...rec.values()] });
   }
+  // A browser that couldn't connect to someone in a call says why, in counts only (see shared/callnet.js),
+  // so the server log shows whether the relay, the network or signalling was the problem.
+  function callDiag(ws, user, cid, msg) {
+    const room = cid && calls.get(cid);
+    if (!room || !room.has(user.id)) return;
+    ws.diags = (ws.diags || 0) + 1;
+    if (ws.diags > 20) return;
+    const d = cleanDiag(msg.data);
+    if (d) log.warn('Huddle: a call connection failed', JSON.stringify({ ...d, guest: !!user.guest }));
+  }
   // Call notes (server/callnotes.js): anyone allowed turns them on or off, and everyone in the call is told.
   const notesMsg = (cid) => ({ t: 'call.notes', channel_id: cid, notes: callNotes ? callNotes.state(cid) : null });
   function callNotesSwitch(ws, user, cid, msg) {
@@ -610,6 +634,7 @@ function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app,
     else if (msg.t === 'call.leave') { leaveCall(user.id, cid, ws); ws.calls.delete(cid); }
     else if (msg.t === 'call.signal') relaySignal(user, cid, msg);
     else if (msg.t === 'call.state') callState(user, cid, msg);
+    else if (msg.t === 'call.diag') callDiag(ws, user, cid, msg);
   }
 
   function kick(uid) {
@@ -623,4 +648,4 @@ function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app,
     links: { mayMakeLinks, makeLink, setLinkExpiry, endLinkToken, linkPath, linkLive, linkMade, makeRoom, addToRoom, archiveRoom } };
 }
 
-module.exports = { attachHuddle };
+module.exports = { cleanDiag, attachHuddle };

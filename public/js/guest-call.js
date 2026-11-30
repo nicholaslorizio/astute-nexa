@@ -8,6 +8,7 @@
   const base = at > 0 ? path.slice(0, at) : '';
   const token = at >= 0 ? path.slice(at + 6).split('/')[0] : '';
   const api = (p) => `${base}/api/guest/call/${encodeURIComponent(token)}${p}`;
+  const CN = window.NexaCallNet;
   const FALLBACK_ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] };
   const ICONS = {
     mic: '<path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
@@ -74,11 +75,15 @@
     const r = await CM.acquire(navigator.mediaDevices, { video });
     return { stream: new MediaStream([r.audio, r.video].filter(Boolean)), notice: r.notice, micKind: r.micKind };
   }
+  // The relay logins for this call. Without them a guest on a strict network can't connect, so a slow or
+  // failed answer is asked for once more, with longer to answer, before falling back to public STUN.
   async function ice() {
-    try {
-      const r = await Promise.race([fetch(api('/ice'), { cache: 'no-store' }).then((x) => (x.ok ? x.json() : null)), new Promise((ok) => setTimeout(() => ok(null), 5000))]);
-      if (r && Array.isArray(r.iceServers) && r.iceServers.length) return { iceServers: r.iceServers, iceTransportPolicy: r.iceTransportPolicy === 'relay' ? 'relay' : 'all' };
-    } catch { /* public STUN below */ }
+    for (const wait of [5000, 10000]) {
+      try {
+        const r = await Promise.race([fetch(api('/ice'), { cache: 'no-store' }).then((x) => (x.ok ? x.json() : null)), new Promise((ok) => setTimeout(() => ok(null), wait))]);
+        if (r && Array.isArray(r.iceServers) && r.iceServers.length) return { iceServers: r.iceServers, iceTransportPolicy: r.iceTransportPolicy === 'relay' ? 'relay' : 'all', relay: !!r.relay };
+      } catch { /* try again, then public STUN below */ }
+    }
     return FALLBACK_ICE;
   }
 
@@ -91,7 +96,7 @@
     try {
       const [m, cfg] = await Promise.all([media(video), ice()]);
       const { stream } = m;
-      G = { name, stream, ice: cfg, peers: new Map(), names: new Map(), muted: false, camOff: !stream.getVideoTracks().length, me: null, cid: null, tries: 0, gone: false, micId: null, micKind: m.micKind };
+      G = { name, stream, ice: cfg, relay: !!cfg.relay, peers: new Map(), names: new Map(), muted: false, camOff: !stream.getVideoTracks().length, me: null, cid: null, tries: 0, gone: false, micId: null, micKind: m.micKind };
       $('c-me').srcObject = stream;
       $('c-me').classList.toggle('off', G.camOff);
       paintButtons();
@@ -219,16 +224,16 @@
       t.append(b);
     });
   }
-  function reset(pid) { if (!G || pid === G.me) return; drop(pid); peer(pid); }
+  function reset(pid) { if (!G || pid === G.me) return null; drop(pid); return peer(pid); }
   function peer(pid) {
     let pc;
     try { pc = new RTCPeerConnection(G.ice); } catch { pc = new RTCPeerConnection(FALLBACK_ICE); }
-    const p = { pc, polite: G.me > pid, makingOffer: false, ignore: false, queue: Promise.resolve(), restarts: 0, timers: {}, remote: null };
+    const p = { pc, polite: G.me > pid, makingOffer: false, ignore: false, queue: Promise.resolve(), restarts: 0, timers: {}, remote: null, sid: CN.newSid(), remoteSid: null };
     G.peers.set(pid, p);
     tile(pid);
     for (const tr of G.stream.getTracks()) pc.addTrack(tr, G.stream);
     CM.receiveSlots(pc, G.stream); // listening only or sound only: still hear and see everyone else
-    p.send = (data) => send({ t: 'call.signal', channel_id: G.cid, to: pid, data });
+    p.send = (data) => send({ t: 'call.signal', channel_id: G.cid, to: pid, data: CN.wrap(p, data) });
     pc.onicecandidate = (e) => { if (e.candidate && G && G.peers.get(pid) === p) p.send({ candidate: e.candidate.toJSON ? e.candidate.toJSON() : e.candidate }); };
     pc.ontrack = (e) => {
       let s = e.streams && e.streams[0];
@@ -257,11 +262,32 @@
   }
   function restart(pid, p) {
     if (!G || G.peers.get(pid) !== p || connected(p.pc)) return;
-    if (p.restarts >= 3) return note(pid, 'The call connection dropped. Check your internet, or hang up and join again.');
+    if (p.restarts >= 3) return giveUp(pid, p);
     p.restarts++;
     try { p.pc.restartIce(); } catch { return reset(pid); }
     clearTimeout(p.timers.retry);
     p.timers.retry = setTimeout(() => restart(pid, p), 12000);
+  }
+  // after three tries: start over once on fresh connections with fresh relay logins, then say why it failed
+  async function giveUp(pid, p) {
+    if (!G || G.peers.get(pid) !== p || p.gaveUp) return;
+    p.gaveUp = true;
+    const signaling = !!(G.ws && G.ws.readyState === 1);
+    const s = await CN.inspect(p.pc);
+    if (!G || G.peers.get(pid) !== p || connected(p.pc)) return;
+    const ex = CN.explain(s, { name: G.names.get(pid) || 'them', relay: G.relay, signaling });
+    send({ t: 'call.diag', channel_id: G.cid, data: { ...CN.diag(s, ex.code, 'guest'), attempt: p.rebuilt ? 2 : 1 } });
+    if (!p.rebuilt && signaling) {
+      note(pid, 'Reconnecting…');
+      p.send({ restart: true });
+      const cfg = await ice();
+      if (!G || G.peers.get(pid) !== p) return;
+      G.ice = cfg; G.relay = !!cfg.relay;
+      const np = reset(pid);
+      if (np) np.rebuilt = true;
+      return;
+    }
+    note(pid, `Can't connect. ${ex.text}`);
   }
   function signal(m) {
     let p = G.peers.get(m.from);
@@ -270,10 +296,23 @@
       if (!description || description.type !== 'offer') return;
       p = peer(m.from);
     }
-    p.queue = p.queue.then(() => handle(m.from, p, description, candidate));
+    p.queue = p.queue.then(() => handle(m.from, p, description, candidate, m.data));
   }
-  async function handle(pid, p, description, candidate) {
+  async function handle(pid, p, description, candidate, data) {
     if (!G || G.peers.get(pid) !== p) return;
+    const what = CN.classify(p, data);
+    if (what === 'stale') return; // meant for a connection one of us already replaced
+    if (data && data.restart) { // they are starting over with us: start over too
+      if (data.sid) { const np = reset(pid); if (np) np.rebuilt = true; }
+      return;
+    }
+    if (what === 'rebuild') { // they replaced their connection: a connection can't switch partners, so replace ours
+      const np = reset(pid);
+      if (!np) return;
+      np.rebuilt = true;
+      np.queue = np.queue.then(() => handle(pid, np, description, candidate, data));
+      return;
+    }
     const { pc } = p;
     try {
       if (description) {
@@ -282,6 +321,7 @@
         if (p.ignore) return;
         if (collision) await pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
         await pc.setRemoteDescription(description);
+        if (data && data.sid) p.remoteSid = data.sid;
         if (description.type === 'offer') { await setLocal(pc); p.send({ description: plain(pc.localDescription) }); }
       } else if (candidate) {
         try { await pc.addIceCandidate(candidate); } catch (err) { if (!p.ignore) console.warn('candidate', err); }
