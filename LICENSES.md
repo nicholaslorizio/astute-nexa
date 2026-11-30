@@ -27,7 +27,7 @@ No package uses the GPL, LGPL, MPL, EPL or SSPL as its only license.
 | htmlparser2, domutils | MIT, BSD-2-Clause | Reading documents |
 | sanitize-html | MIT | Cleaning documents and mail |
 | nodemailer | MIT-0 | Sending outside mail |
-| @anthropic-ai/sdk | MIT | Claude, for Pro workspaces |
+| @anthropic-ai/sdk | MIT | Built-in AI writing help, for Pro workspaces |
 
 ## Counts by license
 
