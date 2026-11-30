@@ -22,7 +22,7 @@
         <button class="gc-btn gc-go" type="submit">Join the call</button>
         <button class="gc-btn gc-plain" type="button" id="j-audio">Join with sound only</button>
       </form>
-      <p class="gc-small gc-muted">Your phone will ask to use the camera and microphone. Tap Allow.</p>
+      <p class="gc-small gc-muted">Your browser will ask to use your camera and microphone. Choose Allow. If your microphone is busy or blocked, you still join and can listen.</p>
       <p class="gc-small gc-bad" id="j-err" role="alert"></p>
     </section>
 
@@ -30,6 +30,7 @@
       <div class="gc-status" id="c-status" role="status">Joining…</div>
       <div class="gc-grid" id="c-grid"></div>
       <video id="c-me" class="gc-me" autoplay playsinline muted></video>
+      <label class="gc-mics" id="c-micwrap" hidden>Microphone <select id="c-mics" class="gc-select"></select></label>
       <div class="gc-bar">
         <button class="gc-round" id="c-mic" type="button" aria-pressed="false"><span class="gc-ico" data-i="mic"></span><span class="gc-lbl">Mute</span></button>
         <button class="gc-round" id="c-cam" type="button" aria-pressed="false"><span class="gc-ico" data-i="cam"></span><span class="gc-lbl">Camera off</span></button>
@@ -43,6 +44,7 @@
       <button class="gc-btn gc-go" type="button" id="d-again">Join again</button>
     </section>
   </main>
+  <script src="../shared/callmedia.js"></script>
   <script src="../js/guest-call.js"></script>
 </body>
 </html>
