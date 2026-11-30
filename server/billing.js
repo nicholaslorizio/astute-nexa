@@ -4,6 +4,7 @@
 // Keys are read from the environment only and are never written to disk, logs or the browser.
 // Stripe's REST API is called with fetch, so no extra package is needed.
 const crypto = require('node:crypto');
+const { proStorageBytes } = require('./plan');
 
 const STRIPE_API = 'https://api.stripe.com';
 const TOLERANCE_S = 300; // Stripe's default: reject webhook signatures older than 5 minutes
@@ -23,7 +24,7 @@ function billingFromEnv(env = process.env) {
     priceCents: Number.isFinite(usd) && usd > 0 ? Math.round(usd * 100) : 1000,
     interval,
     planName: String(env.NEXA_PRO_NAME || '').trim() || 'Astute Nexa Pro',
-    proWorkspaceBytes: +env.NEXA_PRO_WORKSPACE_GB > 0 ? +env.NEXA_PRO_WORKSPACE_GB * 1024 ** 3 : 0,
+    proWorkspaceBytes: proStorageBytes(env), // 100 GB unless NEXA_PRO_WORKSPACE_GB says otherwise
     publicUrl: String(env.NEXA_PUBLIC_URL || env.RENDER_EXTERNAL_URL || '').replace(/\/$/, ''),
   };
 }

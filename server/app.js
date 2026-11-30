@@ -17,6 +17,8 @@ const { attachVault } = require('./vault');
 const { attachAccount, isRemoved } = require('./account');
 const seed = require('./seed');
 const B = require('./billing');
+const { createPlan, limitsFromEnv, needsPro } = require('./plan');
+const { attachPro } = require('./pro');
 
 const KINDS = ['doc', 'sheet', 'deck', 'folder', 'upload'];
 const MAX_CONTENT = 25 * 1024 * 1024; // 25 MB per file
@@ -28,6 +30,8 @@ const bad = (msg) => new HttpError(400, msg);
 
 function createServer(opts = {}) {
   let vault = null;
+  let plan = null; // set once the meta helpers exist, below
+  let brand = () => null;
   const maxUpload = opts.maxUpload || 100 * 1024 * 1024; // uploads to Vault, 100 MB unless set
   const store = openDb(opts.dbPath || path.join(__dirname, '..', 'data', 'nexa.db'));
   const { one, all, run, tx } = store;
@@ -81,7 +85,8 @@ function createServer(opts = {}) {
   // ---------- session & setup ----------
   app.get('/api/state', (req, res) => {
     res.json({ setupNeeded: userCount() === 0, workspace: workspaceName(), user: publicUser(req.user), sourceUrl: SOURCE_URL, version: PKG.version,
-      linkBase, sso: opts.ssoProviders || [], cloud: opts.cloud || null, onlineCalls: opts.onlineCalls || null });
+      linkBase, sso: opts.ssoProviders || [], cloud: opts.cloud || null, onlineCalls: opts.onlineCalls || null,
+      plan: req.user ? plan.features() : null, brand: brand() });
   });
 
   app.post('/api/setup', wrap(async (req, res) => {
@@ -157,11 +162,13 @@ function createServer(opts = {}) {
     res.json({ users: rows.filter((u) => admin || u.status === 'active').map((u) => (admin ? u : { id: u.id, email: u.email, name: u.name, role: u.role, title: u.title })) });
   });
 
-  app.post('/api/invites', auth.requireRole('admin'), (req, res) => {
+  app.post('/api/invites', auth.requireUser, (req, res) => {
+    if (!plan.allows('invite', req.user)) throw new HttpError(403, 'Only admins can invite people to this workspace.');
     const { email, role } = req.body || {};
     if (!A.validEmail(email)) throw bad('Enter a valid email.');
     if (!['admin', 'member', 'guest'].includes(role)) throw bad('Pick a role: admin, member or guest.');
     if (role === 'admin' && req.user.role !== 'owner') throw new HttpError(403, 'Only an owner can invite admins.');
+    if (req.user.role === 'member' && role !== 'member' && role !== 'guest') throw new HttpError(403, 'Members can invite members and guests.');
     if (one('SELECT id FROM users WHERE email = ?', email.trim())) throw new HttpError(409, 'That person already has an account.');
     const token = require('node:crypto').randomBytes(24).toString('base64url');
     run('INSERT INTO invites (token_hash, email, role, created_by, created_at, expires_at) VALUES (?,?,?,?,?,?)',
@@ -222,10 +229,33 @@ function createServer(opts = {}) {
     res.json({ ok: true });
   });
 
+  // Pro adds search: by words in the action or target, by person, and by date range, plus a CSV export.
+  function auditQuery(q, limit) {
+    const where = ['a.at < ?'];
+    const args = [+q.before || Date.now() + 1];
+    if (plan.isPro()) {
+      if (q.q) { where.push("(a.action LIKE ? ESCAPE '\\' OR a.target LIKE ? ESCAPE '\\' OR a.detail LIKE ? ESCAPE '\\' OR u.name LIKE ? ESCAPE '\\')"); const w = '%' + String(q.q).slice(0, 100).replace(/[\\%_]/g, (c) => '\\' + c) + '%'; args.push(w, w, w, w); }
+      if (q.user) { where.push('a.user_id = ?'); args.push(String(q.user)); }
+      if (+q.from) { where.push('a.at >= ?'); args.push(+q.from); }
+      if (+q.to) { where.push('a.at <= ?'); args.push(+q.to); }
+    }
+    return all(`SELECT a.*, u.name AS user_name FROM audit a LEFT JOIN users u ON u.id = a.user_id
+      WHERE ${where.join(' AND ')} ORDER BY a.at DESC LIMIT ${limit}`, ...args);
+  }
   app.get('/api/audit', auth.requireRole('admin'), (req, res) => {
-    const before = +req.query.before || Date.now() + 1;
-    res.json({ events: all(`SELECT a.*, u.name AS user_name FROM audit a LEFT JOIN users u ON u.id = a.user_id
-      WHERE a.at < ? ORDER BY a.at DESC LIMIT 200`, before) });
+    if (!plan.isPro() && (req.query.q || req.query.user || req.query.from || req.query.to)) throw needsPro(HttpError, 'Searching the activity log');
+    res.json({ events: auditQuery(req.query, 200), searchable: plan.isPro() });
+  });
+  app.get('/api/audit.csv', auth.requireRole('admin'), (req, res) => {
+    if (!plan.isPro()) throw needsPro(HttpError, 'Exporting the activity log');
+    const cell = (v) => { let t = v === null || v === undefined ? '' : String(v); if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return /[",\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+    const rows = auditQuery(req.query, 50000);
+    const lines = [['time (UTC)', 'person', 'action', 'target', 'detail', 'ip'].join(',')];
+    for (const r of rows) lines.push([new Date(r.at).toISOString(), r.user_name || '', r.action, r.target || '', r.detail || '', r.ip || ''].map(cell).join(','));
+    audit(req, 'audit.exported', null, { rows: rows.length });
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="nexa-activity-log.csv"');
+    res.end(lines.join('\r\n') + '\r\n');
   });
 
   // ---------- files ----------
@@ -363,8 +393,7 @@ function createServer(opts = {}) {
     tx(() => {
       const last = one('SELECT created_at FROM file_versions WHERE file_id = ? ORDER BY version DESC LIMIT 1', f.id);
       if (!last || now - last.created_at > VERSION_EVERY_MS || f.updated_by !== req.user.id) {
-        run('INSERT INTO file_versions (file_id, version, title, content, created_at, created_by) VALUES (?,?,?,?,?,?)', f.id, f.version, f.title, f.content, f.updated_at, f.updated_by);
-        run('DELETE FROM file_versions WHERE file_id = ? AND id NOT IN (SELECT id FROM file_versions WHERE file_id = ? ORDER BY version DESC LIMIT 100)', f.id, f.id);
+        keepVersion(f);
       }
       run('UPDATE files SET content = ?, size = ?, version = version + 1, updated_at = ?, updated_by = ?, title = COALESCE(?, title) WHERE id = ?',
         body, Buffer.byteLength(body), now, req.user.id, title !== undefined ? plainText(title, 200).trim() || 'Untitled' : null, f.id);
@@ -428,10 +457,40 @@ function createServer(opts = {}) {
     res.json({ ok: true });
   });
 
+  // Saves the file's current content as a version, unless that version is already kept (a named
+  // version of the current content is). Free keeps the newest 100, Pro the newest 500; named ones stay.
+  function keepVersion(f) {
+    if (!one('SELECT 1 AS x FROM file_versions WHERE file_id = ? AND version = ?', f.id, f.version)) {
+      run('INSERT INTO file_versions (file_id, version, title, content, created_at, created_by) VALUES (?,?,?,?,?,?)', f.id, f.version, f.title, f.content, f.updated_at, f.updated_by);
+    }
+    const kept = plan.limits().versionsKept;
+    run(`DELETE FROM file_versions WHERE file_id = ? AND label IS NULL AND blob IS NULL AND id NOT IN
+      (SELECT id FROM file_versions WHERE file_id = ? AND label IS NULL AND blob IS NULL ORDER BY version DESC LIMIT ${kept})`, f.id, f.id);
+  }
   app.get('/api/files/:id/versions', auth.requireUser, (req, res) => {
     const { f } = loadFile(req, 'view');
-    res.json({ current: f.version, kind: f.kind, versions: all(`SELECT v.version, v.created_at, v.size, u.name AS by FROM file_versions v LEFT JOIN users u ON u.id = v.created_by
-      WHERE v.file_id = ? ORDER BY v.version DESC`, f.id) });
+    const named = one('SELECT label FROM file_versions WHERE file_id = ? AND version = ?', f.id, f.version);
+    res.json({ current: f.version, current_label: (named && named.label) || null, kind: f.kind, can_name: plan.isPro(),
+      versions: all(`SELECT v.version, v.created_at, v.size, v.label, u.name AS by FROM file_versions v LEFT JOIN users u ON u.id = v.created_by
+      WHERE v.file_id = ? AND NOT (v.version = ? AND v.label IS NOT NULL) ORDER BY v.version DESC`, f.id, f.version) });
+  });
+  // Pro: give a version a name, so it is kept for good. Without a version number it names the current one.
+  app.post('/api/files/:id/versions/name', auth.requireUser, (req, res) => {
+    if (!plan.isPro()) throw needsPro(HttpError, 'Naming versions');
+    const { f } = loadFile(req, 'edit');
+    const b = req.body || {};
+    const label = plainText(b.label, 80).trim() || null;
+    const ver = b.version === undefined || b.version === null ? f.version : +b.version;
+    if (ver === f.version && f.kind !== 'upload') {
+      if (!label) { run('UPDATE file_versions SET label = NULL WHERE file_id = ? AND version = ?', f.id, ver); }
+      else if (one('SELECT 1 AS x FROM file_versions WHERE file_id = ? AND version = ?', f.id, ver)) run('UPDATE file_versions SET label = ? WHERE file_id = ? AND version = ?', label, f.id, ver);
+      else run('INSERT INTO file_versions (file_id, version, title, content, created_at, created_by, label) VALUES (?,?,?,?,?,?,?)', f.id, f.version, f.title, f.content, f.updated_at, f.updated_by, label);
+    } else {
+      if (!one('SELECT 1 AS x FROM file_versions WHERE file_id = ? AND version = ?', f.id, ver)) throw new HttpError(404, 'Version not found.');
+      run('UPDATE file_versions SET label = ? WHERE file_id = ? AND version = ?', label, f.id, ver);
+    }
+    audit(req, label ? 'file.version_named' : 'file.version_unnamed', f.id, { version: ver, label });
+    res.json({ version: ver, label });
   });
   app.get('/api/files/:id/versions/:v', auth.requireUser, (req, res) => {
     const { f } = loadFile(req, 'view');
@@ -450,7 +509,7 @@ function createServer(opts = {}) {
         run('UPDATE files SET blob = ?, size = ?, mime = COALESCE(?, mime), version = version + 1, updated_at = ?, updated_by = ? WHERE id = ?', v.blob, v.size, v.mime, Date.now(), req.user.id, f.id);
         return;
       }
-      run('INSERT INTO file_versions (file_id, version, title, content, created_at, created_by) VALUES (?,?,?,?,?,?)', f.id, f.version, f.title, f.content, f.updated_at, f.updated_by);
+      keepVersion(f);
       run('UPDATE files SET content = ?, version = version + 1, updated_at = ?, updated_by = ? WHERE id = ?', v.content, Date.now(), req.user.id, f.id);
     });
     audit(req, 'file.version_restored', f.id, { version: v.version });
@@ -554,6 +613,14 @@ function createServer(opts = {}) {
   // ---------- team join link (fast sign-up) ----------
   const getMeta = (k) => (one('SELECT v FROM meta WHERE k = ?', k) || {}).v;
   const setMeta = (k, v) => run('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)', k, v);
+  // Free or Pro. Plans only differ where they are enforced: on the cloud host, or when Stripe is set up.
+  plan = createPlan({ getMeta, setMeta, enforced: opts.requirePlan ?? !!(opts.cloud || opts.billing), limits: opts.planLimits || limitsFromEnv(),
+    aiReady: !!(opts.ai && (opts.ai.apiKey || opts.ai.client)) });
+  brand = () => {
+    if (!plan.isPro()) return null;
+    const logo = getMeta('brand_logo') || null, color = getMeta('brand_color') || null;
+    return logo || color ? { logo, color } : null;
+  };
   function joinAllowed(token) {
     const t = getMeta('join_token');
     if (getMeta('join_enabled') !== '1' || !t || typeof token !== 'string' || token.length !== t.length) return false;
@@ -562,6 +629,7 @@ function createServer(opts = {}) {
   app.get('/api/settings', auth.requireRole('admin'), (req, res) => {
     res.json({ workspace: workspaceName(), join_enabled: getMeta('join_enabled') === '1', join_token: getMeta('join_token'),
       join_domain: getMeta('join_domain') || '', plan: getMeta('plan') || 'free', external_mail: !!opts.smtpUrl,
+      features: plan.features(), policies: plan.policies(), brand: plan.isPro() ? { logo: getMeta('brand_logo') || null, color: getMeta('brand_color') || null } : null,
       users: one("SELECT COUNT(*) AS n FROM users WHERE status = 'active'").n,
       billing: { ...B.publicInfo(billing), status: getMeta('billing_status') || null, can_manage: !!getMeta('stripe_customer') } });
   });
@@ -660,9 +728,13 @@ function createServer(opts = {}) {
   });
 
   // ---------- Huddle REST ----------
-  const huddle = attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app, wrap, ice: opts.ice, linkBase, callLinks: opts.callLinks });
-  attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, smtpUrl: opts.smtpUrl, smtpFrom: opts.smtpFrom });
-  vault = attachVault({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, maxUpload, quotaBytes: opts.quotaBytes || 0, cleanContent, insertFile, meta, linkBase, workspaceQuotaBytes: () => (billing && billing.proWorkspaceBytes && getMeta('plan') === 'pro' ? billing.proWorkspaceBytes : opts.workspaceQuotaBytes || 0) });
+  const huddle = attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app, wrap, ice: opts.ice, linkBase, callLinks: opts.callLinks, plan, brand });
+  const relay = attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, smtpUrl: opts.smtpUrl, smtpFrom: opts.smtpFrom, transport: opts.mailTransport,
+    inbound: opts.inbound || null, mailbox: opts.cloud ? opts.cloud.name : null, plan, insertFile, vaultRef: () => vault, maxUpload });
+  const proStorage = () => (billing && billing.proWorkspaceBytes ? billing.proWorkspaceBytes : opts.proWorkspaceBytes || 0);
+  vault = attachVault({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, maxUpload, quotaBytes: opts.quotaBytes || 0, cleanContent, insertFile, meta, linkBase, plan,
+    workspaceQuotaBytes: () => (plan.enforced && plan.isPro() && proStorage() ? proStorage() : opts.workspaceQuotaBytes || 0) });
+  attachPro({ store, auth, audit, HttpError, app, wrap, plan, getMeta, setMeta, huddle, vault, plainText, insertFile, maxUpload, ai: opts.ai || null, stock: opts.stock || {} });
   attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkBase, workspaceName, loginLimit,
     deleteWorkspace: opts.deleteWorkspace || null, cloudName: opts.cloud ? opts.cloud.name : null,
     onPaidPlan: () => getMeta('plan') === 'pro' && !!getMeta('stripe_customer') });
@@ -754,7 +826,7 @@ function createServer(opts = {}) {
 
   const server = http.createServer(app);
   huddle.attachSockets(server);
-  return { app, server, store, ssoSignIn, applyBilling, close: () => { huddle.close(); server.close(); store.db.close(); } };
+  return { app, server, store, ssoSignIn, applyBilling, receiveMail: relay.receiveMail, close: () => { huddle.close(); server.close(); store.db.close(); } };
 }
 
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);

@@ -11,13 +11,18 @@ let sharedIce = null; // one TURN login cache for every workspace in this proces
 const MAX_BODY = 8000;
 const CHANNEL_NAME = /^[a-z0-9][a-z0-9-_]{0,59}$/;
 
-function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app, wrap, ice, linkBase = '', callLinks = {} }) {
+function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app, wrap, ice, linkBase = '', callLinks = {}, plan = null, brand = () => null }) {
   const { one, all, run, tx } = store;
   const sockets = new Map(); // userId -> Set<ws>
   const guests = new Set(); // ids of people in a call through a call link, without an account
   const calls = new Map(); // channelId -> Map<userId, {name, since, sockets: Set<ws>}>
   const iceSvc = ice && typeof ice.forUser === 'function' ? ice : ice ? createIce(ice) : (sharedIce = sharedIce || createIce(iceFromEnv()));
   const fileWatchers = new Map(); // fileId -> Set<ws>
+  // Call size and length come from the workspace plan (server/plan.js). Without a plan, 8 people and no time limit.
+  const callLimits = () => (plan ? plan.limits() : { callPeople: 8, callMinutes: 0 });
+  const callStarted = new Map(); // channelId -> when the call started
+  const callTimers = new Map(); // channelId -> [warning timer, end timer]
+  const recordings = new Map(); // channelId -> Map<userId, name> of people recording now
   let wss;
 
   const isMember = (cid, uid) => !!one('SELECT 1 AS x FROM channel_members WHERE channel_id = ? AND user_id = ?', cid, uid);
@@ -77,6 +82,7 @@ function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app,
   app.post('/api/channels', auth.requireUser, (req, res) => {
     const { name, topic, kind, member_ids } = req.body || {};
     if (req.user.role === 'guest') throw new HttpError(403, 'Guests cannot create channels.');
+    if (plan && !plan.allows('channels', req.user)) throw new HttpError(403, 'Only admins can create channels in this workspace.');
     const k = kind === 'private' ? 'private' : 'public';
     const n = String(name || '').trim().toLowerCase().replace(/\s+/g, '-');
     if (!CHANNEL_NAME.test(n)) throw new HttpError(400, 'Use lowercase letters, numbers and dashes, up to 60 characters.');
@@ -234,8 +240,34 @@ function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app,
     const me = room.get(uid);
     if (ws) { me.sockets.delete(ws); if (me.sockets.size) return; }
     room.delete(uid);
-    if (!room.size) { calls.delete(cid); endWhenEmpty(cid); }
+    const rec = recordings.get(cid);
+    if (rec && rec.delete(uid)) callBroadcast(cid, { t: 'call.recording', channel_id: cid, recording: [...rec.values()] });
+    if (!room.size) { calls.delete(cid); callEnded(cid); endWhenEmpty(cid); }
     callBroadcast(cid, { t: 'call.left', channel_id: cid, user_id: uid, participants: callList(cid) });
+  }
+  function callEnded(cid) {
+    for (const t of callTimers.get(cid) || []) clearTimeout(t);
+    callTimers.delete(cid); callStarted.delete(cid); recordings.delete(cid);
+  }
+  // On a plan with a time limit, a call gets a warning 5 minutes before the end, then ends for everyone.
+  function startCallClock(cid) {
+    const now = Date.now();
+    callStarted.set(cid, now);
+    const mins = callLimits().callMinutes;
+    if (!mins) return;
+    const end = now + mins * 60000;
+    const warn = setTimeout(() => {
+      if (calls.has(cid) && callLimits().callMinutes) callBroadcast(cid, { t: 'call.ending', channel_id: cid, endsAt: end });
+    }, Math.max(0, end - now - 5 * 60000));
+    const stop = setTimeout(() => {
+      const room = calls.get(cid);
+      if (!room || !callLimits().callMinutes) return; // the workspace moved to a plan with no limit
+      callBroadcast(cid, { t: 'call.timeup', channel_id: cid, minutes: mins });
+      for (const v of room.values()) for (const ws of v.sockets) if (ws.calls) ws.calls.delete(cid);
+      calls.delete(cid); callEnded(cid); endWhenEmpty(cid);
+    }, end - now);
+    warn.unref(); stop.unref();
+    callTimers.set(cid, [warn, stop]);
   }
 
   // ---------- call links: someone without an account joins one call ----------
@@ -284,6 +316,7 @@ function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app,
     const c = channelFor(req);
     if (c.archived) throw new HttpError(400, 'This channel is archived.');
     if (req.user.role === 'guest') throw new HttpError(403, 'Guests in this workspace cannot make call links.');
+    if (plan && !plan.allows('call_links', req.user)) throw new HttpError(403, 'Only admins can make call links in this workspace.');
     if (!linkMade(req.user.id)) throw new HttpError(429, 'Too many call links. Wait a while, then try again.');
     const token = crypto.randomBytes(32).toString('base64url');
     const now = Date.now();
@@ -298,7 +331,8 @@ function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app,
     const l = linkFor(req.params.token);
     if (!l) return res.status(404).json({ error: 'This call link has ended or is not right. Ask for a new one.' });
     const by = l.created_by && one('SELECT name FROM users WHERE id = ?', l.created_by);
-    res.json({ host: (by && by.name) || 'Someone', expiresAt: l.expires_at });
+    const b = brand(); // the workspace's logo and color on Pro, when an owner set them
+    res.json({ host: (by && by.name) || 'Someone', expiresAt: l.expires_at, ...(b ? { brand: b } : {}) });
   });
   app.get('/api/guest/call/:token/ice', wrap(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -446,6 +480,7 @@ function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app,
         break;
       case 'call.signal': relaySignal(user, cid, msg); break;
       case 'call.state': callState(user, cid, msg); break;
+      case 'call.recording': callRecording(ws, user, cid, msg); break;
       case 'ping': ws.send(JSON.stringify({ t: 'pong' })); break;
       default: break;
     }
@@ -453,16 +488,20 @@ function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app,
 
   function joinCall(ws, user, cid) {
     clearTimeout(endTimers.get(cid)); endTimers.delete(cid);
-    if (!calls.has(cid)) calls.set(cid, new Map());
+    const max = callLimits().callPeople || 8;
+    const room0 = calls.get(cid);
+    if (room0 && room0.size >= max && !room0.has(user.id)) return ws.send(JSON.stringify({ t: 'call.full', channel_id: cid, max, pro: !!(plan && plan.isPro()) }));
+    if (!calls.has(cid)) { calls.set(cid, new Map()); startCallClock(cid); }
     const room = calls.get(cid);
-    if (room.size >= 8 && !room.has(user.id)) return ws.send(JSON.stringify({ t: 'call.full', channel_id: cid }));
     const peers = [...room.keys()].filter((id) => id !== user.id);
     const me = room.get(user.id) || { name: user.name, since: Date.now(), sockets: new Set(), guest: !!user.guest, linkHash: user.linkHash };
     me.sockets.add(ws);
     room.set(user.id, me);
     ws.calls.add(cid);
     markUsed(cid);
-    ws.send(JSON.stringify({ t: 'call.joined', channel_id: cid, peers, participants: callList(cid) }));
+    const mins = callLimits().callMinutes;
+    ws.send(JSON.stringify({ t: 'call.joined', channel_id: cid, peers, participants: callList(cid), max,
+      endsAt: mins && callStarted.has(cid) ? callStarted.get(cid) + mins * 60000 : null, recording: [...(recordings.get(cid) || new Map()).values()] }));
     callBroadcast(cid, { t: 'call.peer', channel_id: cid, user_id: user.id, name: user.name, guest: !!user.guest, participants: callList(cid) }, user.id);
   }
   // relay SDP / ICE to one peer who is in the same call
@@ -477,6 +516,18 @@ function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app,
     const room = cid && calls.get(cid);
     if (!room || !room.has(user.id)) return;
     callBroadcast(cid, { t: 'call.state', channel_id: cid, user_id: user.id, muted: !!msg.muted, video: !!msg.video, hand: !!msg.hand }, user.id);
+  }
+  // Recording happens in the recorder's browser and is saved to their Vault (server/pro.js).
+  // Everyone in the call is told who is recording, for as long as they are.
+  function callRecording(ws, user, cid, msg) {
+    const room = cid && calls.get(cid);
+    if (!room || !room.has(user.id) || user.guest || user.role === 'guest') return;
+    if (msg.on && plan && !plan.isPro()) return ws.send(JSON.stringify({ t: 'call.error', channel_id: cid, error: 'Recording calls is part of Nexa Pro.' }));
+    if (!recordings.has(cid)) recordings.set(cid, new Map());
+    const rec = recordings.get(cid);
+    if (msg.on) rec.set(user.id, user.name); else rec.delete(user.id);
+    audit({ user, ip: null }, msg.on ? 'call.recording_started' : 'call.recording_stopped', cid);
+    callBroadcast(cid, { t: 'call.recording', channel_id: cid, recording: [...rec.values()] });
   }
   // a guest can only be in the one call their link is for: everything else they send is ignored
   function handleGuest(ws, user, msg) {
@@ -494,7 +545,7 @@ function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app,
     if (set) for (const ws of set) ws.close(4001, 'disabled');
   }
   let closing = false;
-  const close = () => { closing = true; for (const t of endTimers.values()) clearTimeout(t); if (wss) { for (const c of wss.clients) c.terminate(); wss.close(); } };
+  const close = () => { closing = true; for (const t of endTimers.values()) clearTimeout(t); for (const cid of [...callTimers.keys()]) callEnded(cid); if (wss) { for (const c of wss.clients) c.terminate(); wss.close(); } };
 
   return { attachSockets, notifyFile, kick, close, sendTo, broadcastAll };
 }
