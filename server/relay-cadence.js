@@ -10,6 +10,7 @@ const A = require('./auth');
 const crypto = require('node:crypto');
 const { sanitizeDocHtml, plainText } = require('./sanitize');
 const TZ = require('./tz');
+const { normalizeInbound } = require('./inbound-format');
 
 const DAY = 86400000;
 
@@ -416,8 +417,8 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
     res.json({ imported: evs.length });
   });
 
-  // ---------- mail from outside (Postmark inbound webhook) ----------
-  // Postmark posts each message as JSON. The part of the address after "+" (MailboxHash) says who it is for:
+  // ---------- mail from outside (Postmark or CloudMailin inbound webhook) ----------
+  // The service posts each message as JSON (CloudMailin's is turned into Postmark's shape first, see inbound-format.js). The part of the address after "+" (MailboxHash) says who it is for:
   // "<workspace>.<alias>" on Nexa Cloud, or "<alias>" on a server with one workspace.
   const header = (p, name) => { const h = (p.Headers || []).find((x) => String(x.Name).toLowerCase() === name); return h ? String(h.Value) : ''; };
   const inboundCap = () => +(inbound && inbound.perDay) || 500;
@@ -495,7 +496,7 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
     audit({ user: u, ip: null }, 'mail.received', mid, { attachments: saved.length, skipped: skipped.length });
     return { ok: true, id: mid, thread_id: m.thread_id, attachments: saved.length, skipped };
   }
-  // Postmark's webhook address carries a secret, so only Postmark (or whoever has the secret) can deliver mail.
+  // The webhook address carries a secret, so only the mail service (or whoever has the secret) can deliver mail.
   const secretOk = (given) => {
     const want = String((inbound && inbound.secret) || '');
     if (want.length < 16) return false;
@@ -504,7 +505,9 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
   };
   app.post('/mail/inbound/:secret', require('express').json({ limit: '40mb' }), (req, res) => {
     if (!inboundAddr || !secretOk(req.params.secret)) return res.status(403).json({ error: 'Not allowed.' });
-    const r = receiveMail(req.body);
+    const p = normalizeInbound(req.body, inboundAddr);
+    if (!p) return res.status(400).json({ error: 'Not a message Nexa can read. Use Postmark JSON or CloudMailin JSON (Normalized).' });
+    const r = receiveMail(p);
     res.status(r.status || 200).json(r);
   });
 

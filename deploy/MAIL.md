@@ -2,7 +2,10 @@
 
 Relay mail between people in a workspace works with no setup. To send to and receive from any
 email address on the internet, Nexa needs two free services: one that **sends** (Brevo, or any SMTP
-server off Render) and one that **receives** (Postmark's inbound webhook). Neither needs a domain of your own.
+server off Render) and one that **receives** (CloudMailin or Postmark). Neither needs a domain of your own.
+
+Sending works by itself. With only the two sending settings, Nexa emails outside addresses, and
+replies go to each person's own sign-in email instead of their Relay inbox.
 
 Both work on Free and Pro. Free can email 25 outside addresses a day per workspace, Pro 300 (see
 [PRO.md](PRO.md)).
@@ -13,13 +16,14 @@ Both work on Free and Pro. Free can email 25 outside addresses a day per workspa
   name, the From address is `NEXA_MAIL_FROM`, and **Reply-To** is that person's own Nexa address. Vault uploads up
   to 10 MB go along as attachments.
 - **Receiving.** Each person gets a private address like
-  `abc123+acme.k7m2p9q4rt@inbound.postmarkapp.com`, shown in Relay under the folders. Mail to it,
+  `abc123+acme.k7m2p9q4rt@cloudmailin.net`, shown in Relay under the folders. Mail to it,
   and replies to mail they sent, land in their Relay inbox. Replies join the right conversation.
   Attachments are saved to their **Mail attachments** folder in Vault.
-- **Safety.** Postmark must send the secret in the webhook address, or Nexa refuses the mail. HTML
-  mail is cleaned, pictures from outside stay hidden until the reader shows them, mail Postmark
-  marks as spam (score 5 or more) is dropped, and each workspace takes at most 500 outside messages
-  a day.
+- **Safety.** The receiving service must send the secret in the webhook address, or Nexa refuses the
+  mail. Who the mail is for is read from the address it was delivered to, not from what the sender
+  wrote. HTML mail is cleaned, pictures from outside stay hidden until the reader shows them, mail
+  marked as spam (Postmark score 5 or more) is dropped, and each workspace takes at most 500 outside
+  messages a day.
 
 ## 1. Sending
 
@@ -61,10 +65,38 @@ app password at <https://myaccount.google.com/apppasswords>. Then:
 
 `NEXA_SMTP_FROM` still works as another name for `NEXA_MAIL_FROM`.
 
-## 2. Receiving with Postmark
+## 2. Receiving
+
+Pick one. Both post each message to Nexa's webhook address, and Nexa reads either format.
+
+### CloudMailin (sign up with any email, Gmail included)
+
+CloudMailin's free plan takes up to 10,000 messages a month, each up to 512 KB including
+attachments, so larger files don't come through on that plan. No card is needed.
+
+1. Sign up at <https://www.cloudmailin.com>. It gives you an address like `a1b2c3d4e5@cloudmailin.net`.
+2. Make up a long random secret of at least 16 letters and numbers (a password manager can make one).
+3. In CloudMailin, set the **Target URL** to
+   `https://astute-nexa.onrender.com/mail/inbound/YOUR-SECRET`
+   (use your own Nexa address if it differs), and set the **POST format** to **JSON (Normalized)**. Save.
+4. In Render, add:
+   - `NEXA_INBOUND_ADDRESS` = the cloudmailin.net address from step 1
+   - `NEXA_INBOUND_SECRET` = the secret from step 2
+   Keep the secret only in CloudMailin and Render, never in chat or in this repo.
+5. Deploy, open Relay, copy your outside address (it has a `+` in it), and send it a message from
+   another email account. It should land in your Relay inbox within a minute. If it doesn't,
+   CloudMailin's delivery log shows what Nexa answered: `403` means the secret in the Target URL
+   doesn't match Render, `400` means the POST format isn't JSON (Normalized), and a `200` with
+   `"dropped"` says why the message was set aside.
+
+Each person's address is your CloudMailin address plus `+` and a private tag, so CloudMailin must
+accept mail to `+` addresses. The test in step 5 shows whether it does.
+
+### Postmark
 
 Postmark's free plan covers 100 emails a month, counting both sent and received, and it gives you
-an inbound address with no domain needed.
+an inbound address with no domain needed. Postmark may refuse sign-ups from free email addresses
+like Gmail.
 
 1. Sign up at <https://postmarkapp.com>. Make a **Server** (any name, like "Nexa").
 2. Open the server, then **Default Inbound Stream > Settings**. Copy the **inbound address**, which
@@ -86,7 +118,8 @@ To test, open Relay, copy your outside address, and send it a message from anoth
 
 On Pro, a workspace can send and receive as `name@yourcompany.com`. Owners and admins set it up in
 **Admin console > Email domains**. Free workspaces see the card marked Pro, pointing to the upgrade. It needs
-the Brevo sending setup above (`NEXA_BREVO_API_KEY`); there is nothing new to add in Render.
+the Brevo sending setup above (`NEXA_BREVO_API_KEY`), and for receiving, the CloudMailin or Postmark
+setup; there is nothing new to add in Render.
 
 1. **Add the domain.** Type `yourcompany.com` and click **Add**. Nexa registers it with Brevo and
    lists the DNS records to add. Up to 5 domains per workspace. Shared mail domains like gmail.com
@@ -110,10 +143,11 @@ the domain address, and notes it in the activity log.
 
 ### Receiving on your domain: forwarding
 
-Postmark only takes mail straight on your own domain (an MX record pointing to Postmark) on its
-paid plans, so Nexa receives domain mail by **forwarding**. The card shows a private forwarding
-address for the domain, like `abc123+acme.d-k7m2p9q4rt@inbound.postmarkapp.com`. Forward all of the
-domain's mail there with any of these:
+Nexa receives domain mail by **forwarding** it to the receiving service you set up above
+(CloudMailin or Postmark), so no MX record has to point at Nexa. The card shows a private
+forwarding address for the domain: your inbound address plus a tag, like
+`a1b2c3d4e5+acme.d-k7m2p9q4rt@cloudmailin.net`. Forward all of the domain's mail there with any
+of these:
 
 - **Cloudflare Email Routing** (free, if your DNS is on Cloudflare): add a catch-all rule that sends
   to the forwarding address.
@@ -124,19 +158,23 @@ domain's mail there with any of these:
 Nexa reads who the mail was for (the To, Cc and forwarding headers) and puts it in that person's
 Relay inbox. Mail for an address nobody has goes to the domain's **catch-all** person, which starts
 as whoever added the domain; pick someone else or nobody on the card. Forwarded mail counts toward
-Postmark's 100 a month.
+the receiving service's monthly allowance (10,000 on CloudMailin's free plan, 100 on Postmark's),
+and CloudMailin's free plan takes messages up to 512 KB. Without `NEXA_INBOUND_ADDRESS` set, the
+card says receiving isn't set up, and domain addresses can still send.
 
 ### What a paid plan would add
 
-- **Direct receiving without forwarding.** Postmark's inbound domain forwarding is listed on its
-  Pro plan (about $16.50 a month for 10,000 emails) and up. Nexa doesn't use it yet.
+- **Direct receiving without forwarding.** Pointing the domain's MX record straight at the
+  receiving service needs Postmark's Pro plan (about $16.50 a month for 10,000 emails) or a paid
+  CloudMailin plan. Nexa doesn't use it yet; forwarding does the same job for free.
 - **More sending.** Brevo's free plan is 300 messages a day across all workspaces on the account.
   Its paid plans start at about $9 a month for 5,000 a month.
 
 ## What needs money or a domain
 
 - Nothing above needs money or a domain.
-- Past 100 received or sent messages a month on Postmark, its paid plans start at a monthly fee.
+- Past 10,000 received messages a month on CloudMailin, or 100 received or sent messages a month on
+  Postmark, their paid plans start at a monthly fee.
 - A domain of your own (about $10 to $15 a year) is optional. On Pro it makes addresses look like
   `name@yourcompany.com` and helps mail stay out of spam (see **Your own domain** above).
 

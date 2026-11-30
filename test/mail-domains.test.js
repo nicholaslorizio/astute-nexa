@@ -292,3 +292,28 @@ test('own domain on Nexa Cloud: forwarded mail finds its workspace', async (t) =
   assert.equal(hook.status, 200, JSON.stringify(hook.body));
   assert.ok(hook.body.id);
 });
+
+test('own domain with CloudMailin receiving: forwarded mail is routed by the forwarding headers', async (t) => {
+  const brevo = fakeBrevo();
+  const dns = fakeDns();
+  const CM = { address: 'a1b2c3d4e5@cloudmailin.net', secret: SECRET };
+  const srv = await startServer({ requirePlan: true, mailTransport: fakeTransport(), smtpFrom: 'team@gmail.example', inbound: CM, mailDomainApi: brevo.provider, dnsResolver: dns.resolver });
+  t.after(() => srv.stop());
+  const owner = await setupOwner(srv, { email: 'olive@acme.com' });
+  setPlan(srv, 'pro');
+  const dom = (await owner.post('/api/admin/mail-domains', { domain: 'acme.com' })).body.domain;
+  assert.match(dom.forward_to, /^a1b2c3d4e5\+d-[a-z2-9]{10}@cloudmailin\.net$/);
+  brevo.domains.get('acme.com').dnsReady = true;
+  dns.txt.set('_nexa-verify.acme.com', [dom.records[0].value]);
+  assert.equal((await owner.post('/api/admin/mail-domains/acme.com/check', {})).body.domain.status, 'verified');
+  // CloudMailin's JSON (Normalized): delivered to the forwarding address, the original To kept in the headers
+  const body = {
+    envelope: { to: dom.forward_to, recipients: [dom.forward_to], from: 'bounces@fwd.example' },
+    headers: { From: 'Pat Outside <pat@outside.example>', To: 'olive@acme.com', Subject: 'Via CloudMailin', 'Message-ID': '<cm-fwd@outside.example>', 'X-Forwarded-To': dom.forward_to },
+    plain: 'Hello', html: '', attachments: [],
+  };
+  const r = await client(srv.base).post('/mail/inbound/' + SECRET, body);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.ok(r.body.id);
+  assert.ok((await owner.get('/api/mail')).body.threads.some((x) => x.subject === 'Via CloudMailin'));
+});

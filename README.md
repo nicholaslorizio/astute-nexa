@@ -117,7 +117,7 @@ Pro adds 100 GB of storage, 16-person calls with no time limit and recording, a 
 
 ### Email to outside addresses
 
-Relay can send to and receive from any email address, on Free and Pro, with free services and no domain of your own: Brevo to send (its web API works on Render's free plan, which blocks mail ports), Postmark to receive. On Pro, a workspace can also send and receive as `name@yourcompany.com` after adding a few DNS records from the admin console. Steps: [deploy/MAIL.md](deploy/MAIL.md).
+Relay can send to and receive from any email address, on Free and Pro, with free services and no domain of your own: Brevo to send (its web API works on Render's free plan, which blocks mail ports), and CloudMailin or Postmark to receive. On Pro, a workspace can also send and receive as `name@yourcompany.com` after adding a few DNS records from the admin console. Steps: [deploy/MAIL.md](deploy/MAIL.md).
 
 ## Sign up
 
@@ -202,7 +202,7 @@ Set these as environment variables before you start Nexa. All are optional.
 | `NEXA_BREVO_API_KEY` | none | A Brevo API key, so Relay can send mail outside your team over HTTPS. Use this on Render's free plan, which blocks mail ports. See [deploy/MAIL.md](deploy/MAIL.md). |
 | `NEXA_SMTP_URL` | none | An SMTP server, such as `smtps://user:pass@smtp.example.com`, instead of Brevo, on hosts that allow mail ports. |
 | `NEXA_MAIL_FROM` | none | The From address for outside mail (the sender you confirmed in Brevo). `NEXA_SMTP_FROM` works too. |
-| `NEXA_INBOUND_ADDRESS`, `NEXA_INBOUND_SECRET` | none | Postmark's inbound address and a secret of your own, so Relay receives outside mail. See [deploy/MAIL.md](deploy/MAIL.md). |
+| `NEXA_INBOUND_ADDRESS`, `NEXA_INBOUND_SECRET` | none | Your CloudMailin or Postmark inbound address and a secret of your own, so Relay receives outside mail. See [deploy/MAIL.md](deploy/MAIL.md). |
 | `NEXA_INBOUND_PER_DAY`, `NEXA_INBOUND_SPAM_SCORE` | `500`, `5` | Outside messages each workspace takes a day, and the Postmark spam score that gets dropped. |
 | `NEXA_MAIL_PER_DAY_FREE`, `NEXA_MAIL_PER_DAY_PRO` | `25`, `300` | Outside addresses a workspace can email each day, on Free and Pro. |
 | `NEXA_MAX_UPLOAD_MB` | `100` | Largest file one person can upload. |
