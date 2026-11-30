@@ -142,8 +142,8 @@ Relay can send to and receive from any email address, on Free and Pro, with free
 | **Grid** | Spreadsheets with 73 built-in functions, several sheets, cross-sheet references, formatting and charts. Opens and saves `.xlsx` and `.csv`. |
 | **Deck** | Slide decks with five themes, text, shapes and images, and a full-screen presenter. Opens and saves `.pptx`. On Pro: more fonts, stock images and Claude. |
 | **Huddle** | Team channels, direct messages, threads, reactions, file sharing, and voice and video calls with screen sharing. Call notes write down what people say, for everyone in the call to see. On Pro: 16-person calls with no time limit, and recording. |
-| **Relay** | Mail for your team, with threads, drafts, attachments and search. Sends to and receives from outside addresses once mail is set up ([deploy/MAIL.md](deploy/MAIL.md)). |
-| **Cadence** | Calendars with invites, RSVPs, free/busy, repeating events, and `.ics` import and export. |
+| **Relay** | Mail for your team, with threads, drafts, attachments, emoji and search. **Add a Huddle call link** puts a video call link in an email that anyone can join from their browser. Sends to and receives from outside addresses once mail is set up ([deploy/MAIL.md](deploy/MAIL.md)). |
+| **Cadence** | Calendars with invites, RSVPs, free/busy, repeating events, and `.ics` import and export. Guests outside the workspace get standard calendar invites that Google Calendar, Outlook and Apple Calendar accept, with the Huddle call link, and their answers come back to Cadence. |
 | **Vault** | All your files in one place: uploads of any kind, folders, version history, share links, Trash, and sync to Windows, Mac, Linux and phones. |
 
 Sharing works the same everywhere: a file is private until you share it, people get **view** or **edit**, and folders pass access on to what's inside.
@@ -161,7 +161,7 @@ Nexa has a built-in MCP server, so anyone in a workspace can connect their own C
 
 **Connect it in Claude Code:** on the Connect Claude page, click **Make a Claude key** and run the command it shows, which looks like `claude mcp add --transport http astute-nexa <address> --header "Authorization: Bearer <key>"`.
 
-**What Claude can do:** find and read documents, sheets, decks, mail, calendar events, chat channels and call notes; make new documents, sheets and decks; save mail drafts; add comments; and write call notes as a document. Claude only sees what the person who connected it can open.
+**What Claude can do:** find and read documents, sheets, decks, mail, calendar events, chat channels and call notes; make new documents, sheets and decks; save mail drafts; add comments; and write call notes as a document. Claude can use emoji, typed as they are or as `:shortcodes:` like `:tada:`. Claude only sees what the person who connected it can open.
 
 **What stays with people:** Claude's changes to existing files are suggestions. Someone who can edit the file accepts or rejects each one from the **Review** button in Write, Grid and Deck. Claude can't send mail, post in chat, delete anything or change sharing.
 

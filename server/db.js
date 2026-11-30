@@ -203,6 +203,13 @@ function openDb(file) {
   // mail through a relay: each person's outside address, and the Message-ID that replies point back to
   if (!cols('users').includes('mail_alias')) db.exec('ALTER TABLE users ADD COLUMN mail_alias TEXT');
   if (!cols('mail_messages').includes('msg_id')) db.exec('ALTER TABLE mail_messages ADD COLUMN msg_id TEXT; CREATE INDEX IF NOT EXISTS mail_messages_msgid ON mail_messages(msg_id)');
+  // Cadence invites to outside guests: a number that goes up with each change (the iCalendar SEQUENCE),
+  // and the Huddle room and guest link an event with a video call uses
+  if (!cols('events').includes('seq')) db.exec('ALTER TABLE events ADD COLUMN seq INTEGER NOT NULL DEFAULT 0');
+  if (!cols('events').includes('call_channel')) db.exec('ALTER TABLE events ADD COLUMN call_channel TEXT');
+  if (!cols('events').includes('call_token')) db.exec('ALTER TABLE events ADD COLUMN call_token TEXT');
+  // a call link for a calendar event keeps working for every meeting until the event is over
+  if (!cols('call_links').includes('reusable')) db.exec('ALTER TABLE call_links ADD COLUMN reusable INTEGER NOT NULL DEFAULT 0');
   const tx = (fn) => {
     db.exec('BEGIN');
     try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }

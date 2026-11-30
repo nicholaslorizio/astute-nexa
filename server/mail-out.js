@@ -25,6 +25,11 @@ function createBrevoTransport(apiKey, { fetch: doFetch = (...a) => fetch(...a), 
     async sendMail(msg) {
       const to = list(msg.to), cc = list(msg.cc), bcc = list(msg.bcc);
       if (!to.length && !cc.length && !bcc.length) throw new Error('No one to send to.');
+      // Brevo's API takes no raw MIME parts, so a calendar invite (nodemailer's icalEvent) goes as an .ics file.
+      // Apple Calendar and Outlook open it as an invite; Gmail shows it as a file to add, and the email's own
+      // Yes, Maybe and No buttons work everywhere.
+      const atts = [...(msg.attachments || [])];
+      if (msg.icalEvent && msg.icalEvent.content) atts.push({ filename: msg.icalEvent.filename || 'invite.ics', content: Buffer.from(String(msg.icalEvent.content)) });
       const headers = {};
       if (msg.messageId) headers['Message-ID'] = msg.messageId;
       if (msg.inReplyTo) headers['In-Reply-To'] = msg.inReplyTo;
@@ -39,7 +44,7 @@ function createBrevoTransport(apiKey, { fetch: doFetch = (...a) => fetch(...a), 
         subject: String(msg.subject || '(no subject)'),
         htmlContent: String(msg.html || '<p></p>'),
         ...(Object.keys(headers).length ? { headers } : {}),
-        ...(msg.attachments && msg.attachments.length ? { attachment: msg.attachments.map((a) => ({ name: a.filename, content: Buffer.from(a.content).toString('base64') })) } : {}),
+        ...(atts.length ? { attachment: atts.map((a) => ({ name: a.filename, content: Buffer.from(a.content).toString('base64') })) } : {}),
       };
       let res;
       try {
