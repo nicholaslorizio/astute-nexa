@@ -8,7 +8,9 @@ function start({ open = false } = {}) {
   const port = +(process.env.PORT || 4580);
   const host = process.env.HOST || '0.0.0.0';
   const dataDir = process.env.NEXA_DATA || path.join(os.homedir(), '.astute-nexa');
-  if (process.env.NEXA_CLOUD === '1') return startCloud({ port, host, dataDir });
+  const billing = require('./billing').billingFromEnv(process.env);
+  if (billing) console.log(`Card payments through Stripe are on${billing.testMode ? ' in test mode' : ''}.`);
+  if (process.env.NEXA_CLOUD === '1') return startCloud({ port, host, dataDir, billing });
   const { server } = createServer({
     dbPath: path.join(dataDir, 'nexa.db'),
     secureCookies: process.env.NEXA_SECURE_COOKIES === '1',
@@ -17,6 +19,7 @@ function start({ open = false } = {}) {
     smtpFrom: process.env.NEXA_SMTP_FROM || null,
     maxUpload: (+process.env.NEXA_MAX_UPLOAD_MB || 100) * 1024 * 1024,
     quotaBytes: (+process.env.NEXA_QUOTA_GB || 0) * 1024 ** 3,
+    billing,
   });
   server.listen(port, host, () => {
     const url = `http://localhost:${port}`;
@@ -28,7 +31,7 @@ function start({ open = false } = {}) {
 
 // Many workspaces on one server, for the online version. See deploy/README.md.
 // With NEXA_GITHUB_REPO set, data is kept in a private GitHub repo (see deploy/RENDER.md).
-function startCloud({ port, host, dataDir }) {
+function startCloud({ port, host, dataDir, billing }) {
   const { createCloud, providersFromEnv } = require('./cloud');
   const store = require('./github-store').githubStoreFromEnv(process.env, dataDir);
   // Keep trying while GitHub can't be reached, instead of giving up. The host keeps the old copy
@@ -54,6 +57,7 @@ function startCloud({ port, host, dataDir }) {
       maxUpload: (+process.env.NEXA_MAX_UPLOAD_MB || 25) * 1024 * 1024,
       ...(process.env.NEXA_MIN_FREE_MB ? { minFreeBytes: +process.env.NEXA_MIN_FREE_MB * 1024 * 1024 } : {}),
       providers: providersFromEnv(),
+      billing,
     });
     const { server } = cloud;
     server.listen(port, host, () => console.log(`Astute Nexa online is running on port ${port}. Workspaces are stored in ${dataDir}/workspaces`));
