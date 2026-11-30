@@ -18,7 +18,7 @@ const ATTACH_OUT_MAX = 10 * 1024 * 1024; // what most mail servers accept, count
 const ALIAS = /^[a-z0-9]{6,24}$/;
 
 function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, smtpUrl, smtpFrom, transport: injected = null, inbound = null,
-  mailbox = null, plan = null, insertFile = null, vaultRef = () => null, maxUpload = 100 * 1024 * 1024 }) {
+  mailbox = null, plan = null, insertFile = null, vaultRef = () => null, maxUpload = 100 * 1024 * 1024, domains = null }) {
   const { one, all, run, tx } = store;
   let transport = injected;
   if (!transport && smtpUrl) {
@@ -83,7 +83,9 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
         preview: m.body_html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) });
     }
     const unread = one("SELECT COUNT(*) AS n FROM mail_boxes WHERE user_id = ? AND folder = 'inbox' AND is_read = 0", req.user.id).n;
-    res.json({ folder, threads, unread, external: !!transport, my_address: req.user.role === 'guest' ? null : addressFor(req.user.id),
+    const own = domains ? domains.fromFor(req.user) : null;
+    res.json({ folder, threads, unread, external: !!transport, my_address: req.user.role === 'guest' ? null : own || addressFor(req.user.id),
+      own_domain: !!own,
       outside_left: transport && mailCap() ? Math.max(0, mailCap() - usedToday('mail_out_day')) : null });
   });
 
@@ -108,7 +110,8 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
     const internal = new Map();
     const external = [];
     for (const a of all3) {
-      const u = one("SELECT id, email, role FROM users WHERE email = ? AND status = 'active'", a);
+      // a colleague's address on the workspace's own domain stays inside Nexa too
+      const u = one("SELECT id, email, role FROM users WHERE email = ? AND status = 'active'", a) || (domains && domains.userByAddress(a));
       if (u) internal.set(u.id, u); else external.push(a);
     }
     if (!draft && external.length && !transport) {
@@ -180,13 +183,23 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
           if (f.kind === 'upload' && f.blob && total + f.blob.length <= ATTACH_OUT_MAX) { total += f.blob.length; attachments.push({ filename: f.title, content: Buffer.from(f.blob), contentType: f.mime || undefined }); }
           else left.push(f.title);
         }
-        const replyTo = addressFor(req.user.id) || req.user.email;
+        // On Pro, someone with an address on the workspace's own domain sends from it, and replies come back to it.
+        const own = domains ? domains.fromFor(req.user) : null;
+        const replyTo = own || addressFor(req.user.id) || req.user.email;
         const name = String(req.user.name).replace(/["\\\r\n]/g, '');
+        const fallbackFrom = smtpFrom ? `"${name}" <${smtpFrom}>` : `"${name}" <${req.user.email}>`;
+        const msg = { from: own ? `"${name}" <${own}>` : fallbackFrom, replyTo,
+          to: to.filter((a) => external.includes(a)), cc: cc.filter((a) => external.includes(a)), bcc: bcc.filter((a) => external.includes(a)),
+          subject: subject || '(no subject)', html: body, messageId: msgId, attachments,
+          ...(parentMsgId ? { inReplyTo: parentMsgId, references: [parentMsgId] } : {}) };
         try {
-          await transport.sendMail({ from: smtpFrom ? `"${name}" <${smtpFrom}>` : `"${name}" <${req.user.email}>`, replyTo,
-            to: to.filter((a) => external.includes(a)), cc: cc.filter((a) => external.includes(a)), bcc: bcc.filter((a) => external.includes(a)),
-            subject: subject || '(no subject)', html: body, messageId: msgId, attachments,
-            ...(parentMsgId ? { inReplyTo: parentMsgId, references: [parentMsgId] } : {}) });
+          try { await transport.sendMail(msg); } catch (e) {
+            // If the mail service won't send from the domain address (say, it wants each sender added by hand),
+            // the mail still goes, from the workspace's usual address, with replies still coming back to the domain.
+            if (!own || !/sender/i.test(String(e && e.message))) throw e;
+            await transport.sendMail({ ...msg, from: fallbackFrom });
+            audit(req, 'mail.domain_sender_refused', mid, { address: own, why: String(e.message).slice(0, 200) });
+          }
           run("UPDATE mail_messages SET external_status = 'sent' WHERE id = ?", mid);
           addToday('mail_out_day', external.length);
           if (left.length) return res.status(201).json({ id: mid, thread_id: threadId, not_attached: left });
@@ -413,8 +426,19 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
     if (!p || typeof p !== 'object') return { ok: false, status: 400, reason: 'not a message' };
     alias = String(alias ?? p.MailboxHash ?? '').toLowerCase();
     if (mailbox && alias.startsWith(mailbox + '.')) alias = alias.slice(mailbox.length + 1);
-    const u = ALIAS.test(alias) && one("SELECT id, name, email, role FROM users WHERE mail_alias = ? AND status = 'active'", alias);
-    if (!u || u.role === 'guest') return { ok: true, dropped: 'no such address' };
+    let targets;
+    // "d-<token>": mail forwarded from one of the workspace's own domains (server/mail-domains.js)
+    const dm = /^d-([a-z0-9]{10})$/.exec(alias);
+    if (dm) {
+      const r = domains ? domains.routeForwarded(dm[1], p) : null;
+      if (!r) return { ok: true, dropped: 'no such address' };
+      if (!r.users.length) return { ok: true, dropped: 'no one has that address' };
+      targets = r.users;
+    } else {
+      const u = ALIAS.test(alias) && one("SELECT id, name, email, role FROM users WHERE mail_alias = ? AND status = 'active'", alias);
+      if (!u || u.role === 'guest') return { ok: true, dropped: 'no such address' };
+      targets = [u];
+    }
     const spamScore = parseFloat(header(p, 'x-spam-score'));
     const limit = inbound && inbound.spamScore !== undefined ? +inbound.spamScore : 5;
     if (/^yes/i.test(header(p, 'x-spam-status')) || (Number.isFinite(spamScore) && spamScore >= limit)) return { ok: true, dropped: 'spam' };
@@ -431,9 +455,14 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
     const list = (full, plain) => (Array.isArray(full) ? full.map((x) => x.Email) : String(plain || '').split(',')).map((a) => String(a).trim()).filter(A.validEmail).slice(0, 100);
     const msgId = header(p, 'message-id').slice(0, 300) || null;
     // a reply to mail sent from Nexa joins that conversation
-    const refs = `${header(p, 'in-reply-to')} ${header(p, 'references')}`.match(/<[^<>\s]{1,300}>/g) || [];
+    const refs = (`${header(p, 'in-reply-to')} ${header(p, 'references')}`.match(/<[^<>\s]{1,300}>/g) || []).reverse();
+    const results = targets.map((u) => deliver(u, { p, from, fromName, subject, body, list, msgId, refs }));
+    if (results.some((r) => r.id)) addToday('mail_in_day', 1);
+    return results.length === 1 ? results[0] : { ok: true, delivered: results.filter((r) => r.id).length, results };
+  }
+  function deliver(u, { p, from, fromName, subject, body, list, msgId, refs }) {
     let threadId = null;
-    for (const r of refs.reverse()) {
+    for (const r of refs) {
       const m = one('SELECT m.thread_id FROM mail_messages m JOIN mail_boxes b ON b.message_id = m.id AND b.user_id = ? WHERE m.msg_id = ?', u.id, r);
       if (m) { threadId = m.thread_id; break; }
     }
@@ -462,7 +491,6 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
         saved.push(name);
       }
     });
-    addToday('mail_in_day', 1);
     const m = one('SELECT thread_id FROM mail_messages WHERE id = ?', mid);
     huddle.sendTo(u.id, { t: 'mail.new', from: fromName, subject, thread_id: m.thread_id });
     audit({ user: u, ip: null }, 'mail.received', mid, { attachments: saved.length, skipped: skipped.length });

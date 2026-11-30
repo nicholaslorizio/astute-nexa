@@ -88,7 +88,7 @@ function createCloud(opts = {}) {
       secureCookies: secure, trustProxy: opts.trustProxy, maxUpload: opts.maxUpload || 25 * 1024 * 1024,
       workspaceQuotaBytes: opts.workspaceQuotaBytes ?? 1024 ** 3, ssoProviders: ssoList, cloud: { name },
       setupGate: (req) => req.nexaCloudCreate === true, quiet: opts.quiet, billing: opts.billing || null,
-      smtpUrl: opts.smtpUrl || null, smtpFrom: opts.smtpFrom || null, mailTransport: opts.mailTransport || null, inbound: opts.inbound || null,
+      smtpUrl: opts.smtpUrl || null, smtpFrom: opts.smtpFrom || null, mailTransport: opts.mailTransport || null, inbound: opts.inbound || null, mailDomainApi: opts.mailDomainApi || null, dnsResolver: opts.dnsResolver || null,
       ai: opts.ai || null, stock: opts.stock || {}, planLimits: opts.planLimits,
       // the owner deleted the workspace: remove it once the answer has gone out, and forget it in this browser
       deleteWorkspace: (res) => { res.on('finish', () => setImmediate(() => remove(name))); return wsCookie('', 0); },
