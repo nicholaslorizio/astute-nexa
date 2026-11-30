@@ -1,0 +1,7 @@
+{
+  "version": "0.2.0",
+  "bundle": "https://raw.githubusercontent.com/nicholaslorizio/astute-nexa/main/download/nexa-app.tar.gz",
+  "sha256": "4daf43bd13fe37180486ce9a20a047bf36a3b3a7218e9c9cac35b6e9a1eb1ed5",
+  "lock": "2b263cfb13a88ecffbf27c947704ad5736872f69719677e498fb008e7dd17949",
+  "released": "2026-11-30"
+}

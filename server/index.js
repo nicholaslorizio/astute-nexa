@@ -4,6 +4,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { createServer } = require('./app');
 const { proxyHops } = require('./proxy');
+const PKG_VERSION = require('../package.json').version;
 
 /** Mail, Claude AI and stock image settings, from the environment. See deploy/MAIL.md and deploy/PRO.md. */
 function servicesFromEnv(env = process.env) {
@@ -24,6 +25,26 @@ function servicesFromEnv(env = process.env) {
 }
 
 function start({ open = false } = {}) {
+  // The desktop app runs a newer downloaded copy of Nexa when there is one (see server/updater.js).
+  const updater = require('./updater');
+  const ownDir = path.resolve(__dirname, '..');
+  if (updater.enabled() && !process.env.NEXA_RUNNING_UPDATE) {
+    const dataDir = process.env.NEXA_DATA || path.join(os.homedir(), '.astute-nexa');
+    const dir = updater.pickUpdate({ dataDir, baseDir: ownDir, version: PKG_VERSION });
+    if (dir) {
+      process.env.NEXA_RUNNING_UPDATE = dir;
+      process.env.NEXA_APP_BASE = ownDir;
+      try {
+        console.log(`Starting the downloaded update in ${dir}`);
+        const srv = require(path.join(dir, 'server', 'index.js')).start({ open });
+        srv.on('listening', () => updater.markGood(dataDir));
+        return srv;
+      } catch (e) {
+        console.log('The downloaded update could not start, so the installed version runs instead:', e && e.message);
+        delete process.env.NEXA_RUNNING_UPDATE;
+      }
+    }
+  }
   const port = +(process.env.PORT || 4580);
   const host = process.env.HOST || '0.0.0.0';
   const dataDir = process.env.NEXA_DATA || path.join(os.homedir(), '.astute-nexa');
@@ -44,6 +65,7 @@ function start({ open = false } = {}) {
     onlineCalls: onlineCallsUrl(host),
     billing,
   });
+  if (updater.enabled()) updater.watch({ dataDir, baseDir: process.env.NEXA_APP_BASE || ownDir, version: PKG_VERSION });
   server.listen(port, host, () => {
     const url = `http://localhost:${port}`;
     console.log(`\n  Astute Nexa is running at ${url}\n  Your data is stored in ${dataDir}\n  Press Ctrl+C to stop.\n`);

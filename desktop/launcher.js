@@ -95,6 +95,7 @@ async function main() {
   process.env.PORT = String(port);
   process.env.HOST = process.env.HOST || '127.0.0.1';
   process.env.NEXA_DATA = dataDir;
+  process.env.NEXA_DESKTOP = '1'; // turns on update checks (server/updater.js); NEXA_UPDATES=off turns them off
   log(`Starting Astute Nexa from ${appDir} on port ${port}, data in ${dataDir}`);
   const appRequire = createRequire(path.join(appDir, 'package.json'));
   const server = appRequire('./server/index.js').start({ open: false });

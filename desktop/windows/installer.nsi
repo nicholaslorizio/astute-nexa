@@ -3,7 +3,9 @@
 Unicode true
 !include "MUI2.nsh"
 !define APP "Astute Nexa"
-!define VERSION "0.1.0"
+!ifndef VERSION
+  !define VERSION "0.2.0"
+!endif
 !define UNINST "Software\Microsoft\Windows\CurrentVersion\Uninstall\AstuteNexa"
 
 Name "${APP}"

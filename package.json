@@ -1,6 +1,6 @@
 {
   "name": "astute-nexa",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Astute Nexa: docs, sheets, slides, chat and calls, mail, calendar and files in one free, self-hosted workspace",
   "main": "server/index.js",
   "scripts": {

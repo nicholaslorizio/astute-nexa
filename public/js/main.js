@@ -17,6 +17,7 @@
     Nexa.state.onlineCalls = s.onlineCalls || null;
     Nexa.state.plan = s.plan || null;
     Nexa.pro.applyBrand(s.brand || null);
+    if (s.update) watchUpdates(s.update);
     const hash = location.hash.slice(1);
     const [, joinTok] = hash.match(PUBLIC[0]) || [];
     const [, inviteTok] = hash.match(PUBLIC[1]) || [];
@@ -49,3 +50,23 @@
   }
   Nexa.boot();
 })();
+
+// The desktop app downloads new versions by itself. This tells people when one is ready.
+function watchUpdates(first) {
+  let shown = null;
+  const show = (u) => {
+    if (!u) return;
+    const key = u.ready ? 'ready' + u.ready : u.download ? 'dl' + u.download.version : null;
+    if (!key || key === shown) return;
+    shown = key;
+    const old = document.querySelector('.update-bar'); if (old) old.remove();
+    const { h } = Nexa;
+    const bar = h('div', { class: 'update-bar', role: 'status' },
+      u.ready ? `Astute Nexa ${u.ready} is ready. Close this window and open Astute Nexa again to use it.`
+        : h('span', {}, `Astute Nexa ${u.download.version} is out and needs a fresh download. `, h('a', { href: u.download.url, target: '_blank', rel: 'noopener' }, 'Get it here'), '. Your files stay as they are.'),
+      h('button', { class: 'btn ghost sm', 'aria-label': 'Hide', onclick: () => bar.remove() }, '×'));
+    document.body.append(bar);
+  };
+  show(first);
+  setInterval(async () => { try { show((await Nexa.api.get('/api/state')).update); } catch { /* offline */ } }, 10 * 60 * 1000);
+}

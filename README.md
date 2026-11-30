@@ -4,12 +4,17 @@
 
 <p align="center"><b>Docs, sheets, slides, chat and calls, mail, calendar and files. One free workspace your team owns.</b></p>
 
+<p align="center"><a href="https://astute-nexa.onrender.com/cloud"><img src="https://img.shields.io/badge/Use_it_free-in_your_browser-6D4BFF?style=for-the-badge" alt="Use it free in your browser"></a> <a href="#download-for-your-computer"><img src="https://img.shields.io/badge/Download-Windows_%C2%B7_Mac_%C2%B7_Linux-22C7E8?style=for-the-badge" alt="Download for Windows, Mac or Linux"></a></p>
+
 <p align="center">Write · Grid · Deck · Huddle · Relay · Cadence · Vault</p>
 
 <h2 align="center"><a href="https://astute-nexa.onrender.com/cloud">Use it free in your browser</a></h2>
 
+<p align="center"><b><a href="https://astute-nexa.onrender.com/cloud">astute-nexa.onrender.com/cloud</a></b></p>
+
 <p align="center">Nothing to install · make a workspace for your team and invite them with one link · chat and video calls between users<br>On the free plan, the first visit after a quiet spell can take about a minute to load.</p>
 
+<a id="download-for-your-computer"></a>
 <h3 align="center"><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/Astute-Nexa-Setup.exe">Download free for Windows</a></h3>
 
 <p align="center">Windows 10 and 11 · 29 MB · nothing else to install<br>Also for <a href="#mac">Mac</a> and <a href="#linux">Linux</a></p>
@@ -33,10 +38,23 @@ On macOS 14 or older, Control-click the app, choose **Open**, then **Open** agai
 
 ## Linux
 
-- **Ubuntu, Debian, Mint, Pop!_OS:** <b><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/astute-nexa_0.1.0_amd64.deb">download the .deb</a></b> (37 MB), double-click it and click **Install**, then open Astute Nexa from your app menu.
+- **Ubuntu, Debian, Mint, Pop!_OS:** <b><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/astute-nexa_0.2.0_amd64.deb">download the .deb</a></b> (37 MB), double-click it and click **Install**, then open Astute Nexa from your app menu.
 - **Any other 64-bit Linux:** <b><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/Astute-Nexa-Linux-x64.tar.gz">download the .tar.gz</a></b> (62 MB), unpack it and run `./install.sh` in the folder. It installs for your user with no password and adds Astute Nexa to your app menu.
 
 Nexa opens in its own window when Chrome, Chromium, Edge or Brave is installed. Your files stay in `~/.astute-nexa`.
+
+### Updates
+
+From version 0.2.0 the downloaded app updates itself. It checks GitHub when it opens and every few hours, downloads the new version in the background (about 1 MB), and shows **"Astute Nexa 0.2.1 is ready. Close this window and open Astute Nexa again to use it."** Your files are never touched. If an update ever fails to start three times, the app goes back to the version you installed.
+
+- **Installed 0.1.0 before November 30, 2026?** Download and install once more from the links above. Your files stay. After that, updates come by themselves.
+- A release that changes Nexa's building blocks (its dependencies) can't come as a small update, so the app says **needs a fresh download** with a link here instead.
+- To turn updates off, set `NEXA_UPDATES=off` before starting the app.
+- Publishing an update: change `version` in `package.json`, run `node desktop/make-update.js`, and commit `download/nexa-app.tar.gz` and `download/latest.json` to `main`. Apps pick it up within a few hours.
+
+### Email from the downloaded app
+
+Mail between people on the same computer works right away. To email anyone else, use your online workspace: in **Relay**, click **Open my online mail**. The online version sends and receives outside mail once it's set up ([deploy/MAIL.md](deploy/MAIL.md)).
 
 ### Video calls from the downloaded app
 
@@ -99,7 +117,7 @@ Pro adds 100 GB of storage, 16-person calls with no time limit and recording, a 
 
 ### Email to outside addresses
 
-Relay can send to and receive from any email address, on Free and Pro, with free services and no domain of your own: Gmail or Brevo to send, Postmark to receive. Steps: [deploy/MAIL.md](deploy/MAIL.md).
+Relay can send to and receive from any email address, on Free and Pro, with free services and no domain of your own: Brevo to send (its web API works on Render's free plan, which blocks mail ports), Postmark to receive. Steps: [deploy/MAIL.md](deploy/MAIL.md).
 
 ## Sign up
 
@@ -107,6 +125,8 @@ Relay can send to and receive from any email address, on Free and Pro, with free
 2. Leave **Add a sample doc, budget and deck** ticked if you want something to look around in.
 3. Go to **People**, copy the **team link** and send it to your team. Anyone with the link makes an account in seconds. You can limit it to your email domain or turn it off.
 4. Or invite someone by email from **People**. Invites can make them a member, an admin or a guest.
+
+**Admin console (for IT teams):** owners and admins open it from the account menu, the app grid, or **People > Admin console**. It has everyone in one list with search and filters, role changes, password reset links, turning accounts off and removing people, the invites nobody has used yet (with **Cancel invite**), a **Download people list** CSV, and **Roles and permissions**: a table where an owner ticks what admins, members and guests may do (invite people, create channels, email outside addresses, make public file links, make guest call links). Owners can always do everything. It's all on the Free plan, and every change goes into the activity log.
 
 **Forgot a password?** Nexa doesn't need a mail server for this. An admin opens **People**, clicks **More** next to the person, then **Make a password reset link**, and sends it with **Open in my mail app** or any chat. The link works once, for 24 hours.
 

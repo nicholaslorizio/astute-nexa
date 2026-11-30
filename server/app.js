@@ -87,7 +87,7 @@ function createServer(opts = {}) {
   app.get('/api/state', (req, res) => {
     res.json({ setupNeeded: userCount() === 0, workspace: workspaceName(), user: publicUser(req.user), sourceUrl: SOURCE_URL, version: PKG.version,
       linkBase, sso: opts.ssoProviders || [], cloud: opts.cloud || null, onlineCalls: opts.onlineCalls || null,
-      plan: req.user ? plan.features() : null, brand: brand() });
+      plan: req.user ? plan.features() : null, brand: brand(), update: require('./updater').publicStatus() });
   });
 
   app.post('/api/setup', wrap(async (req, res) => {
