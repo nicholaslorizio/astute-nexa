@@ -138,9 +138,9 @@ Relay can send to and receive from any email address, on every plan, with free s
 
 | App | What it does |
 |---|---|
-| **Write** | Documents with headings, lists, tables, images, links and version history. Opens and saves `.docx`. On Pro: more fonts, stock images, Claude and named versions. |
+| **Write** | Documents with headings, lists, tables, images, links and version history. Opens and saves `.docx`. On Pro: more fonts, stock images, built-in AI writing help and named versions. |
 | **Grid** | Spreadsheets with 73 built-in functions, several sheets, cross-sheet references, formatting and charts. Opens and saves `.xlsx` and `.csv`. |
-| **Deck** | Slide decks with five themes, text, shapes and images, and a full-screen presenter. Opens and saves `.pptx`. On Pro: more fonts, stock images and Claude. |
+| **Deck** | Slide decks with five themes, text, shapes and images, and a full-screen presenter. Opens and saves `.pptx`. On Pro: more fonts, stock images and built-in AI writing help. |
 | **Huddle** | Team channels, direct messages, threads, reactions, file sharing, and voice and video calls with screen sharing. Call notes write down what people say, for everyone in the call to see. On Pro: 16-person calls with no time limit, and recording. |
 | **Relay** | Mail for your team, with threads, drafts, attachments, emoji and search. **Add a Huddle call link** puts a video call link in an email that anyone can join from their browser. Sends to and receives from outside addresses once mail is set up ([deploy/MAIL.md](deploy/MAIL.md)). |
 | **Cadence** | Calendars with invites, RSVPs, free/busy, repeating events, and `.ics` import and export. Guests outside the workspace get standard calendar invites that Google Calendar, Outlook and Apple Calendar accept, with the Huddle call link, and their answers come back to Cadence. |
@@ -150,7 +150,7 @@ Sharing works the same everywhere: a file is private until you share it, people 
 
 ## Use your own AI assistant in Nexa
 
-Nexa has a built-in MCP server, so anyone in a workspace can connect their own AI assistant (Claude, ChatGPT, or any other app that takes a remote MCP server) and ask it to work with their files, mail, calendar, chat and call notes. Nexa adds no AI charges: each person uses their own assistant's plan. It works on the free plan.
+Nexa has a built-in MCP server, so anyone in a workspace can connect their own AI assistant (any app that takes a remote MCP server) and ask it to work with their files, mail, calendar, chat and call notes. Nexa adds no AI charges: each person uses their own assistant's plan. It works on the free plan.
 
 In Nexa, open your account menu and choose **Connect an AI assistant**. Copy the address it shows. On the online version it looks like `https://astute-nexa.onrender.com/w/<your-workspace>/mcp`. Every assistant uses this same address.
 
@@ -177,11 +177,11 @@ On ChatGPT Business, Enterprise or Edu, a workspace admin may need to allow cust
 
 **AI agent accounts:** each assistant someone connects works as its own agent account, named for the app and the person, like "ChatGPT for Nick". It is listed on the People page with an AI agent label and its person's name. Files, mail drafts, call notes, comments and suggestions it makes are marked as its own, and the activity log shows it as the agent of its person. It never sees more than its person can, and it stops when its person is turned off or removed. Its person or an admin can pause it (an agent an admin paused stays paused until an admin turns it back on), remove it, or give it a photo.
 
-**Approve-first admin:** an AI agent can propose inviting someone or changing a person's role, account status, name or job title, never make the change. Nexa also flags inactive people and agents, agents whose person is turned off, too many admins, unusual agent activity and invites left unaccepted, and proposes a fix for each. Every proposal waits on the People page until an owner or admin approves it, with the usual seat confirmation on Pro. Details: [deploy/CLAUDE.md](deploy/CLAUDE.md#approve-first-admin).
+**Approve-first admin:** an AI agent can propose inviting someone or changing a person's role, account status, name or job title, never make the change. Nexa also flags inactive people and agents, agents whose person is turned off, too many admins, unusual agent activity and invites left unaccepted, and proposes a fix for each. Every proposal waits on the People page until an owner or admin approves it, with the usual seat confirmation on Pro. Details: [deploy/AI-ASSISTANTS.md](deploy/AI-ASSISTANTS.md#approve-first-admin).
 
 **Profile photos:** people can add a photo from **Your profile** in the account menu. Without one, they show their initials, and agents show the agent mark. The browser shrinks a photo to 256 pixels before it is sent; Nexa takes PNG, JPEG or WebP pictures up to 512 KB.
 
-**For admins:** in the admin console, owners can turn AI assistant connections and call notes off for the whole workspace, and disconnect everyone. Roles and permissions say which roles may connect an assistant and take call notes. Every change an assistant makes is written to the activity log. Details are in [deploy/CLAUDE.md](deploy/CLAUDE.md).
+**For admins:** in the admin console, owners can turn AI assistant connections and call notes off for the whole workspace, and disconnect everyone. Roles and permissions say which roles may connect an assistant and take call notes. Every change an assistant makes is written to the activity log. Details are in [deploy/AI-ASSISTANTS.md](deploy/AI-ASSISTANTS.md).
 
 ### Call notes
 

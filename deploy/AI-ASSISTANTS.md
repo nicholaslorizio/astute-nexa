@@ -1,6 +1,6 @@
 # AI assistants in Nexa (MCP) and call notes
 
-Nexa runs an MCP server inside every workspace. People connect their own AI assistant to it: Claude, ChatGPT, or any other app that takes a remote MCP server. Nexa needs no AI key and adds no AI charges for this. (The built-in Claude buttons on the Pro plan are separate: they use the workspace's `ANTHROPIC_API_KEY`, part of the paid add-on.)
+Nexa runs an MCP server inside every workspace. People connect their own AI assistant to it: any app that takes a remote MCP server. Nexa needs no AI key and adds no AI charges for this. (The built-in AI writing help on the Pro plan is separate: it uses the workspace's `ANTHROPIC_API_KEY` and is part of the paid add-on.)
 
 ## Addresses
 

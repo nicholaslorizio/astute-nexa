@@ -1,6 +1,6 @@
 # Astute Nexa and Microsoft 365: an honest comparison
 
-Nexa v0.1 covers the everyday work of a small team in one free, self-hosted app. Microsoft 365 is far larger and more mature. This page says plainly where each one stands, so you can decide.
+Nexa v0.1 covers the everyday work of a team in one free, self-hosted app. Microsoft 365 is far larger and more mature. This page says plainly where each one stands, so you can decide.
 
 ## Where Nexa is ahead
 
@@ -43,4 +43,4 @@ Be clear about these before moving a team over.
 
 ## Who Nexa suits today
 
-Small teams, clubs, classrooms, nonprofits and startups that want their own private workspace for free, and that can live without the advanced features above.
+Teams and organizations of any size, clubs, classrooms, nonprofits and startups that want their own private workspace for free, and that can live without the advanced features above.
