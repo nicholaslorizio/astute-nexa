@@ -1,16 +1,16 @@
 # Email to and from the outside world
 
 Relay mail between people in a workspace works with no setup. To send to and receive from any
-email address on the internet, Nexa needs two free services: one that **sends** (SMTP) and one
-that **receives** (Postmark's inbound webhook). Neither needs a domain of your own.
+email address on the internet, Nexa needs two free services: one that **sends** (Brevo, or any SMTP
+server off Render) and one that **receives** (Postmark's inbound webhook). Neither needs a domain of your own.
 
 Both work on Free and Pro. Free can email 25 outside addresses a day per workspace, Pro 300 (see
 [PRO.md](PRO.md)).
 
 ## How it works
 
-- **Sending.** Nexa sends through your SMTP account. The From name is the person's name, the From
-  address is `NEXA_SMTP_FROM`, and **Reply-To** is that person's own Nexa address. Vault uploads up
+- **Sending.** Nexa sends through Brevo's web API or your SMTP account. The From name is the person's
+  name, the From address is `NEXA_MAIL_FROM`, and **Reply-To** is that person's own Nexa address. Vault uploads up
   to 10 MB go along as attachments.
 - **Receiving.** Each person gets a private address like
   `abc123+acme.k7m2p9q4rt@inbound.postmarkapp.com`, shown in Relay under the folders. Mail to it,
@@ -21,23 +21,44 @@ Both work on Free and Pro. Free can email 25 outside addresses a day per workspa
   marks as spam (score 5 or more) is dropped, and each workspace takes at most 500 outside messages
   a day.
 
-## 1. Sending (pick one)
+## 1. Sending
 
-**Gmail (simplest, about 500 messages a day).** Turn on 2-Step Verification for the Google
-account, then make an app password at <https://myaccount.google.com/apppasswords>. Then:
+### On Render's free plan: Brevo's web API
 
-- `NEXA_SMTP_URL` = `smtps://you%40gmail.com:APP-PASSWORD@smtp.gmail.com:465` (write `@` in the
-  address as `%40`, and leave out the spaces Google shows in the app password)
-- `NEXA_SMTP_FROM` = `you@gmail.com`
+Render's free plan blocks the ports that mail servers use (25, 465 and 587), so Gmail or any other
+SMTP login times out there. Brevo has a web API that goes over normal HTTPS, which Render allows.
+Brevo's free plan sends 300 messages a day.
 
-**Brevo (free plan, 300 messages a day).** Make a free account at <https://www.brevo.com>, verify
-the sender address it asks for, then copy the SMTP login from **SMTP & API**:
-
-- `NEXA_SMTP_URL` = `smtp://LOGIN:SMTP-KEY@smtp-relay.brevo.com:587`
-- `NEXA_SMTP_FROM` = the sender address you verified
+1. Make a free account at <https://www.brevo.com>.
+2. Open **Senders, Domains & Dedicated IPs > Senders**, add the address mail should come from (your
+   Gmail works) and confirm it with the code Brevo emails you.
+3. Open **SMTP & API > API Keys**, make a key and copy it. Keep it only in Render, never in chat or in
+   this repo.
+4. In Render, open the service, then **Environment**, and add:
+   - `NEXA_BREVO_API_KEY` = the key from step 3
+   - `NEXA_MAIL_FROM` = the sender address you confirmed in step 2
+5. Save and deploy. The log then says `Outside email: sending on (Brevo)`.
 
 Mail sent from a Gmail address through Brevo can land in spam, because Gmail's own rules say only
 Google sends for gmail.com. A domain of your own fixes that later; it is optional.
+
+### On your own server or a paid host: any SMTP account
+
+Leave `NEXA_BREVO_API_KEY` out and set these instead. (When both are set, Brevo wins.)
+
+**Gmail (about 500 messages a day).** Turn on 2-Step Verification for the Google account, then make an
+app password at <https://myaccount.google.com/apppasswords>. Then:
+
+- `NEXA_SMTP_URL` = `smtps://you%40gmail.com:APP-PASSWORD@smtp.gmail.com:465` (write `@` in the
+  address as `%40`, and leave out the spaces Google shows in the app password)
+- `NEXA_MAIL_FROM` = `you@gmail.com`
+
+**Brevo SMTP (300 messages a day).** Copy the SMTP login from **SMTP & API**:
+
+- `NEXA_SMTP_URL` = `smtp://LOGIN:SMTP-KEY@smtp-relay.brevo.com:587`
+- `NEXA_MAIL_FROM` = the sender address you confirmed
+
+`NEXA_SMTP_FROM` still works as another name for `NEXA_MAIL_FROM`.
 
 ## 2. Receiving with Postmark
 
@@ -66,3 +87,9 @@ To test, open Relay, copy your outside address, and send it a message from anoth
 - Past 100 received or sent messages a month on Postmark, its paid plans start at a monthly fee.
 - A domain of your own (about $10 to $15 a year) is optional. It makes addresses look like
   `name@yourcompany.com` and helps mail stay out of spam.
+
+## The downloaded app
+
+The Windows, Mac and Linux app keeps everything on your computer, so mail there stays between the
+people in that copy. For mail to and from the outside world, use the online version, where the
+settings above live. Relay in the app has an **Open my online mail** button for that.

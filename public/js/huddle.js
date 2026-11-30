@@ -457,7 +457,9 @@
     },
     // The desktop app runs on this computer only, so nobody else can reach its calls.
     // Its call buttons open the free online version in its own window instead.
-    online() {
+    // With { mail: true } it opens the online workspace's Relay instead, for mail to and from outside addresses.
+    online(opts = {}) {
+      const mail = !!opts.mail;
       const base = Nexa.state.onlineCalls, host = new URL(base).host;
       const KEY = 'nexa.onlineWorkspace';
       let saved = ''; try { saved = localStorage.getItem(KEY) || ''; } catch { /* private window */ }
@@ -475,20 +477,29 @@
         const n = nameOf(ws.value);
         if (!n) { toast('Type the name of your online workspace, like the part after /w/ in its address.'); ws.focus(); return false; }
         try { localStorage.setItem(KEY, n); } catch { /* not kept */ }
-        go(`${base}/w/${encodeURIComponent(n)}`);
+        go(`${base}/w/${encodeURIComponent(n)}${mail ? '/#/relay' : ''}`);
+        if (mail) closeBox();
       };
       const joinLink = () => {
         let u; try { u = new URL(link.value.trim()); } catch { u = null; }
         if (!u || u.origin !== base || !/^\/w\/[a-z0-9-]{3,32}\/call\/[A-Za-z0-9_-]{43}$/.test(u.pathname)) { toast(`Paste a call link that starts with https://${host}/w/`); link.focus(); return false; }
         go(u.origin + u.pathname); closeBox();
       };
-      modal({
+      if (mail && saved && !opts.ask) { go(`${base}/w/${encodeURIComponent(saved)}/#/relay`); return; }
+      const wsField = h('label', { class: 'field' }, h('span', {}, 'Your online workspace'), h('div', { class: 'row', style: { gap: '6px', alignItems: 'center' } }, h('span', { class: 'muted small' }, host + '/w/'), ws));
+      const makeOne = h('p', { class: 'muted small' }, h('a', { href: `${base}/cloud/`, target: '_blank', rel: 'noopener noreferrer' }, 'No online workspace yet? Make one free'), '.');
+      modal(mail ? {
+        title: 'Email people outside this computer',
+        body: [h('p', { style: { marginTop: 0 } }, 'This app keeps everything on this computer, so mail here stays between the people in this copy. Mail to and from any email address goes through your free online workspace instead. It opens in a new window, and your files here stay where they are.'),
+          wsField, makeOne],
+        actions: [{ label: 'Cancel' }, { label: 'Open my online mail', kind: 'primary', submit: true, onClick: openWs }],
+      } : {
         title: 'Call people on their own devices',
         body: [h('p', { style: { marginTop: 0 } }, 'This app keeps everything on this computer, so nobody else can reach it. Calls go through your free online workspace instead. It opens in a new window, and your files here stay where they are.'),
-          h('label', { class: 'field' }, h('span', {}, 'Your online workspace'), h('div', { class: 'row', style: { gap: '6px', alignItems: 'center' } }, h('span', { class: 'muted small' }, host + '/w/'), ws)),
+          wsField,
           h('p', { class: 'muted small' }, 'In the online workspace, open a conversation and press Video call, or press Call link to text someone a link they can join from their phone without an account.'),
           h('label', { class: 'field' }, h('span', {}, 'Have a call link? Paste it to join'), h('div', { class: 'row', style: { gap: '6px' } }, link, h('button', { class: 'btn', type: 'button', onclick: joinLink }, 'Join'))),
-          h('p', { class: 'muted small' }, h('a', { href: `${base}/cloud/`, target: '_blank', rel: 'noopener noreferrer' }, 'No online workspace yet? Make one free'), '.')],
+          makeOne],
         actions: [{ label: 'Cancel' }, { label: 'Open for calls', kind: 'primary', submit: true, onClick: openWs }],
       });
       setTimeout(() => (saved ? null : ws.focus()), 50);

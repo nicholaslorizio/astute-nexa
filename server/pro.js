@@ -53,8 +53,8 @@ function attachPro({ store, auth, audit, HttpError, app, wrap, plan, getMeta, se
 
   // ---------- plan and policies ----------
   app.get('/api/plan', auth.requireUser, (req, res) => res.json({ ...plan.features(), policies: plan.policies() }));
+  // Who can do what is free; the admin page uses /api/admin/permissions, and this older form still works.
   app.patch('/api/settings/policies', auth.requireRole('owner'), (req, res) => {
-    requirePro('Setting who can do what');
     const b = req.body || {};
     const changes = {};
     for (const k of Object.keys(POLICY_CHOICES)) if (b[k] !== undefined) changes[k] = b[k];

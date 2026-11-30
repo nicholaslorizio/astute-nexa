@@ -51,7 +51,6 @@ test('Free workspaces see what Pro adds, and Pro-only actions say so', async (t)
   const doc = (await owner.post('/api/files', { kind: 'doc', title: 'Plan' })).body.file;
   const c = (await owner.post('/api/channels', { name: 'free-room' })).body.channel;
   for (const [m, p, b] of [
-    ['patch', '/api/settings/policies', { channels: 'admins' }],
     ['patch', '/api/settings/brand', { color: '#112233' }],
     ['get', '/api/stock/search?q=cat'],
     ['post', '/api/ai', { task: 'write', prompt: 'Hi' }],
@@ -69,7 +68,7 @@ test('Free workspaces see what Pro adds, and Pro-only actions say so', async (t)
   assert.equal((await owner.get(`/api/files/${doc.id}/versions`)).body.can_name, false);
 });
 
-test('Pro: who can do what', async (t) => {
+test('Who can do what (Free and Pro alike)', async (t) => {
   const srv = await startServer({ requirePlan: true });
   t.after(() => srv.stop());
   const owner = await setupOwner(srv);
@@ -95,10 +94,10 @@ test('Pro: who can do what', async (t) => {
     assert.equal((await member.post('/api/invites', { email: 'new@test.example', role: 'member' })).status, 200);
     assert.equal((await member.post('/api/invites', { email: 'boss@test.example', role: 'admin' })).status, 403);
   });
-  await t.test('going back to Free puts the defaults back', async () => {
+  await t.test('the settings stay on Free', async () => {
     setPlan(srv, 'free');
-    assert.equal((await member.post('/api/channels', { name: 'members-room-2' })).status, 201);
-    assert.equal((await member.post('/api/invites', { email: 'two@test.example', role: 'member' })).status, 403);
+    assert.equal((await member.post('/api/channels', { name: 'members-room-2' })).status, 403);
+    assert.equal((await member.post('/api/invites', { email: 'two@test.example', role: 'member' })).status, 200);
     setPlan(srv, 'pro');
   });
 });

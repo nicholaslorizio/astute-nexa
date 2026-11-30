@@ -19,6 +19,7 @@ const seed = require('./seed');
 const B = require('./billing');
 const { createPlan, limitsFromEnv, needsPro } = require('./plan');
 const { attachPro } = require('./pro');
+const { attachAdmin } = require('./admin');
 
 const KINDS = ['doc', 'sheet', 'deck', 'folder', 'upload'];
 const MAX_CONTENT = 25 * 1024 * 1024; // 25 MB per file
@@ -163,12 +164,13 @@ function createServer(opts = {}) {
   });
 
   app.post('/api/invites', auth.requireUser, (req, res) => {
-    if (!plan.allows('invite', req.user)) throw new HttpError(403, 'Only admins can invite people to this workspace.');
+    if (!plan.allows('invite', req.user)) throw new HttpError(403, 'Your role is not allowed to invite people to this workspace.');
     const { email, role } = req.body || {};
     if (!A.validEmail(email)) throw bad('Enter a valid email.');
     if (!['admin', 'member', 'guest'].includes(role)) throw bad('Pick a role: admin, member or guest.');
     if (role === 'admin' && req.user.role !== 'owner') throw new HttpError(403, 'Only an owner can invite admins.');
     if (req.user.role === 'member' && role !== 'member' && role !== 'guest') throw new HttpError(403, 'Members can invite members and guests.');
+    if (req.user.role === 'guest' && role !== 'guest') throw new HttpError(403, 'Guests can only invite other guests.');
     if (one('SELECT id FROM users WHERE email = ?', email.trim())) throw new HttpError(409, 'That person already has an account.');
     const token = require('node:crypto').randomBytes(24).toString('base64url');
     run('INSERT INTO invites (token_hash, email, role, created_by, created_at, expires_at) VALUES (?,?,?,?,?,?)',
@@ -628,7 +630,7 @@ function createServer(opts = {}) {
   }
   app.get('/api/settings', auth.requireRole('admin'), (req, res) => {
     res.json({ workspace: workspaceName(), join_enabled: getMeta('join_enabled') === '1', join_token: getMeta('join_token'),
-      join_domain: getMeta('join_domain') || '', plan: getMeta('plan') || 'free', external_mail: !!opts.smtpUrl,
+      join_domain: getMeta('join_domain') || '', plan: getMeta('plan') || 'free', external_mail: !!(opts.smtpUrl || opts.mailTransport),
       features: plan.features(), policies: plan.policies(), brand: plan.isPro() ? { logo: getMeta('brand_logo') || null, color: getMeta('brand_color') || null } : null,
       users: one("SELECT COUNT(*) AS n FROM users WHERE status = 'active'").n,
       billing: { ...B.publicInfo(billing), status: getMeta('billing_status') || null, can_manage: !!getMeta('stripe_customer') } });
@@ -734,6 +736,7 @@ function createServer(opts = {}) {
   const proStorage = () => (billing && billing.proWorkspaceBytes ? billing.proWorkspaceBytes : opts.proWorkspaceBytes || 0);
   vault = attachVault({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, maxUpload, quotaBytes: opts.quotaBytes || 0, cleanContent, insertFile, meta, linkBase, plan,
     workspaceQuotaBytes: () => (plan.enforced && plan.isPro() && proStorage() ? proStorage() : opts.workspaceQuotaBytes || 0) });
+  attachAdmin({ store, auth, audit, HttpError, app, plan, isRemoved });
   attachPro({ store, auth, audit, HttpError, app, wrap, plan, getMeta, setMeta, huddle, vault, plainText, insertFile, maxUpload, ai: opts.ai || null, stock: opts.stock || {} });
   attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkBase, workspaceName, loginLimit,
     deleteWorkspace: opts.deleteWorkspace || null, cloudName: opts.cloud ? opts.cloud.name : null,

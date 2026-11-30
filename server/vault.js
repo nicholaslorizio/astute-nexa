@@ -153,7 +153,7 @@ function attachVault({ store, auth, filePerm, audit, HttpError, app, wrap, huddl
     if (!f || filePerm(req.user, f) !== 'owner') throw new HttpError(403, 'Only the owner can make a public link.');
     if (!linksAllowed()) throw new HttpError(403, 'An owner of this workspace has turned off public links.');
     if (req.user.role === 'guest') throw new HttpError(403, 'Guests cannot make public links.');
-    if (plan && !plan.allows('public_links', req.user)) throw new HttpError(403, 'Only admins can make public links in this workspace.');
+    if (plan && !plan.allows('public_links', req.user)) throw new HttpError(403, 'Your role is not allowed to make public links in this workspace.');
     const b = req.body || {};
     const days = Math.min(365, Math.max(0, Math.floor(+b.expires_days || 0)));
     const token = crypto.randomBytes(18).toString('base64url');

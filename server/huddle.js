@@ -82,7 +82,7 @@ function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app,
   app.post('/api/channels', auth.requireUser, (req, res) => {
     const { name, topic, kind, member_ids } = req.body || {};
     if (req.user.role === 'guest') throw new HttpError(403, 'Guests cannot create channels.');
-    if (plan && !plan.allows('channels', req.user)) throw new HttpError(403, 'Only admins can create channels in this workspace.');
+    if (plan && !plan.allows('channels', req.user)) throw new HttpError(403, 'Your role is not allowed to create channels in this workspace.');
     const k = kind === 'private' ? 'private' : 'public';
     const n = String(name || '').trim().toLowerCase().replace(/\s+/g, '-');
     if (!CHANNEL_NAME.test(n)) throw new HttpError(400, 'Use lowercase letters, numbers and dashes, up to 60 characters.');
@@ -316,7 +316,7 @@ function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app,
     const c = channelFor(req);
     if (c.archived) throw new HttpError(400, 'This channel is archived.');
     if (req.user.role === 'guest') throw new HttpError(403, 'Guests in this workspace cannot make call links.');
-    if (plan && !plan.allows('call_links', req.user)) throw new HttpError(403, 'Only admins can make call links in this workspace.');
+    if (plan && !plan.allows('call_links', req.user)) throw new HttpError(403, 'Your role is not allowed to make call links in this workspace.');
     if (!linkMade(req.user.id)) throw new HttpError(429, 'Too many call links. Wait a while, then try again.');
     const token = crypto.randomBytes(32).toString('base64url');
     const now = Date.now();

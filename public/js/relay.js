@@ -33,7 +33,11 @@
       `Your address is ${Nexa.state.user.email}. Mail to teammates arrives instantly.`,
       info.my_address ? h('div', { style: { marginTop: '8px' } }, 'People outside can write to you at ', h('b', { style: { wordBreak: 'break-all' } }, info.my_address), '. ',
         h('a', { href: '#', onclick: (e) => { e.preventDefault(); Nexa.copyText(info.my_address); } }, 'Copy')) : null,
-      info.external && typeof info.outside_left === 'number' ? h('div', { style: { marginTop: '6px' } }, `${info.outside_left} outside addresses left today.`) : null));
+      info.external && typeof info.outside_left === 'number' ? h('div', { style: { marginTop: '6px' } }, `${info.outside_left} outside addresses left today.`) : null,
+      // The desktop app runs on this computer only, so outside mail goes through the online version.
+      Nexa.state.onlineCalls && !info.external && Nexa.apps.huddle && Nexa.apps.huddle.online ? h('div', { style: { marginTop: '10px' } }, 'To email anyone outside this computer, use your online workspace. ',
+        h('a', { href: '#', onclick: (e) => { e.preventDefault(); Nexa.apps.huddle.online({ mail: true }); } }, 'Open my online mail'),
+        ' · ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); Nexa.apps.huddle.online({ mail: true, ask: true }); } }, 'Change')) : null));
   }
 
   async function load() {

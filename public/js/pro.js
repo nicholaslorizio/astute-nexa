@@ -1,4 +1,4 @@
-/* Nexa Pro in the browser: branding, policies, the activity log tools, fonts, stock images and Claude.
+/* Nexa Pro in the browser: branding, the activity log tools, fonts, stock images and Claude.
    Every Pro check here is for the screen only; the server enforces the plan on its own. */
 'use strict';
 (function () {
@@ -6,7 +6,7 @@
 
   const plan = () => Nexa.state.plan || { plan: 'pro', pro: true, enforced: false, ai: false, stock: true, limits: {} };
   const isPro = () => !!plan().pro;
-  const PRO_LINE = 'Pro adds 100 GB of storage, 16-person calls with no time limit and recording, roles and an activity log you can search and export, named versions, your logo and colors, more fonts, stock images and Claude.';
+  const PRO_LINE = 'Pro adds 100 GB of storage, 16-person calls with no time limit and recording, an activity log you can search and export, named versions, your logo and colors, more fonts, stock images and Claude.';
 
   // ---------- branding ----------
   function applyBrand(brand) {
@@ -34,34 +34,12 @@
 
   function badge() { return h('span', { class: 'pill brand', title: 'Part of Nexa Pro' }, 'Pro'); }
 
-  // ---------- People: what Pro adds, policies, branding ----------
+  // ---------- People: what Pro adds, branding ----------
   function freeCard() {
     return h('section', { class: 'card', style: { marginBottom: '18px' } },
       h('h3', {}, icon('star', 16), 'What Pro adds'),
       h('p', { class: 'muted small', style: { margin: 0 } }, PRO_LINE, ' Free keeps calls of up to ', String(plan().limits.callPeople || 8), ' people',
         plan().limits.callMinutes ? `, ${plan().limits.callMinutes} minutes each` : '', '.'));
-  }
-
-  const POLICY_ROWS = [
-    ['invite', 'Who can invite people', [['admins', 'Admins and owners'], ['members', 'Members too']]],
-    ['public_links', 'Who can make public file links', [['everyone', 'Everyone'], ['admins', 'Admins and owners']]],
-    ['call_links', 'Who can make guest call links', [['everyone', 'Everyone'], ['admins', 'Admins and owners']]],
-    ['channels', 'Who can create channels', [['everyone', 'Everyone'], ['admins', 'Admins and owners']]],
-    ['outside_mail', 'Who can email outside addresses', [['everyone', 'Everyone'], ['admins', 'Admins and owners']]],
-  ];
-  function policiesCard(policies, owner) {
-    const rows = POLICY_ROWS.map(([key, label, choices]) => {
-      const sel = h('select', { class: 'select', style: { width: '190px' }, disabled: !owner }, choices.map(([v, l]) => h('option', { value: v, selected: policies[key] === v }, l)));
-      sel.addEventListener('change', async () => {
-        const was = policies[key];
-        try { policies = (await api.patch('/api/settings/policies', { [key]: sel.value })).policies; toast('Saved'); } catch (e) { fail(e); sel.value = was; }
-      });
-      return h('div', { class: 'person' }, h('div', { class: 'grow' }, label), sel);
-    });
-    return h('section', { class: 'card', style: { marginBottom: '18px' } },
-      h('h3', {}, icon('shield', 16), 'Who can do what', h('span', { class: 'grow' }), badge()),
-      h('p', { class: 'muted small', style: { marginTop: 0 } }, owner ? 'Every change is written to the activity log.' : 'Only an owner can change these.'),
-      rows);
   }
 
   function brandCard(brand) {
@@ -89,15 +67,15 @@
         h('button', { class: 'btn ghost', type: 'button', onclick: () => save({ color: null }) }, 'Default color')));
   }
 
-  /** Cards for People, placed above the list of people. */
+  /** Cards for People, placed above the list of people. Who can do what lives in the admin console, on every plan. */
   function peopleCards(settings, me) {
     const out = [];
     if (!settings || !settings.features || !settings.features.enforced) {
-      if (settings && settings.features && settings.policies) out.push(policiesCard(settings.policies, me.role === 'owner'), brandCard(settings.brand));
+      if (settings && settings.features && settings.brand !== undefined) out.push(brandCard(settings.brand));
       return out;
     }
     if (!settings.features.pro) { out.push(freeCard()); return out; }
-    out.push(policiesCard(settings.policies, me.role === 'owner'), brandCard(settings.brand));
+    out.push(brandCard(settings.brand));
     return out;
   }
 

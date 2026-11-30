@@ -1,0 +1,142 @@
+/* Admin console: for a workspace's owners and admins (an IT team). People, roles, pending invites,
+   what each role may do, and a people list to download. */
+'use strict';
+(function () {
+  const { h, clear, icon, api, toast, fail, menu, avatar, confirmBox, timeAgo } = Nexa;
+
+  const ROLE_INFO = {
+    owner: 'Everything, always: billing, settings, and making admins and owners.',
+    admin: 'Manages people: invites, roles, password reset links, turning accounts off.',
+    member: 'Full use of chat, files, mail and calendar.',
+    guest: 'Only what is shared with them, plus channels they are added to.',
+  };
+  const cap = (s) => s[0].toUpperCase() + s.slice(1);
+
+  async function admin() {
+    const view = Nexa.shell(null);
+    document.title = 'Admin · Astute Nexa';
+    const me = Nexa.state.user;
+    const wrap = h('div', { class: 'people admin' });
+    view.append(wrap);
+    if (!['owner', 'admin'].includes(me.role)) {
+      wrap.append(h('div', { class: 'empty' }, icon('lock', 34), 'Only owners and admins can open the admin console.'));
+      return;
+    }
+    let ov;
+    try { ov = await api.get('/api/admin/overview'); } catch (e) { return fail(e); }
+    const c = ov.counts;
+    wrap.append(h('div', { class: 'hello' }, h('h1', {}, 'Admin console'),
+      h('div', { class: 'row', style: { gap: '8px', flexWrap: 'wrap' } },
+        h('a', { class: 'btn', href: '/api/admin/people.csv', download: 'people.csv' }, icon('download', 16), 'Download people list'),
+        h('button', { class: 'btn primary', onclick: () => Nexa.invitePerson(() => admin()) }, icon('plus', 16), 'Invite by email'))),
+      h('div', { class: 'admin-stats' },
+        stat(c.active, 'active'), stat(c.owner, c.owner === 1 ? 'owner' : 'owners'), stat(c.admin, c.admin === 1 ? 'admin' : 'admins'),
+        stat(c.member, c.member === 1 ? 'member' : 'members'), stat(c.guest, c.guest === 1 ? 'guest' : 'guests'),
+        c.disabled ? stat(c.disabled, 'turned off') : null, ov.invites.length ? stat(ov.invites.length, ov.invites.length === 1 ? 'invite waiting' : 'invites waiting') : null));
+
+    wrap.append(await peopleCard(me), invitesCard(ov, me), permissionsCard(ov),
+      h('p', { class: 'muted small', style: { marginTop: '18px' } }, 'The team link, public file links, plan and the activity log are on ',
+        h('a', { href: '#/people' }, 'People'), '. Every change here is written to the activity log.'));
+  }
+
+  function stat(n, label) { return h('div', { class: 'admin-stat' }, h('b', {}, String(n)), h('span', { class: 'muted small' }, label)); }
+
+  // ---------- people: search, filter, change role, turn off, remove ----------
+  async function peopleCard(me) {
+    const list = h('div', {});
+    const q = h('input', { class: 'input', type: 'search', placeholder: 'Search by name or email', 'aria-label': 'Search people', style: { flex: '1', minWidth: '180px' } });
+    const roleF = h('select', { class: 'select', 'aria-label': 'Role', style: { width: '140px' } }, h('option', { value: '' }, 'All roles'), ['owner', 'admin', 'member', 'guest'].map((r) => h('option', { value: r }, cap(r) + 's')));
+    const statusF = h('select', { class: 'select', 'aria-label': 'Status', style: { width: '140px' } }, h('option', { value: '' }, 'Any status'), h('option', { value: 'active' }, 'Active'), h('option', { value: 'disabled' }, 'Turned off'));
+    let users = [];
+    const draw = () => {
+      clear(list);
+      const lq = q.value.trim().toLowerCase();
+      const rows = users.filter((u) => (!lq || (u.name + ' ' + u.email + ' ' + (u.title || '')).toLowerCase().includes(lq)) && (!roleF.value || u.role === roleF.value) && (!statusF.value || u.status === statusF.value));
+      if (!rows.length) list.append(h('p', { class: 'muted small', style: { padding: '8px 12px' } }, 'Nobody matches.'));
+      for (const u of rows) list.append(personRow(u, me, reload));
+    };
+    const reload = async () => {
+      try { users = (await api.get('/api/users')).users; Nexa.state.users = users; } catch (e) { fail(e); }
+      draw();
+    };
+    for (const el of [q, roleF, statusF]) el.addEventListener('input', draw);
+    await reload();
+    return h('section', { class: 'card', style: { marginBottom: '18px' } },
+      h('h3', {}, icon('people', 16), 'People'),
+      h('div', { class: 'row', style: { gap: '8px', flexWrap: 'wrap', marginBottom: '8px' } }, q, roleF, statusF),
+      list);
+  }
+
+  function personRow(u, me, reload) {
+    const self = u.id === me.id;
+    // Only owners can make or change admins and owners; the server checks this too.
+    const canChange = !self && (me.role === 'owner' || !['owner', 'admin'].includes(u.role));
+    const choices = me.role === 'owner' ? ['owner', 'admin', 'member', 'guest'] : ['member', 'guest'];
+    const role = canChange
+      ? h('select', { class: 'select', style: { width: '120px' }, 'aria-label': `Role for ${u.name}` }, (choices.includes(u.role) ? choices : [u.role, ...choices]).map((x) => h('option', { value: x, selected: u.role === x }, cap(x))))
+      : h('span', { class: 'pill' }, cap(u.role));
+    if (role.tagName === 'SELECT') role.addEventListener('change', async () => {
+      const to = role.value;
+      if ((to === 'owner' || to === 'admin') && !(await confirmBox(`Make ${u.name} ${to === 'owner' ? 'an owner' : 'an admin'}?`, ROLE_INFO[to], 'Change role'))) { role.value = u.role; return; }
+      try { await api.patch('/api/users/' + u.id, { role: to }); toast(`${u.name} is now ${to === 'admin' || to === 'owner' ? 'an' : 'a'} ${to}`); u.role = to; } catch (e) { fail(e); role.value = u.role; }
+    });
+    const seen = u.last_login ? 'Signed in ' + timeAgo(u.last_login) : 'Never signed in';
+    return h('div', { class: 'person' }, avatar(u),
+      h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, u.name, self ? ' (you)' : ''),
+        h('div', { class: 'muted small ellipsis' }, [u.title, u.email].filter(Boolean).join(' · ')),
+        h('div', { class: 'muted small' }, u.status === 'disabled' ? h('span', { class: 'pill', style: { marginRight: '6px' } }, 'Turned off') : null, seen)),
+      role,
+      canChange ? h('button', { class: 'btn ghost icon sm', 'aria-label': `More for ${u.name}`, onclick: (e) => menu(e.currentTarget, [
+        u.status !== 'disabled' && { label: 'Make a password reset link', icon: 'link', onClick: () => Nexa.resetLink(u) },
+        { label: u.status === 'disabled' ? 'Turn account back on' : 'Turn off account (signs them out)', danger: u.status !== 'disabled', onClick: async () => {
+          try { await api.patch('/api/users/' + u.id, { status: u.status === 'disabled' ? 'active' : 'disabled' }); toast(u.status === 'disabled' ? `${u.name} can sign in again` : `${u.name} is signed out and can't sign in`); reload(); } catch (e2) { fail(e2); }
+        } },
+        { label: 'Remove from workspace', danger: true, onClick: async () => {
+          if (!(await confirmBox(`Remove ${u.name}?`, `${u.name}'s account, files, mail and calendar events are deleted for good. Files of other people inside their folders move to those people's own files. Their past chat messages stay, shown as from a former member.`, 'Remove', true))) return;
+          try { await api.del('/api/users/' + u.id); toast(`${u.name} was removed`); reload(); } catch (e2) { fail(e2); }
+        } }].filter(Boolean)) }, icon('more', 16)) : h('span', { style: { width: '32px' } }));
+  }
+
+  // ---------- invites that nobody has used yet ----------
+  function invitesCard(ov, me) {
+    const box = h('section', { class: 'card', style: { marginBottom: '18px' } }, h('h3', {}, icon('link', 16), 'Invites waiting'));
+    if (!ov.invites.length) { box.append(h('p', { class: 'muted small', style: { margin: 0 } }, 'No invites are waiting. Invite links work once and expire after 7 days.')); return box; }
+    for (const inv of ov.invites) {
+      const can = inv.role !== 'admin' || me.role === 'owner';
+      box.append(h('div', { class: 'person' }, h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, inv.email),
+        h('div', { class: 'muted small' }, `${cap(inv.role)} · invited ${timeAgo(inv.created_at)}${inv.invited_by ? ' by ' + inv.invited_by : ''} · expires ${new Date(inv.expires_at).toLocaleDateString()}`)),
+        can ? h('button', { class: 'btn sm', onclick: async (e) => {
+          if (!(await confirmBox(`Cancel the invite to ${inv.email}?`, 'Their link stops working right away. You can invite them again later.', 'Cancel invite', true))) return;
+          try { await api.del('/api/admin/invites/' + inv.id); toast('Invite cancelled'); e.target.closest('.person').remove(); } catch (e2) { fail(e2); }
+        } }, 'Cancel invite') : null));
+    }
+    return box;
+  }
+
+  // ---------- what each role may do ----------
+  function permissionsCard(ov) {
+    let matrix = ov.matrix;
+    const edit = ov.can_edit;
+    const head = h('tr', {}, h('th', { scope: 'col' }, 'Permission'), h('th', { scope: 'col' }, 'Owner'), ov.roles.map((r) => h('th', { scope: 'col' }, cap(r))));
+    const body = h('tbody', {});
+    for (const p of ov.permissions) {
+      body.append(h('tr', {}, h('th', { scope: 'row' }, h('div', {}, p.label), h('div', { class: 'muted small' }, p.help)),
+        h('td', {}, h('input', { type: 'checkbox', checked: true, disabled: true, 'aria-label': `Owners: ${p.label}`, title: 'Owners can always do everything' })),
+        ov.roles.map((r) => {
+          const box = h('input', { type: 'checkbox', checked: !!matrix[p.key][r], disabled: !edit, 'aria-label': `${cap(r)}s: ${p.label}` });
+          box.addEventListener('change', async () => {
+            try { matrix = (await api.patch('/api/admin/permissions', { matrix: { [p.key]: { [r]: box.checked } } })).matrix; toast('Saved'); } catch (e) { fail(e); box.checked = !box.checked; }
+          });
+          return h('td', {}, box);
+        })));
+    }
+    return h('section', { class: 'card', style: { marginBottom: '18px' } },
+      h('h3', {}, icon('shield', 16), 'Roles and permissions'),
+      h('p', { class: 'muted small', style: { marginTop: 0 } }, edit ? 'Tick what each role may do. Changes apply right away, to everyone with that role.' : 'Only an owner can change these.'),
+      h('div', { class: 'perm-wrap' }, h('table', { class: 'perm-table' }, h('thead', {}, head), body)),
+      h('div', { class: 'role-info' }, Object.entries(ROLE_INFO).map(([r, t]) => h('div', { class: 'small' }, h('b', {}, cap(r) + ': '), h('span', { class: 'muted' }, t)))));
+  }
+
+  Nexa.admin = admin;
+  Nexa.Router.add('/admin', () => { admin(); });
+})();

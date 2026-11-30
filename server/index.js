@@ -11,9 +11,12 @@ function servicesFromEnv(env = process.env) {
     ? { address: env.NEXA_INBOUND_ADDRESS.trim(), secret: env.NEXA_INBOUND_SECRET.trim(), perDay: +env.NEXA_INBOUND_PER_DAY || 500,
       ...(env.NEXA_INBOUND_SPAM_SCORE ? { spamScore: +env.NEXA_INBOUND_SPAM_SCORE } : {}) }
     : null;
+  const out = require('./mail-out').outsideMailFromEnv(env);
   return {
-    smtpUrl: env.NEXA_SMTP_URL || null,
-    smtpFrom: env.NEXA_SMTP_FROM || null,
+    smtpUrl: out.smtpUrl || null,
+    smtpFrom: out.from,
+    mailTransport: out.transport,
+    mailVia: out.via,
     inbound,
     ai: env.ANTHROPIC_API_KEY ? { apiKey: env.ANTHROPIC_API_KEY.trim(), model: env.NEXA_AI_MODEL || 'claude-opus-5-5' } : null,
     stock: { pexelsKey: env.NEXA_PEXELS_API_KEY || '' },
@@ -27,7 +30,9 @@ function start({ open = false } = {}) {
   const billing = require('./billing').billingFromEnv(process.env);
   if (billing) console.log(`Card payments through Stripe are on${billing.testMode ? ' in test mode' : ''}.`);
   const svc = servicesFromEnv();
-  console.log(`Outside email: sending ${svc.smtpUrl ? 'on' : 'off'}, receiving ${svc.inbound ? 'on' : 'off'}. Claude AI ${svc.ai ? 'on' : 'off'}.`);
+  console.log(`Outside email: sending ${svc.mailVia ? `on (${svc.mailVia === 'brevo' ? 'Brevo' : 'SMTP'})` : 'off'}, receiving ${svc.inbound ? 'on' : 'off'}. Claude AI ${svc.ai ? 'on' : 'off'}.`);
+  if (svc.mailVia === 'brevo' && !svc.smtpFrom) console.log('Outside email: set NEXA_MAIL_FROM to the sender address you verified in Brevo, or Brevo will refuse the mail.');
+  if (svc.mailVia === 'smtp' && process.env.RENDER && !process.env.NEXA_SMTP_OK) console.log("Outside email: Render's free plan blocks mail ports, so SMTP may time out there. Use NEXA_BREVO_API_KEY instead (see deploy/MAIL.md).");
   if (process.env.NEXA_CLOUD === '1') return startCloud({ port, host, dataDir, billing });
   const { server } = createServer({
     dbPath: path.join(dataDir, 'nexa.db'),

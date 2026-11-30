@@ -95,7 +95,7 @@ Both have Google and Apple sign-in ready to switch on.
 
 Nexa can sell a **Pro** plan to each workspace, paid by card through Stripe Checkout. It stays off until you add two Stripe keys. Steps, including where to paste the keys in Render and how to test with Stripe's test card first: [deploy/STRIPE.md](deploy/STRIPE.md).
 
-Pro adds 100 GB of storage, 16-person calls with no time limit and recording, policies for who can do what, a searchable activity log with CSV export, named versions, your logo and colors, more fonts, stock images and Claude. Free stays free, with 8-person calls of up to 60 minutes. What each perk does and the settings for it: [deploy/PRO.md](deploy/PRO.md).
+Pro adds 100 GB of storage, 16-person calls with no time limit and recording, a searchable activity log with CSV export, named versions, your logo and colors, more fonts, stock images and Claude. Free stays free, with 8-person calls of up to 60 minutes. What each perk does and the settings for it: [deploy/PRO.md](deploy/PRO.md).
 
 ### Email to outside addresses
 
@@ -154,8 +154,9 @@ Set these as environment variables before you start Nexa. All are optional.
 | `NEXA_SECURE_COOKIES` | off | Set to `1` when Nexa is served over HTTPS. |
 | `NEXA_TRUST_PROXY` | off | Set to `1` behind a reverse proxy or load balancer. On Render it counts two proxies (Cloudflare, then Render's own) by itself. |
 | `NEXA_PROXY_HOPS` | none | How many proxies sit in front of Nexa, if `NEXA_TRUST_PROXY` guesses wrong. Visit `/cloud/ip` to check the address Nexa sees for you. |
-| `NEXA_SMTP_URL` | none | An SMTP server, such as `smtps://user:pass@smtp.example.com`, so Relay can send mail outside your team. See [deploy/MAIL.md](deploy/MAIL.md). |
-| `NEXA_SMTP_FROM` | none | The From address for outside mail. |
+| `NEXA_BREVO_API_KEY` | none | A Brevo API key, so Relay can send mail outside your team over HTTPS. Use this on Render's free plan, which blocks mail ports. See [deploy/MAIL.md](deploy/MAIL.md). |
+| `NEXA_SMTP_URL` | none | An SMTP server, such as `smtps://user:pass@smtp.example.com`, instead of Brevo, on hosts that allow mail ports. |
+| `NEXA_MAIL_FROM` | none | The From address for outside mail (the sender you confirmed in Brevo). `NEXA_SMTP_FROM` works too. |
 | `NEXA_INBOUND_ADDRESS`, `NEXA_INBOUND_SECRET` | none | Postmark's inbound address and a secret of your own, so Relay receives outside mail. See [deploy/MAIL.md](deploy/MAIL.md). |
 | `NEXA_INBOUND_PER_DAY`, `NEXA_INBOUND_SPAM_SCORE` | `500`, `5` | Outside messages each workspace takes a day, and the Postmark spam score that gets dropped. |
 | `NEXA_MAIL_PER_DAY_FREE`, `NEXA_MAIL_PER_DAY_PRO` | `25`, `300` | Outside addresses a workspace can email each day, on Free and Pro. |

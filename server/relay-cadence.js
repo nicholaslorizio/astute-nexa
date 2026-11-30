@@ -114,7 +114,7 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
       throw new HttpError(400, `Outside email isn't set up on this workspace yet, so Nexa can't reach ${external.join(', ')}. An owner can add an SMTP server in Settings.`);
     }
     if (req.user.role === 'guest' && external.length) throw new HttpError(403, 'Guests can only email people in this workspace.');
-    if (!draft && external.length && plan && !plan.allows('outside_mail', req.user)) throw new HttpError(403, 'Only admins can email people outside this workspace.');
+    if (!draft && external.length && plan && !plan.allows('outside_mail', req.user)) throw new HttpError(403, 'Your role is not allowed to email people outside this workspace.');
     if (!draft && external.length && mailCap() && usedToday('mail_out_day') + external.length > mailCap()) {
       const left = Math.max(0, mailCap() - usedToday('mail_out_day'));
       throw new HttpError(429, `This workspace can email ${mailCap()} outside addresses a day${plan && !plan.isPro() ? ' on Free' : ''}, and has ${left} left today. The count resets at midnight UTC.`);
