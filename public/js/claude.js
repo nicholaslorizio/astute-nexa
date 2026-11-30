@@ -44,10 +44,16 @@
       h('p', { class: 'muted small' }, 'On a Team or Enterprise plan, an owner of your Claude organization may need to add the connector first.'),
       h('h4', {}, 'In Claude Code or another MCP app'),
       h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Make a key, then add Nexa with the command it shows. Treat the key like a password.'),
-      h('button', { class: 'btn', onclick: () => makeKey(info) }, icon('plus', 16), 'Make a Claude key'));
+      h('button', { class: 'btn', onclick: () => makeKey(info) }, icon('plus', 16), 'Make a Claude key'),
+      info.seat_price ? h('p', { class: 'muted small' }, seatLine(info.seat_price)) : null);
     return box;
   }
 
+  // on per-seat Pro, a Claude connection is billed like a person
+  function seatLine(p) {
+    const cost = p.cents ? ', ' + '$' + (p.cents / 100).toFixed(p.cents % 100 ? 2 : 0) + ' a ' + p.interval : '';
+    return `This workspace's Pro plan counts each Claude connection as a seat${cost}, the same as a person. Disconnecting one gives the seat back.`;
+  }
   async function makeKey(info) {
     let r;
     try { r = await api.post('/api/claude/keys', { name: 'Claude Code' }); } catch (e) { return fail(e); }

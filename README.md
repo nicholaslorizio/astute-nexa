@@ -111,7 +111,7 @@ Both have Google and Apple sign-in ready to switch on.
 
 ### Take card payments (Pro plan)
 
-Nexa can sell a **Pro** plan to each workspace, paid by card through Stripe Checkout. It stays off until you add two Stripe keys. Steps, including where to paste the keys in Render and how to test with Stripe's test card first: [deploy/STRIPE.md](deploy/STRIPE.md).
+Nexa can sell a **Pro** plan to each workspace, paid by card through Stripe Checkout, at $10 a month per seat: each person and each Claude connection is a seat, and guests are free. The bill follows the count as people and connections come and go. It stays off until you add two Stripe keys. Steps, including where to paste the keys in Render and how to test with Stripe's test card first: [deploy/STRIPE.md](deploy/STRIPE.md).
 
 Pro adds 100 GB of storage, 16-person calls with no time limit and recording, a searchable activity log with CSV export, named versions, your logo and colors, more fonts, stock images, Claude, and email on your own domain (`name@yourcompany.com`). Free stays free, with 8-person calls of up to 60 minutes. What each perk does and the settings for it: [deploy/PRO.md](deploy/PRO.md).
 
@@ -219,7 +219,7 @@ Set these as environment variables before you start Nexa. All are optional.
 | `NEXA_TURN_CF_KEY_ID`, `NEXA_TURN_CF_API_TOKEN` | none | A Cloudflare TURN key, so calls connect on networks that block direct connections. See [deploy/RENDER.md](deploy/RENDER.md). |
 | `NEXA_TURN_URLS`, `NEXA_TURN_USERNAME`, `NEXA_TURN_CREDENTIAL` | none | Any other TURN server, with a fixed login. Use `NEXA_TURN_SECRET` instead of the user name and password for coturn's `use-auth-secret`. |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | none | Turn on card payments for the Pro plan. Use test keys (`sk_test_...`) first. See [deploy/STRIPE.md](deploy/STRIPE.md). |
-| `NEXA_PRO_PRICE_USD`, `NEXA_PRO_INTERVAL`, `NEXA_PRO_NAME` | `10`, `month`, `Astute Nexa Pro` | Price, billing period and name of the Pro plan, for each workspace. |
+| `NEXA_PRO_PRICE_USD`, `NEXA_PRO_INTERVAL`, `NEXA_PRO_NAME` | `10`, `month`, `Astute Nexa Pro` | Price per seat, billing period and name of the Pro plan. |
 | `NEXA_PRO_PRICE_ID` | none | Use a price made in Stripe (`price_...`) instead of the three settings above. |
 | `NEXA_PRO_WORKSPACE_GB` | `100` | Storage for a Pro workspace in place of `NEXA_WORKSPACE_GB`. |
 | `NEXA_FREE_CALL_PEOPLE`, `NEXA_FREE_CALL_MINUTES`, `NEXA_PRO_CALL_PEOPLE` | `8`, `60`, `16` | Call size and length on Free, and call size on Pro. `0` minutes means no limit. |

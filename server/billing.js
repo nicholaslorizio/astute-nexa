@@ -46,11 +46,11 @@ function form(obj, prefix = '', out = new URLSearchParams()) {
   return out;
 }
 
-async function stripePost(cfg, path, params) {
+async function stripeCall(cfg, method, path, params) {
   const r = await fetch((cfg.apiBase || STRIPE_API) + path, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${cfg.secretKey}`, 'Content-Type': 'application/x-www-form-urlencoded', 'Stripe-Version': '2024-06-20' },
-    body: form(params),
+    method,
+    headers: { Authorization: `Bearer ${cfg.secretKey}`, 'Stripe-Version': '2024-06-20', ...(params ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) },
+    body: params ? form(params) : undefined,
     signal: AbortSignal.timeout(15000),
   });
   let j = null; try { j = await r.json(); } catch { /* not json */ }
@@ -61,23 +61,39 @@ async function stripePost(cfg, path, params) {
   }
   return j;
 }
+const stripePost = (cfg, path, params) => stripeCall(cfg, 'POST', path, params);
+const stripeGet = (cfg, path) => stripeCall(cfg, 'GET', path);
 
-/** Starts a Stripe Checkout page for the Pro plan. Returns { id, url }. */
-async function createCheckout(cfg, { workspace, email, customer, successUrl, cancelUrl }) {
+/**
+ * Starts a Stripe Checkout page for the Pro plan. Returns { id, url }.
+ * seats is how many people and Claude connections the workspace has: the price is per seat, so it is the quantity.
+ */
+async function createCheckout(cfg, { workspace, email, customer, successUrl, cancelUrl, seats = 1 }) {
+  const quantity = Math.max(1, Math.floor(+seats) || 1);
   const item = cfg.priceId
-    ? { price: cfg.priceId, quantity: 1 }
-    : { price_data: { currency: 'usd', unit_amount: cfg.priceCents, recurring: { interval: cfg.interval }, product_data: { name: cfg.planName } }, quantity: 1 };
+    ? { price: cfg.priceId, quantity }
+    : { price_data: { currency: 'usd', unit_amount: cfg.priceCents, recurring: { interval: cfg.interval }, product_data: { name: cfg.planName, unit_label: 'seat' } }, quantity };
+  // per_seat marks a subscription whose quantity follows the seat count; older subscriptions without it stay at one.
+  const metadata = { workspace, per_seat: '1' };
   const s = await stripePost(cfg, '/v1/checkout/sessions', {
     mode: 'subscription',
     line_items: { 0: item },
     success_url: successUrl,
     cancel_url: cancelUrl,
     client_reference_id: workspace,
-    metadata: { workspace },
-    subscription_data: { metadata: { workspace } },
+    metadata,
+    subscription_data: { metadata },
     ...(customer ? { customer } : email ? { customer_email: email } : {}),
   });
   return { id: s.id, url: s.url };
+}
+
+/** Changes how many seats a per-seat subscription pays for. Stripe charges or credits the difference on the next invoice. */
+async function setSeatQuantity(cfg, { subscription, item, quantity }) {
+  return stripePost(cfg, '/v1/subscriptions/' + encodeURIComponent(subscription), {
+    items: { 0: { id: item, quantity: Math.max(1, quantity) } },
+    proration_behavior: 'create_prorations',
+  });
 }
 
 /** Opens Stripe's billing page, where the owner can change the card or cancel. Returns { url }. */
@@ -114,7 +130,8 @@ const ACTIVE = new Set(['active', 'trialing', 'past_due']);
 
 /**
  * Turns a Stripe event into a plan change for one workspace, or null when the event is not about Pro.
- * { workspace, plan: 'pro' | 'free', customer, subscription, status }
+ * { workspace, plan: 'pro' | 'free', customer, subscription, status, perSeat, quantity }
+ * perSeat is true for subscriptions started with per-seat checkout; quantity is the seats Stripe bills, when the event says.
  */
 function planChange(event) {
   const o = event && event.data && event.data.object;
@@ -122,19 +139,22 @@ function planChange(event) {
   const workspace = (o.metadata && o.metadata.workspace) || o.client_reference_id || null;
   if (!workspace) return null;
   const customer = typeof o.customer === 'string' ? o.customer : (o.customer && o.customer.id) || null;
+  const perSeat = !!(o.metadata && o.metadata.per_seat === '1');
+  const item = o.items && Array.isArray(o.items.data) ? o.items.data[0] : null;
+  const quantity = item && Number.isInteger(item.quantity) ? item.quantity : null;
   switch (event.type) {
     case 'checkout.session.completed':
       if (o.mode !== 'subscription' || !o.subscription) return null;
       if (o.payment_status && !['paid', 'no_payment_required'].includes(o.payment_status)) return null;
-      return { workspace, plan: 'pro', customer, subscription: typeof o.subscription === 'string' ? o.subscription : o.subscription.id, status: 'active' };
+      return { workspace, plan: 'pro', customer, subscription: typeof o.subscription === 'string' ? o.subscription : o.subscription.id, status: 'active', perSeat, quantity: null };
     case 'customer.subscription.created':
     case 'customer.subscription.updated':
-      return { workspace, plan: ACTIVE.has(o.status) ? 'pro' : 'free', customer, subscription: o.id, status: o.status };
+      return { workspace, plan: ACTIVE.has(o.status) ? 'pro' : 'free', customer, subscription: o.id, status: o.status, perSeat, quantity };
     case 'customer.subscription.deleted':
-      return { workspace, plan: 'free', customer, subscription: o.id, status: 'canceled' };
+      return { workspace, plan: 'free', customer, subscription: o.id, status: 'canceled', perSeat, quantity };
     default:
       return null;
   }
 }
 
-module.exports = { billingFromEnv, publicInfo, createCheckout, createPortal, verifyWebhook, planChange, signForTest, form };
+module.exports = { billingFromEnv, publicInfo, createCheckout, createPortal, setSeatQuantity, stripeGet, verifyWebhook, planChange, signForTest, form };

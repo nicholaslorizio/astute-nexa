@@ -17,6 +17,7 @@ const { attachVault } = require('./vault');
 const { attachAccount, isRemoved } = require('./account');
 const seed = require('./seed');
 const B = require('./billing');
+const { createSeats } = require('./seats');
 const { createPlan, limitsFromEnv, needsPro } = require('./plan');
 const { attachPro } = require('./pro');
 const { attachAdmin } = require('./admin');
@@ -80,6 +81,13 @@ function createServer(opts = {}) {
   app.use('/api/import', express.raw({ type: () => true, limit: MAX_CONTENT }));
   app.use('/api/upload', express.raw({ type: () => true, limit: maxUpload }));
   app.use('/api', express.json({ limit: MAX_CONTENT }));
+  // Per-seat Pro: after anything that may add or remove a person or a Claude connection, keep Stripe's seat count in step.
+  // It is a quick count; Stripe is called only when the count moved (server/seats.js).
+  let seats = null;
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') res.on('finish', () => { if (seats) seats.sync().catch(() => {}); });
+    next();
+  });
 
   const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
   const userCount = () => one('SELECT COUNT(*) AS n FROM users').n;
@@ -636,7 +644,9 @@ function createServer(opts = {}) {
       join_domain: getMeta('join_domain') || '', plan: getMeta('plan') || 'free', external_mail: !!(opts.smtpUrl || opts.mailTransport),
       features: plan.features(), policies: plan.policies(), brand: plan.isPro() ? { logo: getMeta('brand_logo') || null, color: getMeta('brand_color') || null } : null,
       users: one("SELECT COUNT(*) AS n FROM users WHERE status = 'active'").n,
-      billing: { ...B.publicInfo(billing), status: getMeta('billing_status') || null, can_manage: !!getMeta('stripe_customer') } });
+      billing: { ...B.publicInfo(billing), status: getMeta('billing_status') || null, can_manage: !!getMeta('stripe_customer'),
+        // per_seat: this workspace pays for each person and Claude connection. Free workspaces see the count they would pay for.
+        per_seat: seats.perSeat(), seats: seats.counts(), billed: +getMeta('seats_billed') || null } });
   });
   app.patch('/api/settings', auth.requireRole('owner'), (req, res) => {
     const b = req.body || {};
@@ -692,12 +702,13 @@ function createServer(opts = {}) {
   };
   const siteUrl = (req) => (billing && billing.publicUrl) || `${req.protocol}://${req.get('host')}`;
   const needBilling = () => { if (!billing) throw new HttpError(404, 'Card payments are not switched on for this server.'); };
+  seats = createSeats({ one, getMeta, setMeta, billing: () => billing, B, audit, quiet: opts.quiet });
   app.post('/api/billing/checkout', auth.requireRole('owner'), wrap(async (req, res) => {
     needBilling();
     if (getMeta('plan') === 'pro' && getMeta('stripe_subscription')) throw new HttpError(409, 'This workspace is already on Pro.');
     const back = siteUrl(req) + linkBase + '/#/people?billing=';
     const s = await B.createCheckout(billing, { workspace: billingRef(), email: req.user.email, customer: getMeta('stripe_customer') || null,
-      successUrl: back + 'done', cancelUrl: back + 'cancelled' });
+      successUrl: back + 'done', cancelUrl: back + 'cancelled', seats: seats.counts().total });
     audit(req, 'billing.checkout_started', null, { session: s.id });
     res.json({ url: s.url });
   }));
@@ -719,8 +730,17 @@ function createServer(opts = {}) {
       setMeta('billing_status', c.status || c.plan);
       if (c.customer) setMeta('stripe_customer', c.customer);
       if (c.subscription && (c.plan === 'pro' || !current)) setMeta('stripe_subscription', c.subscription);
+      if (c.plan === 'pro') {
+        // per-seat subscriptions follow the seat count; one bought at the old flat price stays as it is
+        setMeta('billing_mode', c.perSeat ? 'seat' : 'flat');
+        if (c.quantity) setMeta('seats_billed', String(c.quantity));
+      } else {
+        setMeta('billing_mode', '');
+        setMeta('seats_billed', '');
+      }
     });
-    audit({ user: null, ip: null }, 'billing.plan_changed', null, { plan: c.plan, status: c.status });
+    audit({ user: null, ip: null }, 'billing.plan_changed', null, { plan: c.plan, status: c.status, per_seat: !!c.perSeat });
+    if (c.plan === 'pro') seats.sync().catch(() => {});
     return true;
   }
   // Stripe calls this after a payment, a renewal or a cancellation. It needs the raw body to check the signature.
@@ -744,7 +764,8 @@ function createServer(opts = {}) {
   vault = attachVault({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, maxUpload, quotaBytes: opts.quotaBytes || 0, cleanContent, insertFile, meta, linkBase, plan,
     workspaceQuotaBytes: () => (plan.enforced && plan.isPro() && proStorage() ? proStorage() : opts.workspaceQuotaBytes || 0) });
   attachAdmin({ store, auth, audit, HttpError, app, plan, isRemoved });
-  attachMcp({ store, auth, audit, HttpError, app, plan, filePerm, huddle, linkBase, workspaceName, getMeta, setMeta, callNotes });
+  attachMcp({ store, auth, audit, HttpError, app, plan, filePerm, huddle, linkBase, workspaceName, getMeta, setMeta, callNotes,
+    seatPrice: () => (billing && seats.perSeat() ? { cents: billing.priceId ? null : billing.priceCents, interval: billing.interval } : null) });
   attachPro({ store, auth, audit, HttpError, app, wrap, plan, getMeta, setMeta, huddle, vault, plainText, insertFile, maxUpload, ai: opts.ai || null, stock: opts.stock || {} });
   attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkBase, workspaceName, loginLimit,
     deleteWorkspace: opts.deleteWorkspace || null, cloudName: opts.cloud ? opts.cloud.name : null,
@@ -837,7 +858,7 @@ function createServer(opts = {}) {
 
   const server = http.createServer(app);
   huddle.attachSockets(server);
-  return { app, server, store, ssoSignIn, applyBilling, receiveMail: relay.receiveMail, close: () => { huddle.close(); server.close(); store.db.close(); } };
+  return { app, server, store, ssoSignIn, applyBilling, syncSeats: () => seats.sync(), receiveMail: relay.receiveMail, close: () => { huddle.close(); server.close(); store.db.close(); } };
 }
 
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);

@@ -1,7 +1,9 @@
 # Nexa Pro: what it adds and how to set it up
 
 Every workspace starts on **Free**. A workspace moves to **Pro** when its owner pays through
-Stripe (see [STRIPE.md](STRIPE.md)). The server checks the plan on every Pro action, so the screens
+Stripe (see [STRIPE.md](STRIPE.md)). Pro is $10 a month per seat: each person (owner, admins and
+members) and each Claude connection is a seat, and guests are free
+([how seats are counted](STRIPE.md#per-seat-billing)). The server checks the plan on every Pro action, so the screens
 can't be used to get around it.
 
 When plans aren't enforced (a self-hosted Nexa with no Stripe keys and no `NEXA_CLOUD`), every

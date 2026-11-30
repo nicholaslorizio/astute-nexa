@@ -73,11 +73,33 @@ These are optional. Add any of them in Render's **Environment** to change the de
 
 | Key | Default | What it does |
 |---|---|---|
-| `NEXA_PRO_PRICE_USD` | `10` | Price in US dollars for each workspace, every `NEXA_PRO_INTERVAL`. |
+| `NEXA_PRO_PRICE_USD` | `10` | Price in US dollars for each seat, every `NEXA_PRO_INTERVAL`. |
 | `NEXA_PRO_INTERVAL` | `month` | `month` or `year`. |
 | `NEXA_PRO_NAME` | `Astute Nexa Pro` | The name shown in Nexa and on Stripe's checkout page and receipts. |
-| `NEXA_PRO_PRICE_ID` | none | A price you made in Stripe (`price_...`). When set, it replaces the three settings above. |
+| `NEXA_PRO_PRICE_ID` | none | A price you made in Stripe (`price_...`). When set, it replaces the three settings above. It must be a per-unit price (Stripe's standard pricing), because Nexa bills by quantity. |
 | `NEXA_PRO_WORKSPACE_GB` | none | Storage for a Pro workspace, in place of `NEXA_WORKSPACE_GB`. Leave it out to keep the same storage on both plans. On Render, files are kept in your GitHub data repo, so keep this modest. |
 
 Changing the price affects new checkouts only. People already on Pro keep the price they signed up at,
 as Stripe does for any subscription.
+
+## Per-seat billing
+
+Pro is billed per seat. Each person in the workspace (owner, admins and members) is one seat, and
+each Claude connection is one more. Guests are free, and each person's mailbox comes with their seat.
+So a workspace with 3 people and 1 Claude connection pays 4 x $10 = $40 a month.
+
+- **At checkout**, the quantity is the workspace's seat count at that moment.
+- **After that**, Nexa keeps the subscription's quantity in step. Inviting a member, connecting
+  Claude, disconnecting it, making someone a guest, or turning someone off changes the count, and
+  Nexa updates the subscription right away. Stripe prorates the change: it charges or credits the
+  difference for the rest of the billing period on the next invoice.
+- **Before an admin adds someone**, the invite window shows the new seat count and the new monthly
+  total. The Claude page says what a connection adds. **People > Plan** shows the current count.
+- **If Stripe can't be reached**, nothing in Nexa is blocked. The activity log notes it, and the next
+  change, or the next note from Stripe, brings the count up to date.
+- **Workspaces that paid before per-seat billing** keep their flat price. Nexa leaves those
+  subscriptions alone. They move to per-seat only if they cancel and subscribe again.
+
+Nothing extra is needed in Stripe for this: the same keys, price and webhook events work.
+A Claude connection made with **Allow** stops counting once it can no longer be refreshed, which Nexa
+notices at the next change in the workspace.

@@ -15,26 +15,39 @@ const WHSEC = 'whsec_test_only_not_a_real_secret';
 
 async function fakeStripe() {
   const calls = [];
+  const subs = {}; // subscription id -> quantity
+  const fake = { calls, subs, down: false };
   const srv = http.createServer((req, res) => {
     let body = '';
     req.on('data', (c) => { body += c; });
     req.on('end', () => {
       const params = Object.fromEntries(new URLSearchParams(body));
-      calls.push({ path: req.url, auth: req.headers.authorization, params });
+      calls.push({ method: req.method, path: req.url, auth: req.headers.authorization, params });
       res.setHeader('Content-Type', 'application/json');
+      if (fake.down) { res.statusCode = 500; return res.end(JSON.stringify({ error: { message: 'Stripe is down' } })); }
       if (req.url === '/v1/checkout/sessions') return res.end(JSON.stringify({ id: 'cs_test_1', url: 'https://checkout.stripe.test/c/cs_test_1' }));
       if (req.url === '/v1/billing_portal/sessions') return res.end(JSON.stringify({ url: 'https://billing.stripe.test/p/1' }));
+      const m = req.url.match(/^\/v1\/subscriptions\/([\w-]+)$/);
+      if (m && subs[m[1]] !== undefined) {
+        if (req.method === 'POST') {
+          assert.equal(params['items[0][id]'], 'si_' + m[1]);
+          assert.equal(params.proration_behavior, 'create_prorations');
+          subs[m[1]] = +params['items[0][quantity]'];
+        }
+        return res.end(JSON.stringify({ id: m[1], items: { data: [{ id: 'si_' + m[1], quantity: subs[m[1]] }] } }));
+      }
       res.statusCode = 404; res.end(JSON.stringify({ error: { message: 'No such route' } }));
     });
   });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
-  return { calls, base: 'http://127.0.0.1:' + srv.address().port, stop: () => srv.close() };
+  return Object.assign(fake, { base: 'http://127.0.0.1:' + srv.address().port, stop: () => srv.close() });
 }
 
 const config = (stripe, extra = {}) => ({ ...B.billingFromEnv({ STRIPE_SECRET_KEY: 'sk_test_fake', STRIPE_WEBHOOK_SECRET: WHSEC, ...extra }), apiBase: stripe.base });
 function event(type, object) { return JSON.stringify({ id: 'evt_' + Math.random().toString(36).slice(2), type, data: { object } }); }
-const completed = (workspace, sub = 'sub_1') => event('checkout.session.completed', { mode: 'subscription', payment_status: 'paid', customer: 'cus_1', subscription: sub, client_reference_id: workspace, metadata: { workspace } });
-const subEvent = (type, workspace, sub, status) => event(type, { id: sub, customer: 'cus_1', status, metadata: { workspace } });
+const completed = (workspace, sub = 'sub_1', extra = {}) => event('checkout.session.completed', { mode: 'subscription', payment_status: 'paid', customer: 'cus_1', subscription: sub, client_reference_id: workspace, metadata: { workspace, ...extra } });
+const subEvent = (type, workspace, sub, status, extra = {}, quantity) => event(type, { id: sub, customer: 'cus_1', status, metadata: { workspace, ...extra },
+  ...(quantity ? { items: { data: [{ id: 'si_' + sub, quantity }] } } : {}) });
 const post = (base, p, body, sig) => fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json', ...(sig ? { 'stripe-signature': sig } : {}) }, body });
 
 test('billing settings come only from the environment', () => {
@@ -61,7 +74,11 @@ test('webhook signatures are checked like Stripe does', () => {
 
 test('events map to plan changes', () => {
   const ch = (s) => B.planChange(JSON.parse(s));
-  assert.deepEqual(ch(completed('acme')), { workspace: 'acme', plan: 'pro', customer: 'cus_1', subscription: 'sub_1', status: 'active' });
+  assert.deepEqual(ch(completed('acme')), { workspace: 'acme', plan: 'pro', customer: 'cus_1', subscription: 'sub_1', status: 'active', perSeat: false, quantity: null });
+  assert.equal(ch(completed('acme', 'sub_1', { per_seat: '1' })).perSeat, true);
+  const upd = ch(subEvent('customer.subscription.updated', 'acme', 'sub_1', 'active', { per_seat: '1' }, 4));
+  assert.equal(upd.perSeat, true);
+  assert.equal(upd.quantity, 4);
   assert.equal(ch(subEvent('customer.subscription.updated', 'acme', 'sub_1', 'past_due')).plan, 'pro');
   assert.equal(ch(subEvent('customer.subscription.updated', 'acme', 'sub_1', 'unpaid')).plan, 'free');
   assert.equal(ch(subEvent('customer.subscription.deleted', 'acme', 'sub_1', 'canceled')).plan, 'free');
@@ -178,4 +195,126 @@ test('online version: the webhook finds the workspace that paid, and Pro can rai
   const missing = completed('nobody-here');
   assert.equal((await post(base, '/billing/stripe-webhook', missing, B.signForTest(WHSEC, missing))).status, 200);
   assert.equal((await post(base, '/billing/stripe-webhook', good, 't=1,v1=00')).status, 400);
+});
+
+// Waits for the seat count to reach Stripe: the server updates it after the request that changed it has answered.
+async function settle(srv) { await new Promise((r) => setTimeout(r, 30)); await srv.syncSeats(); }
+const seatCalls = (stripe) => stripe.calls.filter((c) => c.path.startsWith('/v1/subscriptions/'));
+
+test('per-seat Pro: each person and Claude connection is a seat, and Stripe follows the count', async (t) => {
+  const stripe = await fakeStripe();
+  const srv = await startServer({ billing: config(stripe) });
+  t.after(() => { srv.stop(); stripe.stop(); });
+  const owner = await setupOwner(srv);
+  await addUser(srv, owner, 'max@test.example');
+  await addUser(srv, owner, 'gus@test.example', 'guest', 'Gus Guest');
+
+  // before paying, the owner sees what Pro would count: two people, and the guest is free
+  let s = (await owner.get('/api/settings')).body;
+  assert.deepEqual(s.billing.seats, { people: 2, claude: 0, total: 2 });
+  assert.equal(s.billing.per_seat, false);
+
+  const r = await owner.post('/api/billing/checkout', {});
+  assert.equal(r.status, 200);
+  const call = stripe.calls.at(-1);
+  assert.equal(call.params['line_items[0][quantity]'], '2', 'one seat per person');
+  assert.equal(call.params['line_items[0][price_data][unit_amount]'], '1000', '$10 a seat');
+  assert.equal(call.params['metadata[per_seat]'], '1');
+  assert.equal(call.params['subscription_data[metadata][per_seat]'], '1');
+  const ref = call.params['metadata[workspace]'];
+
+  // Stripe confirms the payment
+  stripe.subs.sub_9 = 2;
+  const good = completed(ref, 'sub_9', { per_seat: '1' });
+  assert.equal((await post(srv.base, '/billing/stripe-webhook', good, B.signForTest(WHSEC, good))).status, 200);
+  await settle(srv);
+  s = (await owner.get('/api/settings')).body;
+  assert.equal(s.plan, 'pro');
+  assert.equal(s.billing.per_seat, true);
+  assert.equal(s.billing.billed, 2);
+  assert.equal(seatCalls(stripe).filter((c) => c.method === 'POST').length, 0, 'the count already matched');
+
+  // a new member adds a seat, prorated
+  const ann = await addUser(srv, owner, 'ann@test.example', 'member', 'Ann Member');
+  await settle(srv);
+  assert.equal(stripe.subs.sub_9, 3);
+  // a guest adds nothing
+  const before = seatCalls(stripe).length;
+  await addUser(srv, owner, 'gia@test.example', 'guest', 'Gia Guest');
+  await settle(srv);
+  assert.equal(seatCalls(stripe).length, before, 'guests are free, so Stripe is not called');
+  assert.equal(stripe.subs.sub_9, 3);
+
+  // a Claude key is a seat, and disconnecting it gives the seat back
+  const key = await ann.post('/api/claude/keys', { name: 'Claude Code' });
+  assert.equal(key.status, 201, JSON.stringify(key.body));
+  await settle(srv);
+  assert.equal(stripe.subs.sub_9, 4);
+  assert.deepEqual((await owner.get('/api/settings')).body.billing.seats, { people: 3, claude: 1, total: 4 });
+  const info = (await ann.get('/api/claude')).body;
+  assert.deepEqual(info.seat_price, { cents: 1000, interval: 'month' }, 'the Claude page can say what a connection adds');
+  await ann.delete('/api/claude/connections/' + info.connections[0].id);
+  await settle(srv);
+  assert.equal(stripe.subs.sub_9, 3);
+
+  // turning someone off, or making them a guest, gives the seat back
+  const people = (await owner.get('/api/users')).body.users;
+  const annId = people.find((u) => u.email === 'ann@test.example').id;
+  await owner.patch('/api/users/' + annId, { role: 'guest' });
+  await settle(srv);
+  assert.equal(stripe.subs.sub_9, 2);
+  await owner.patch('/api/users/' + annId, { role: 'member' });
+  await settle(srv);
+  assert.equal(stripe.subs.sub_9, 3);
+  await owner.patch('/api/users/' + annId, { status: 'disabled' });
+  await settle(srv);
+  assert.equal(stripe.subs.sub_9, 2);
+
+  // if Stripe can't be reached, nothing breaks, and the next change catches up
+  stripe.down = true;
+  await addUser(srv, owner, 'bo@test.example', 'member', 'Bo Member');
+  await settle(srv);
+  assert.equal(stripe.subs.sub_9, 2);
+  assert.equal((await owner.get('/api/settings')).body.billing.billed, 2);
+  stripe.down = false;
+  await addUser(srv, owner, 'cy@test.example', 'member', 'Cy Member');
+  await settle(srv);
+  assert.equal(stripe.subs.sub_9, 4);
+
+  // Stripe's own note about the quantity is kept, and the count is checked against it
+  const upd = subEvent('customer.subscription.updated', ref, 'sub_9', 'active', { per_seat: '1' }, 4);
+  await post(srv.base, '/billing/stripe-webhook', upd, B.signForTest(WHSEC, upd));
+  assert.equal((await owner.get('/api/settings')).body.billing.billed, 4);
+
+  // when Pro ends, nothing is counted any more
+  const gone = subEvent('customer.subscription.deleted', ref, 'sub_9', 'canceled', { per_seat: '1' });
+  await post(srv.base, '/billing/stripe-webhook', gone, B.signForTest(WHSEC, gone));
+  const n = seatCalls(stripe).length;
+  await addUser(srv, owner, 'dee@test.example', 'member', 'Dee Member');
+  await settle(srv);
+  assert.equal(seatCalls(stripe).length, n);
+  s = (await owner.get('/api/settings')).body;
+  assert.equal(s.billing.per_seat, false);
+  assert.equal(s.billing.billed, null);
+});
+
+test('a workspace already on the flat Pro price keeps it', async (t) => {
+  const stripe = await fakeStripe();
+  const srv = await startServer({ billing: config(stripe) });
+  t.after(() => { srv.stop(); stripe.stop(); });
+  const owner = await setupOwner(srv);
+  await owner.post('/api/billing/checkout', {});
+  const ref = stripe.calls.at(-1).params['metadata[workspace]'];
+  // a subscription from before per-seat billing has no per_seat mark
+  stripe.subs.sub_old = 1;
+  const good = completed(ref, 'sub_old');
+  await post(srv.base, '/billing/stripe-webhook', good, B.signForTest(WHSEC, good));
+  await addUser(srv, owner, 'max@test.example');
+  await addUser(srv, owner, 'ann@test.example', 'admin', 'Ann Admin');
+  await settle(srv);
+  const s = (await owner.get('/api/settings')).body;
+  assert.equal(s.plan, 'pro');
+  assert.equal(s.billing.per_seat, false);
+  assert.equal(seatCalls(stripe).length, 0, 'Stripe is never asked to change the flat subscription');
+  assert.equal(stripe.subs.sub_old, 1);
 });
