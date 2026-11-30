@@ -106,9 +106,17 @@
   }
   const markRead = Nexa.debounce(() => S && api.get(`/api/channels/${S.id}/messages?before=1`).catch(() => {}), 1500);
   function drawCallBadge(list) {
+    if (S) S.inCall = list || [];
     const b = S && $('[data-callbadge]', S.main); if (!b) return;
     clear(b);
-    if (list && list.length) b.append(h('span', { class: 'pill', style: { background: 'color-mix(in srgb, var(--ok) 18%, transparent)', color: 'var(--ok)' } }, icon('video', 13), `${list.length} in call`));
+    if (!list || !list.length) return;
+    b.append(h('span', { class: 'pill', style: { background: 'color-mix(in srgb, var(--ok) 18%, transparent)', color: 'var(--ok)' } }, icon('video', 13), `${list.length} in call`));
+    // a call is on here and you aren't in it (you left, or it started without you): one tap joins it again
+    const me = Nexa.state.user.id;
+    const inIt = Nexa.call.current() === S.id;
+    if (!inIt && !list.some((p) => p.id === me) && S.channels.some((x) => x.id === S.id)) {
+      b.append(' ', h('button', { class: 'btn primary sm', 'data-joincall': '', onclick: () => Nexa.call.start(S.id, chanLabel(S.chan), true) }, 'Join call'));
+    }
   }
   function drawTyping() {
     const el = S && $('[data-typing]', S.main); if (!el) return;
@@ -276,33 +284,18 @@
   }
   const hasRelay = () => !!(iceCache && iceCache.relay);
 
-  const MIC_HELP = 'Allow the microphone for this site in your browser settings (on iPhone: Settings > Safari > Microphone), then try again.';
+  // The microphone and camera for a call (shared/callmedia.js). A device that was let go a moment ago,
+  // after leaving a call, can still read as busy, so a busy device is tried once more. When the
+  // microphone still won't start, you join listening only instead of not at all.
+  const CM = window.NexaCallMedia;
   async function getMedia(video) {
     if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       toast('Calls only work on a secure https address. Open Nexa from its https link and try again.', 'bad');
       return null;
     }
-    const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
-    const cam = { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } };
-    let first;
-    try { return { stream: await navigator.mediaDevices.getUserMedia({ audio, video: video ? cam : false }), video: !!video }; } catch (err) { first = err; }
-    const why = (e) => (e && e.name) || '';
-    if (video) {
-      // no camera, a camera that is busy or blocked: carry on with sound only
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio });
-        toast(why(first) === 'NotAllowedError' ? 'Camera access is blocked, so you joined with audio only.'
-          : why(first) === 'NotReadableError' ? 'Your camera is busy in another app, so you joined with audio only.'
-            : 'No camera found, so you joined with audio only.');
-        return { stream, video: false };
-      } catch (err) { first = err; }
-    }
-    const n = why(first);
-    toast(n === 'NotAllowedError' || n === 'SecurityError' ? 'Nexa needs your microphone for calls. ' + MIC_HELP
-      : n === 'NotFoundError' || n === 'OverconstrainedError' ? 'Nexa could not find a microphone on this device.'
-        : n === 'NotReadableError' ? 'Your microphone is busy in another app. Close that app and try again.'
-          : 'Nexa could not start your microphone. ' + MIC_HELP, 'bad');
-    return null;
+    const r = await CM.acquire(navigator.mediaDevices, { video: !!video });
+    if (r.notice) toast(r.notice, r.audio ? undefined : 'bad');
+    return { stream: new MediaStream([r.audio, r.video].filter(Boolean)), video: !!r.video };
   }
 
   // Older Safari and some browsers need the offer or answer made explicitly.
@@ -317,9 +310,12 @@
   let C = null;
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
   Nexa.call = {
+    /** The channel of the call you are in now, or null. */
+    current() { return C && C.el && C.el.isConnected ? C.cid : null; },
     async start(cid, label, video) {
       if (Nexa.state.onlineCalls) return this.online();
-      if (C) { if (C.cid === cid) { C.el.classList.remove('mini'); return; } await this.leave(); }
+      if (C && C.cid === cid && C.el && C.el.isConnected) { C.el.classList.remove('mini'); return; }
+      if (C) await this.leave();
       if (this.starting) return;
       this.starting = true;
       let media, ice;
@@ -348,6 +344,7 @@
         Nexa.rt.on('call.joined', (m) => {
           if (!C || m.channel_id !== cid) return;
           C.live = true; C.max = m.max || C.max; this.count(m.participants);
+          if (S && S.id === cid) drawCallBadge(m.participants);
           this.clock(m.endsAt); this.recBadge(m.recording || []);
           C.notesAllowed = !!m.notes_allowed; this.notesState(m.notes || null);
           // anyone we still hold who left while we were offline is gone
@@ -616,6 +613,7 @@
       this.status(pid, 'Connecting…');
       for (const tr of (C.screen || C.stream).getTracks()) pc.addTrack(tr, C.stream);
       if (C.screen) for (const tr of C.stream.getAudioTracks()) pc.addTrack(tr, C.stream);
+      if (!C.screen) CM.receiveSlots(pc, C.stream); // listening only or sound only: still hear and see everyone
       const send = (data) => Nexa.rt.send({ t: 'call.signal', channel_id: C.cid, to: pid, data: CN.wrap(p, data) });
       p.send = send;
       pc.onicecandidate = (e) => { if (e.candidate && C && C.peers.get(pid) === p) send({ candidate: e.candidate.toJSON ? e.candidate.toJSON() : e.candidate }); };
@@ -757,17 +755,24 @@
       C.shareB.classList.remove('on');
       this.tile('me', 'You', C.stream, true);
     },
+    // Every step runs even when one before it fails, and the call is always cleared at the end, so a
+    // half-finished leave never leaves a hidden call behind that stops you from joining again.
     async leave() {
       if (!C) return;
-      if (C.rec) this.stopRecord(); // the recording so far is still saved
-      if (C.sr) { const sr = C.sr; C.sr = null; try { sr.stop(); } catch { /* stopped */ } }
-      clearInterval(C.clockT);
-      Nexa.rt.send({ t: 'call.leave', channel_id: C.cid });
-      for (const pid of [...C.peers.keys()]) this.drop(pid);
-      C.stream.getTracks().forEach((t) => t.stop());
-      if (C.screen) C.screen.getTracks().forEach((t) => t.stop());
-      if (C.ac) C.ac.close().catch(() => {});
-      C.offs.forEach((f) => f()); C.el.remove(); C = null;
+      const c = C;
+      const step = (f) => { try { const r = f(); if (r && r.catch) r.catch(() => {}); } catch (err) { console.warn('call leave', err); } };
+      step(() => Nexa.rt.send({ t: 'call.leave', channel_id: c.cid }));
+      if (c.rec) step(() => this.stopRecord()); // the recording so far is still saved
+      if (c.sr) { const sr = c.sr; c.sr = null; step(() => sr.stop()); }
+      clearInterval(c.clockT);
+      for (const pid of [...c.peers.keys()]) step(() => this.drop(pid));
+      step(() => c.stream.getTracks().forEach((t) => t.stop()));
+      if (c.screen) step(() => c.screen.getTracks().forEach((t) => t.stop()));
+      if (c.ac) step(() => c.ac.close());
+      for (const f of c.offs) step(f);
+      step(() => c.el && c.el.remove());
+      if (C === c) C = null;
+      if (S) step(() => drawCallBadge(S.inCall));
     },
   };
   // pagehide also fires on phones, where beforeunload often doesn't
