@@ -89,6 +89,7 @@ const ICONS = {
   archive: 'M3 4h18v4H3z M5 8v12h14V8 M10 12h4',
   inbox: 'M3 13l3-8h12l3 8v6H3z M3 13h5l1 3h6l1-3h5',
   send: 'M3 11l18-8-8 18-2-8z M11 13l10-10',
+  chat: 'M21 12a8 8 0 0 1-11.7 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z',
   draft: 'M4 20h4L19 9l-4-4L4 16z',
   hash: 'M5 9h14 M4 15h14 M10 3L8 21 M16 3l-2 18',
   lock: 'M6 11h12v10H6z M8 11V7a4 4 0 0 1 8 0v4',

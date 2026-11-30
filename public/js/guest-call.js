@@ -15,6 +15,7 @@
     micoff: '<path d="M9 9v3a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.7-1.3"/><path d="M5 11a7 7 0 0 0 11.3 5.5M19 11a7 7 0 0 1-.6 2.8M12 18v3M3 3l18 18"/>',
     cam: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/>',
     camoff: '<path d="M16 16v1a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h2m4 0h5a1 1 0 0 1 1 1v3.3l5-3.3v10M3 3l18 18"/>',
+    chat: '<path d="M21 12a8 8 0 0 1-11.7 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/>',
     end: '<path d="M3 15.5c5-4.7 13-4.7 18 0l-2.2 2.2a1 1 0 0 1-1.3.1l-2.6-1.8a1 1 0 0 1-.4-.9l.2-1.9a11 11 0 0 0-5.4 0l.2 1.9a1 1 0 0 1-.4.9l-2.6 1.8a1 1 0 0 1-1.3-.1Z"/>',
   };
   const svg = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
@@ -23,6 +24,19 @@
 
   let host = 'Your host';
   let G = null; // the call while it's on
+
+  // chat with everyone in the call (shared/callchat.js); it belongs to this one call, so a new join starts it empty
+  const chat = window.NexaCallChat.mount(document, {
+    me: () => G && G.me,
+    send: (text) => {
+      if (!G || !G.ws || G.ws.readyState !== 1 || !G.in) { warn('Reconnecting to the call. Send your message again in a moment.'); return false; }
+      send({ t: 'call.chat', channel_id: G.cid, text }); return true;
+    },
+    onUnread: (n) => { $('c-chat').querySelector('.gc-lbl').textContent = n ? `Chat (${n > 99 ? '99+' : n})` : 'Chat'; $('c-chat').classList.toggle('gc-new', !!n); },
+    onOpen: (open) => { $('c-chat').setAttribute('aria-expanded', String(open)); },
+  });
+  $('s-call').append(chat.el);
+  $('c-chat').onclick = () => chat.toggle();
 
   function done(title, text, again) {
     leave(true);
@@ -96,6 +110,7 @@
     try {
       const [m, cfg] = await Promise.all([media(video), ice()]);
       const { stream } = m;
+      chat.close(); chat.reset();
       G = { name, stream, ice: cfg, relay: !!cfg.relay, peers: new Map(), names: new Map(), muted: false, camOff: !stream.getVideoTracks().length, me: null, cid: null, tries: 0, gone: false, micId: null, micKind: m.micKind };
       $('c-me').srcObject = stream;
       $('c-me').classList.toggle('off', G.camOff);
@@ -125,6 +140,7 @@
       if (!G || G.ws !== ws || G.gone) return;
       if (e.code === 4003) return done('You were removed from the call', 'The host removed you from this call.', false);
       if (e.code === 4004) return ended();
+      G.in = false;
       for (const pid of [...G.peers.keys()]) drop(pid);
       status('Reconnecting…');
       if (!opened && (await check()) === false) return ended();
@@ -141,10 +157,14 @@
     if (m.t === 'hello') { G.me = m.user_id; G.cid = m.channel_id; send({ t: 'call.join', channel_id: G.cid }); return; }
     if (m.channel_id && m.channel_id !== G.cid) return;
     if (m.t === 'call.joined') {
+      G.in = true;
+      chat.add(m.chat || []);
       for (const x of m.participants || []) G.names.set(x.id, x.name);
       for (const pid of [...G.peers.keys()]) if (!m.peers.includes(pid)) drop(pid);
       for (const p of m.peers) reset(p);
       sendState(); waiting(); notesNotice(m.notes);
+    } else if (m.t === 'call.chat') {
+      if (m.message) chat.add(m.message);
     } else if (m.t === 'call.notes') {
       notesNotice(m.notes);
     } else if (m.t === 'call.peer') {
@@ -350,6 +370,7 @@
     cam.querySelector('.gc-ico').innerHTML = svg(G.camOff ? 'camoff' : 'cam');
     cam.querySelector('.gc-lbl').textContent = G.camOff ? 'Camera on' : 'Camera off';
     $('c-end').querySelector('.gc-ico').innerHTML = svg('end');
+    $('c-chat').querySelector('.gc-ico').innerHTML = svg('chat');
   }
   $('c-mic').onclick = () => {
     if (!G) return;
@@ -421,6 +442,7 @@
   function leave(quiet) {
     if (!G) return;
     G.gone = true;
+    chat.close();
     if (!quiet || (G.ws && G.ws.readyState === 1)) send({ t: 'call.leave', channel_id: G.cid });
     for (const pid of [...G.peers.keys()]) drop(pid);
     G.stream.getTracks().forEach((t) => t.stop());

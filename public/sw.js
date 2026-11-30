@@ -1,8 +1,8 @@
 /* Astute Nexa service worker: makes Nexa installable and keeps the app shell
    available offline. Your files and messages always come live from the server. */
 'use strict';
-const CACHE = 'nexa-shell-v8';
-const SHELL = ['/', '/index.html', '/css/nexa.css', '/css/fonts.css', '/manifest.webmanifest', '/icons/icon.svg', '/shared/formula.js', '/shared/themes.js', '/shared/fonts.js', '/shared/emoji.js', '/shared/callmedia.js', '/shared/callnet.js',
+const CACHE = 'nexa-shell-v9';
+const SHELL = ['/', '/index.html', '/css/nexa.css', '/css/fonts.css', '/manifest.webmanifest', '/icons/icon.svg', '/shared/formula.js', '/shared/themes.js', '/shared/fonts.js', '/shared/emoji.js', '/shared/callmedia.js', '/shared/callnet.js', '/shared/callchat.js',
   ...['core', 'pro', 'auth', 'shell', 'editor-common', 'write', 'grid', 'deck', 'huddle', 'relay', 'cadence', 'vault', 'admin', 'claude', 'main'].map((n) => `/js/${n}.js`)];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });

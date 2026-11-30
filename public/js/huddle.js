@@ -288,6 +288,7 @@
   // after leaving a call, can still read as busy, so a busy device is tried once more. When the
   // microphone still won't start, you join listening only instead of not at all.
   const CM = window.NexaCallMedia;
+  const CC = window.NexaCallChat;
   async function getMedia(video) {
     if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       toast('Calls only work on a secure https address. Open Nexa from its https link and try again.', 'bad');
@@ -331,11 +332,23 @@
         h('div', { class: 'call-bar' }, micB, camB, navigator.mediaDevices.getDisplayMedia ? shareB : null, btn('hand', 'Raise hand', () => { C.hand = !C.hand; this.state(); toast(C.hand ? 'Hand raised' : 'Hand lowered'); }),
           window.MediaRecorder && navigator.mediaDevices.getDisplayMedia ? (C.recB = h('button', { class: 'btn', title: Nexa.pro.isPro() ? 'Record this call' : 'Recording calls is part of Pro', 'aria-label': 'Record', onclick: () => this.toggleRecord() }, icon('play', 18), 'Record')) : null,
           (C.notesB = h('button', { class: 'btn', title: 'Take call notes', 'aria-label': 'Call notes', onclick: () => this.toggleNotes() }, icon('edit', 18), 'Notes')),
+          (C.chatB = h('button', { class: 'btn chat-btn', title: 'Chat with everyone in this call', 'aria-label': 'Chat', 'aria-expanded': 'false', onclick: () => { C.el.classList.remove('mini'); C.chat.toggle(); } }, icon('chat', 18), 'Chat', C.chatN = h('span', { class: 'chat-n', hidden: true }))),
           h('button', { class: 'btn invite', title: 'Invite someone to this call', onclick: () => this.invite(cid) }, icon('link', 18), 'Invite'), h('button', { class: 'btn leave', onclick: () => this.leave() }, icon('phone', 18), 'Leave')));
       C.el.querySelector('.row').insertBefore(C.clockEl = h('span', { class: 'muted small', style: { marginLeft: '8px' } }), C.el.querySelector('.row .grow'));
       C.el.querySelector('.row').insertBefore(C.recEl = h('span', { class: 'pill', hidden: true, style: { marginLeft: '8px', background: '#e5484d', color: '#fff' } }), C.el.querySelector('.row .grow'));
       C.notesBar = h('div', { class: 'notes-bar', hidden: true, role: 'status' });
       C.el.insertBefore(C.notesBar, grid);
+      // chat inside the call, for everyone in it, guests too (shared/callchat.js)
+      C.chat = CC.mount(document, {
+        me: () => Nexa.state.user && Nexa.state.user.id,
+        send: (text) => {
+          if (!C || !C.live) { toast('Reconnecting to the call. Send it again in a moment.', 'bad'); return false; }
+          Nexa.rt.send({ t: 'call.chat', channel_id: C.cid, text }); return true;
+        },
+        onUnread: (n) => { if (!C || !C.chatN) return; C.chatN.hidden = !n; C.chatN.textContent = n > 99 ? '99+' : String(n); C.chatB.setAttribute('aria-label', n ? `Chat, ${n} new` : 'Chat'); },
+        onOpen: (open) => { if (C && C.chatB) { C.chatB.classList.toggle('on', open); C.chatB.setAttribute('aria-expanded', String(open)); } },
+      });
+      C.el.append(C.chat.el);
       Object.assign(C, { grid, micB, camB, shareB });
       document.body.append(C.el);
       this.tile('me', 'You', stream, true);
@@ -347,6 +360,7 @@
           if (S && S.id === cid) drawCallBadge(m.participants);
           this.clock(m.endsAt); this.recBadge(m.recording || []);
           C.notesAllowed = !!m.notes_allowed; this.notesState(m.notes || null);
+          C.chat.add(m.chat || []);
           // anyone we still hold who left while we were offline is gone
           for (const pid of [...C.peers.keys()]) if (!m.peers.includes(pid)) this.drop(pid);
           // (re)connect to everyone in the call: after a dropped connection both sides start fresh
@@ -361,6 +375,7 @@
         Nexa.rt.on('call.notes', (m) => { if (C && m.channel_id === cid) this.notesState(m.notes || null); }),
         Nexa.rt.on('call.error', (m) => { if (C && m.channel_id === cid) { toast(m.error, 'bad'); if (C.rec) this.stopRecord(true); } }),
         Nexa.rt.on('call.signal', (m) => { if (C && m.channel_id === cid) this.signal(m); }),
+        Nexa.rt.on('call.chat', (m) => { if (C && m.channel_id === cid && m.message) C.chat.add(m.message); }),
         Nexa.rt.on('call.state', (m) => { if (!C || m.channel_id !== cid) return; const t = C.grid.querySelector(`[data-peer="${m.user_id}"] .name`); if (t) t.textContent = `${t.dataset.n}${m.muted ? ' 🔇' : ''}${m.hand ? ' ✋' : ''}`; }),
         Nexa.rt.on('disconnected', () => { if (!C) return; C.live = false; const c = C.el.querySelector('[data-count]'); if (c) c.textContent = ' · reconnecting…'; }),
         Nexa.rt.on('connected', () => { if (C) { Nexa.rt.send({ t: 'call.join', channel_id: cid }); this.state(); } }),
