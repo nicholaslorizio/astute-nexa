@@ -34,13 +34,18 @@
   }
   // Google and Apple buttons appear only when the server has them switched on.
   const SSO_NAMES = { google: 'Continue with Google', apple: 'Continue with Apple' };
+  // The workspace's own single sign-on (OpenID Connect), when an owner has set it up.
   function ssoButtons(extra) {
     const list = (Nexa.state.sso || []).filter((p) => SSO_NAMES[p]);
-    if (!list.length) return null;
+    const ws = Nexa.state.workspaceSso;
+    if (!list.length && !ws) return null;
     const q = new URLSearchParams(extra || {}).toString();
+    const wsQ = extra && extra.invite ? '?' + new URLSearchParams({ invite: extra.invite }).toString() : '';
     return h('div', { class: 'col', style: { gap: '8px' } },
+      ws ? h('a', { class: 'btn primary big', href: ws.start + wsQ }, `Sign in with ${ws.label}`) : null,
       list.map((p) => h('a', { class: 'btn big', href: `/sso/${p}/start${q ? '?' + q : ''}` }, SSO_NAMES[p])),
-      h('p', { class: 'muted small', style: { textAlign: 'center', margin: '2px 0' } }, 'or use your email'));
+      h('p', { class: 'muted small', style: { textAlign: 'center', margin: '2px 0' } },
+        ws && ws.required ? `People with ${ws.domains.map((d) => '@' + d).join(', ')} email sign in with ${ws.label}. Others use their email.` : 'or use your email'));
   }
   const otherWorkspace = () => (Nexa.state.cloud ? h('p', { class: 'auth-foot' }, h('a', { href: '/w/' }, 'Open a different workspace')) : null);
   function submitter(form, fn) {

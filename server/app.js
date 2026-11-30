@@ -23,6 +23,7 @@ const { attachAdmin } = require('./admin');
 const { attachMcp } = require('./mcp');
 const { attachCallNotes } = require('./callnotes');
 const { attachMailDomains } = require('./mail-domains');
+const { attachDirectory } = require('./directory');
 
 const KINDS = ['doc', 'sheet', 'deck', 'folder', 'upload'];
 const MAX_CONTENT = 25 * 1024 * 1024; // 25 MB per file
@@ -34,6 +35,9 @@ const bad = (msg) => new HttpError(400, msg);
 
 function createServer(opts = {}) {
   let vault = null;
+  let directory = null; // directory sync and single sign-on (server/directory.js), attached further down
+  const ssoRequired = (email, role) => !!(directory && directory.ssoRequired(email, role));
+  const ssoOnly = () => new HttpError(403, `This workspace signs in with ${directory.ssoLabel()}. Use the Sign in with ${directory.ssoLabel()} button.`);
   let plan = null; // set once the meta helpers exist, below
   let brand = () => null;
   const maxUpload = opts.maxUpload || 100 * 1024 * 1024; // uploads to Vault, 100 MB unless set
@@ -90,7 +94,7 @@ function createServer(opts = {}) {
   app.get('/api/state', (req, res) => {
     res.json({ setupNeeded: userCount() === 0, workspace: workspaceName(), user: publicUser(req.user), sourceUrl: SOURCE_URL, version: PKG.version,
       linkBase, sso: opts.ssoProviders || [], cloud: opts.cloud || null, onlineCalls: opts.onlineCalls || null,
-      plan: req.user ? plan.features() : null, brand: brand(), update: require('./updater').publicStatus() });
+      plan: req.user ? plan.features() : null, brand: brand(), workspaceSso: directory ? directory.publicInfo() : null, update: require('./updater').publicStatus() });
   });
 
   app.post('/api/setup', wrap(async (req, res) => {
@@ -127,6 +131,7 @@ function createServer(opts = {}) {
       audit(req, 'auth.login_failed', null, { email: String(email || '').slice(0, 120) });
       throw new HttpError(401, 'Email or password is wrong.');
     }
+    if (ssoRequired(u.email, u.role)) throw ssoOnly(); // owners keep their password, so a broken setup can't lock everyone out
     const token = auth.createSession(u.id, req.get('user-agent'));
     req.user = u;
     audit(req, 'auth.login', u.id);
@@ -196,6 +201,7 @@ function createServer(opts = {}) {
       const inv = one('SELECT * FROM invites WHERE token_hash = ?', th);
       if (!inv || inv.used_at || inv.expires_at < Date.now()) throw new HttpError(404, 'This invite link is not valid any more.');
       if (one('SELECT id FROM users WHERE email = ?', inv.email)) throw new HttpError(409, 'That person already has an account.');
+      if (ssoRequired(inv.email, inv.role)) throw ssoOnly();
       run('INSERT INTO users (id, email, name, pass_hash, role, created_at) VALUES (?,?,?,?,?,?)', uid, inv.email, plainText(name, 80).trim(), A.hashPassword(password), inv.role, Date.now());
       run('UPDATE invites SET used_at = ? WHERE token_hash = ?', Date.now(), th);
       if (inv.role !== 'guest') {
@@ -665,6 +671,7 @@ function createServer(opts = {}) {
     if (domain && !String(email).toLowerCase().endsWith('@' + domain)) throw bad(`Use your @${domain} email to join this workspace.`);
     if (!name || !String(name).trim()) throw bad('Enter your name.');
     const p = A.passwordProblem(password); if (p) throw bad(p);
+    if (ssoRequired(email, 'member')) throw ssoOnly();
     const uid = A.id('u');
     tx(() => {
       if (one('SELECT id FROM users WHERE email = ?', email.trim())) throw new HttpError(409, 'That email already has an account. Sign in instead.');
@@ -746,9 +753,13 @@ function createServer(opts = {}) {
   attachAdmin({ store, auth, audit, HttpError, app, plan, isRemoved });
   attachMcp({ store, auth, audit, HttpError, app, plan, filePerm, huddle, linkBase, workspaceName, getMeta, setMeta, callNotes });
   attachPro({ store, auth, audit, HttpError, app, wrap, plan, getMeta, setMeta, huddle, vault, plainText, insertFile, maxUpload, ai: opts.ai || null, stock: opts.stock || {} });
-  attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkBase, workspaceName, loginLimit,
+  const account = attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkBase, workspaceName, loginLimit,
     deleteWorkspace: opts.deleteWorkspace || null, cloudName: opts.cloud ? opts.cloud.name : null,
     onPaidPlan: () => getMeta('plan') === 'pro' && !!getMeta('stripe_customer') });
+  // Pro: directory sync (SCIM) and single sign-on (OpenID Connect) with any identity provider
+  directory = attachDirectory({ store, auth, audit, HttpError, app, wrap, plan, getMeta, setMeta, huddle, plainText, linkBase,
+    removePerson: account.removePerson, isRemoved: account.isRemoved, publicUrl: opts.publicUrl || null, secureCookies: !!opts.secureCookies,
+    secretKey: opts.secretKey || null, fetch: opts.oidcFetch || null, insecure: !!opts.oidcInsecure });
 
   // ---------- Google or Apple sign-in ----------
   // The cloud host checks the provider's answer, then calls this with a verified email.
@@ -778,6 +789,7 @@ function createServer(opts = {}) {
       fake.user = { id: uid }; audit(fake, 'workspace.setup', uid, { via: 'sso' });
     } else {
       const u = one('SELECT * FROM users WHERE email = ?', email);
+      if (ssoRequired(email, u ? u.role : invite ? (one('SELECT role FROM invites WHERE token_hash = ?', A.sha256(String(invite))) || {}).role : 'member')) throw ssoOnly();
       if (u) {
         if (u.status !== 'active') throw new HttpError(403, 'This account is turned off. Ask an admin.');
         uid = u.id;

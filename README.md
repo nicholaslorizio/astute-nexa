@@ -113,7 +113,7 @@ Both have Google and Apple sign-in ready to switch on.
 
 Nexa can sell a **Pro** plan to each workspace, paid by card through Stripe Checkout. It stays off until you add two Stripe keys. Steps, including where to paste the keys in Render and how to test with Stripe's test card first: [deploy/STRIPE.md](deploy/STRIPE.md).
 
-Pro adds 100 GB of storage, 16-person calls with no time limit and recording, a searchable activity log with CSV export, named versions, your logo and colors, more fonts, stock images, Claude, and email on your own domain (`name@yourcompany.com`). Free stays free, with 8-person calls of up to 60 minutes. What each perk does and the settings for it: [deploy/PRO.md](deploy/PRO.md).
+Pro adds 100 GB of storage, 16-person calls with no time limit and recording, a searchable activity log with CSV export, named versions, your logo and colors, more fonts, stock images, Claude, email on your own domain (`name@yourcompany.com`), and single sign-on and directory sync with your company's identity provider. Free stays free, with 8-person calls of up to 60 minutes. What each perk does and the settings for it: [deploy/PRO.md](deploy/PRO.md).
 
 ### Email to outside addresses
 
@@ -209,7 +209,8 @@ Set these as environment variables before you start Nexa. All are optional.
 | `NEXA_QUOTA_GB` | none | Storage limit for each person. |
 | `NEXA_SOURCE_URL` | this repo | The source code link shown in the app, which the AGPL asks you to offer. Point it at your copy if you change the code. |
 | `NEXA_CLOUD` | off | Set to `1` to host many workspaces on one server, each opened at `/w/<name>`. |
-| `NEXA_PUBLIC_URL` | none | The site's `https://` address, needed for Google and Apple sign-in. |
+| `NEXA_PUBLIC_URL` | none | The site's `https://` address, needed for Google and Apple sign-in, and used for a workspace's own single sign-on. |
+| `NEXA_SECRET_KEY` | made in `NEXA_DATA` on a self-hosted server | A long random value that locks single sign-on client secrets. Needed on the cloud host and hosted servers. Keep it the same once set. See [deploy/DIRECTORY.md](deploy/DIRECTORY.md). |
 | `NEXA_MAX_WORKSPACES` | `100` | With `NEXA_CLOUD`, the most workspaces the server will hold. |
 | `NEXA_WORKSPACE_GB` | `1` | With `NEXA_CLOUD`, storage for each workspace. |
 | `NEXA_GOOGLE_CLIENT_ID`, `NEXA_GOOGLE_CLIENT_SECRET` | none | Turn on Continue with Google. |

@@ -102,6 +102,8 @@ function start({ open = false } = {}) {
     quotaBytes: (+process.env.NEXA_QUOTA_GB || 0) * 1024 ** 3,
     onlineCalls: onlineCallsUrl(host),
     billing,
+    publicUrl: process.env.NEXA_PUBLIC_URL || '',
+    secretKey: secretKeyFor(dataDir),
   });
   if (updater.enabled()) updater.watch({ dataDir, baseDir: process.env.NEXA_APP_BASE || ownDir, version: PKG_VERSION });
   server.listen(port, host, () => {
@@ -115,6 +117,23 @@ function start({ open = false } = {}) {
 // Nexa that only this computer can reach (the desktop app, or HOST=127.0.0.1) can't call anyone else,
 // so its call buttons open the free online version instead. NEXA_ONLINE_URL=off turns that off.
 const DEFAULT_ONLINE = 'https://astute-nexa.onrender.com';
+/**
+ * The key that locks single sign-on client secrets: NEXA_SECRET_KEY, or on a self-hosted server a random key kept
+ * in the data folder (made the first time). Returns null when neither is possible.
+ */
+function secretKeyFor(dataDir, env = process.env) {
+  if (String(env.NEXA_SECRET_KEY || '').trim()) return env.NEXA_SECRET_KEY.trim();
+  const fs = require('node:fs');
+  const file = path.join(dataDir, 'secret.key');
+  try { return fs.readFileSync(file, 'utf8').trim() || null; } catch { /* not made yet */ }
+  try {
+    fs.mkdirSync(dataDir, { recursive: true });
+    const k = require('node:crypto').randomBytes(32).toString('base64url');
+    fs.writeFileSync(file, k + '\n', { mode: 0o600, flag: 'wx' });
+    return k;
+  } catch { try { return fs.readFileSync(file, 'utf8').trim() || null; } catch { return null; } }
+}
+
 function onlineCallsUrl(host, env = process.env) {
   const v = env.NEXA_ONLINE_URL;
   if (v === 'off' || v === '0') return null;
@@ -139,6 +158,7 @@ function startCloud({ port, host, dataDir, billing }) {
     }
   };
   const ready = store ? restore() : Promise.resolve();
+  if (!String(process.env.NEXA_SECRET_KEY || '').trim()) console.log('Single sign-on: set NEXA_SECRET_KEY so workspaces can save their sign-in settings (see deploy/DIRECTORY.md).');
   return ready.then(() => {
     const cloud = createCloud({
       dataDir,
@@ -151,6 +171,8 @@ function startCloud({ port, host, dataDir, billing }) {
       ...(process.env.NEXA_MIN_FREE_MB ? { minFreeBytes: +process.env.NEXA_MIN_FREE_MB * 1024 * 1024 } : {}),
       providers: providersFromEnv(),
       billing,
+      // locks single sign-on client secrets; the cloud backs workspaces up to GitHub, so the key lives only in the environment
+      secretKey: process.env.NEXA_SECRET_KEY || null,
       ...servicesFromEnv(),
     });
     const { server } = cloud;
@@ -178,4 +200,4 @@ function openBrowser(url) {
 }
 
 if (require.main === module) start({ open: process.env.NEXA_OPEN === '1' });
-module.exports = { onlineCallsUrl, start, servicesFromEnv, settingWarnings };
+module.exports = { onlineCallsUrl, start, servicesFromEnv, settingWarnings, secretKeyFor };

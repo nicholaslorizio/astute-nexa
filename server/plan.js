@@ -69,7 +69,7 @@ function policyToRoles(key, v) {
   return { admin: true, member: v === 'everyone', guest: v === 'everyone' };
 }
 
-const PRO_FEATURES = ['storage', 'calls', 'recording', 'audit_export', 'named_versions', 'branding', 'fonts', 'stock_images', 'ai'];
+const PRO_FEATURES = ['storage', 'calls', 'recording', 'audit_export', 'named_versions', 'branding', 'fonts', 'stock_images', 'ai', 'sso', 'directory_sync'];
 
 /**
  * @param {object} o
