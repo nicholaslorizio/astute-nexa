@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { startServer, setupOwner, addUser, PW } = require('./helpers');
-const { proxyHops } = require('../server/index');
+const { proxyHops } = require('../server/proxy');
 
 const NEW_PW = 'a brand new passphrase 7';
 const idOf = async (c, email) => (await c.get('/api/users')).body.users.find((u) => u.email === email).id;

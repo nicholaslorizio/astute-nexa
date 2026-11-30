@@ -3,6 +3,7 @@
 const path = require('node:path');
 const os = require('node:os');
 const { createServer } = require('./app');
+const { proxyHops } = require('./proxy');
 
 function start({ open = false } = {}) {
   const port = +(process.env.PORT || 4580);
@@ -73,14 +74,6 @@ function startCloud({ port, host, dataDir }) {
   }).catch((e) => { console.error('Astute Nexa could not start: ' + e.message); process.exit(1); });
 }
 
-// How many proxies sit in front of the server. NEXA_PROXY_HOPS sets it; NEXA_TRUST_PROXY=1 alone means 1,
-// except on Render, where Cloudflare and Render's own proxy make 2 (Render sets RENDER=true).
-function proxyHops(env = process.env) {
-  if (+env.NEXA_PROXY_HOPS > 0) return Math.floor(+env.NEXA_PROXY_HOPS);
-  if (env.NEXA_TRUST_PROXY !== '1') return 0;
-  return env.RENDER === 'true' ? 2 : 1;
-}
-
 function openBrowser(url) {
   const { spawn } = require('node:child_process');
   const cmd = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
@@ -88,4 +81,4 @@ function openBrowser(url) {
 }
 
 if (require.main === module) start({ open: process.env.NEXA_OPEN === '1' });
-module.exports = { start, proxyHops };
+module.exports = { start };
