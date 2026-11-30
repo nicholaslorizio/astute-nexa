@@ -26,12 +26,24 @@ function limitsFromEnv(env = process.env) {
       mailPerDay: num(env.NEXA_MAIL_PER_DAY_PRO, 300),
       aiPerDay: num(env.NEXA_AI_DAILY_LIMIT, 100),
     },
+    // Enterprise: Pro plus higher limits, on only once the server marks the workspace set up (server/enterprise.js)
+    enterprise: {
+      callPeople: num(env.NEXA_ENTERPRISE_CALL_PEOPLE, 50),
+      callMinutes: 0,
+      versionsKept: 1000,
+      mailPerDay: num(env.NEXA_MAIL_PER_DAY_ENTERPRISE, 2000),
+      aiPerDay: num(env.NEXA_ENTERPRISE_AI_DAILY_LIMIT, 500),
+    },
   };
 }
 
 /** Pro storage per workspace: NEXA_PRO_WORKSPACE_GB, or 100 GB when it isn't set. */
 function proStorageBytes(env = process.env) {
   return num(env.NEXA_PRO_WORKSPACE_GB, 100) * GB;
+}
+/** Enterprise storage per workspace: NEXA_ENTERPRISE_WORKSPACE_GB, or 1,000 GB when it isn't set. */
+function enterpriseStorageBytes(env = process.env) {
+  return num(env.NEXA_ENTERPRISE_WORKSPACE_GB, 1000) * GB;
 }
 
 // Who may do what. Owners can always do everything; for every other role an owner ticks what it may do
@@ -80,10 +92,11 @@ const PRO_FEATURES = ['storage', 'calls', 'recording', 'audit_export', 'named_ve
  * @param {boolean} [o.aiReady]   an Anthropic key is set
  * @param {boolean} [o.stockReady] stock image search is reachable
  */
-function createPlan({ getMeta, setMeta, enforced, limits = limitsFromEnv(), aiReady = false, stockReady = true }) {
+function createPlan({ getMeta, setMeta, enforced, limits = limitsFromEnv(), aiReady = false, stockReady = true, enterprise = () => false }) {
   const isPro = () => !enforced || getMeta('plan') === 'pro';
   const name = () => (isPro() ? 'pro' : 'free');
-  const lim = () => (isPro() ? limits.pro : limits.free);
+  // enterprise() is true once a paid Enterprise workspace is marked set up; until then it has Pro limits
+  const lim = () => (isPro() ? (enforced && enterprise() && limits.enterprise ? limits.enterprise : limits.pro) : limits.free);
   // role -> permission -> allowed, for admin, member and guest
   function roleMatrix() {
     const out = defaultMatrix();
@@ -149,4 +162,4 @@ function needsPro(HttpError, what) {
   return new HttpError(402, `${what} is part of Nexa Pro. An owner can upgrade in People, under Plan.`);
 }
 
-module.exports = { createPlan, limitsFromEnv, proStorageBytes, needsPro, POLICY_DEFAULTS, POLICY_CHOICES, PRO_FEATURES, PERMISSIONS, PERM_ROLES };
+module.exports = { createPlan, limitsFromEnv, proStorageBytes, enterpriseStorageBytes, needsPro, POLICY_DEFAULTS, POLICY_CHOICES, PRO_FEATURES, PERMISSIONS, PERM_ROLES };

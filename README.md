@@ -115,6 +115,8 @@ Nexa can sell a **Pro** plan to each workspace, paid by card through Stripe Chec
 
 Pro adds 100 GB of storage, 16-person calls with no time limit and recording, a searchable activity log with CSV export, named versions, your logo and colors, more fonts, stock images, Claude, email on your own domain (`name@yourcompany.com`), and single sign-on and directory sync with your company's identity provider. Free stays free, with 8-person calls of up to 60 minutes. What each perk does and the settings for it: [deploy/PRO.md](deploy/PRO.md).
 
+**Enterprise** is for large organizations: the owner picks a seat count and pays on the same checkout, sees that the workspace is set up within 2 business days, and you get an email to upgrade hosting first. Higher limits (1,000 GB of storage, 50-person calls and more) turn on once you mark the workspace set up. Steps and settings: [deploy/ENTERPRISE.md](deploy/ENTERPRISE.md).
+
 ### Email to outside addresses
 
 Relay can send to and receive from any email address, on Free and Pro, with free services and no domain of your own: Brevo to send (its web API works on Render's free plan, which blocks mail ports), and CloudMailin or Postmark to receive. On Pro, a workspace can also send and receive as `name@yourcompany.com` after adding a few DNS records from the admin console. Steps: [deploy/MAIL.md](deploy/MAIL.md).
@@ -237,6 +239,8 @@ Set these as environment variables before you start Nexa. All are optional.
 | `NEXA_TURN_URLS`, `NEXA_TURN_USERNAME`, `NEXA_TURN_CREDENTIAL` | none | Any other TURN server, with a fixed login. Use `NEXA_TURN_SECRET` instead of the user name and password for coturn's `use-auth-secret`. |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | none | Turn on card payments for the Pro plan. Use test keys (`sk_test_...`) first. See [deploy/STRIPE.md](deploy/STRIPE.md). |
 | `NEXA_PRO_PRICE_USD`, `NEXA_PRO_INTERVAL`, `NEXA_PRO_NAME` | `10`, `month`, `Astute Nexa Pro` | Price per seat, billing period and name of the Pro plan. |
+| `NEXA_SALES_EMAIL` | none | Turns on Enterprise (with card payments): where its setup alerts go, and the Contact us address. See [deploy/ENTERPRISE.md](deploy/ENTERPRISE.md). |
+| `NEXA_ENTERPRISE_READY` | none | Enterprise workspaces whose hosting is upgraded, so their higher limits are on: names on the cloud host, or `1` for one workspace. Other Enterprise settings are in [deploy/ENTERPRISE.md](deploy/ENTERPRISE.md). |
 | `NEXA_PRO_PRICE_ID` | none | Use a price made in Stripe (`price_...`) instead of the three settings above. |
 | `NEXA_PRO_WORKSPACE_GB` | `100` | Storage for a Pro workspace in place of `NEXA_WORKSPACE_GB`. |
 | `NEXA_FREE_CALL_PEOPLE`, `NEXA_FREE_CALL_MINUTES`, `NEXA_PRO_CALL_PEOPLE` | `8`, `60`, `16` | Call size and length on Free, and call size on Pro. `0` minutes means no limit. |

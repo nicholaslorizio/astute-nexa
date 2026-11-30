@@ -58,6 +58,10 @@ function servicesFromEnv(env = process.env) {
     mailDomainApi: String(env.NEXA_BREVO_API_KEY || '').trim() ? require('./mail-domains').createBrevoDomains(String(env.NEXA_BREVO_API_KEY).trim()) : null,
     ai: env.ANTHROPIC_API_KEY ? { apiKey: env.ANTHROPIC_API_KEY.trim(), model: env.NEXA_AI_MODEL || 'claude-opus-5-5' } : null,
     stock: { pexelsKey: env.NEXA_PEXELS_API_KEY || '' },
+    // Enterprise (server/enterprise.js): the setup alert and "Contact us" go to NEXA_SALES_EMAIL, and unset keeps
+    // Enterprise off; NEXA_ENTERPRISE_READY names the workspaces whose hosting is upgraded, so their limits go up
+    salesEmail: String(env.NEXA_SALES_EMAIL || '').trim() || null,
+    enterpriseReady: require('./enterprise').readyListFrom(env.NEXA_ENTERPRISE_READY),
   };
 }
 
@@ -90,6 +94,9 @@ function start({ open = false } = {}) {
   const svc = servicesFromEnv();
   console.log(`Outside email: sending ${svc.mailVia ? `on (${svc.mailVia === 'brevo' ? 'Brevo' : 'SMTP'})` : 'off'}, receiving ${svc.inbound ? 'on' : 'off'}. Claude AI ${svc.ai ? 'on' : 'off'}.`);
   for (const w of settingWarnings()) console.log(w);
+  if (svc.salesEmail && !require('./enterprise').salesEmailFrom(svc.salesEmail)) console.log('Enterprise: NEXA_SALES_EMAIL should be one email address, so Enterprise stays off.');
+  else if (svc.salesEmail && !billing) console.log('Enterprise: NEXA_SALES_EMAIL is set, but card payments are off, so Enterprise stays off.');
+  else if (svc.salesEmail && !svc.mailVia) console.log('Enterprise: outside email is off, so setup alerts go to this log instead of NEXA_SALES_EMAIL.');
   if (svc.mailVia === 'brevo' && !svc.smtpFrom) console.log('Outside email: set NEXA_MAIL_FROM to the sender address you verified in Brevo, or Brevo will refuse the mail.');
   if (svc.mailVia === 'smtp' && process.env.RENDER && !process.env.NEXA_SMTP_OK) console.log("Outside email: Render's free plan blocks mail ports, so SMTP may time out there. Use NEXA_BREVO_API_KEY instead (see deploy/MAIL.md).");
   if (process.env.NEXA_CLOUD === '1') return startCloud({ port, host, dataDir, billing });

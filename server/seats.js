@@ -28,6 +28,10 @@ function createSeats({ one, getMeta, setMeta, billing, B, audit, quiet }) {
     return { people, claude, total: Math.max(1, people + claude) };
   }
   const perSeat = () => getMeta('plan') === 'pro' && getMeta('billing_mode') === 'seat' && !!getMeta('stripe_subscription');
+  // Enterprise buys a seat count up front: the bill never drops below it, and seats up to it cost nothing more
+  const committed = () => (getMeta('enterprise') === '1' ? +getMeta('enterprise_seats') || 0 : 0);
+  /** Seats the subscription should pay for: the count, or the Enterprise seats bought when that is more. */
+  const billedFor = (total = counts().total) => Math.max(total, committed());
 
   let running = null, again = false;
   /** Brings the subscription's quantity in line with the count. Safe to call often: it only calls Stripe when the count moved. */
@@ -39,7 +43,7 @@ function createSeats({ one, getMeta, setMeta, billing, B, audit, quiet }) {
       let out = null;
       do {
         again = false;
-        const want = counts().total;
+        const want = billedFor();
         if (String(want) === getMeta('seats_billed')) continue;
         const sub = getMeta('stripe_subscription');
         try {
@@ -65,9 +69,10 @@ function createSeats({ one, getMeta, setMeta, billing, B, audit, quiet }) {
   /** What one seat costs, or null when the workspace isn't billed per seat. cents is null when a Stripe price id sets it. */
   function price() {
     const cfg = billing();
-    return cfg && perSeat() ? { cents: cfg.priceId ? null : cfg.priceCents, interval: cfg.interval } : null;
+    const priceId = getMeta('enterprise') === '1' ? cfg && (cfg.enterprisePriceId || cfg.priceId) : cfg && cfg.priceId;
+    return cfg && perSeat() ? { cents: priceId ? null : cfg.priceCents, interval: cfg.interval } : null;
   }
-  return { counts, perSeat, price, sync };
+  return { counts, perSeat, price, sync, committed, billedFor };
 }
 
 module.exports = { createSeats };
