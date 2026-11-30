@@ -74,12 +74,27 @@
           h('div', { class: 'muted small ellipsis' }, 'To: ' + m.to.join(', ') + (m.cc.length ? ' · Cc: ' + m.cc.join(', ') : ''))),
           h('span', { class: 'muted small' }, new Date(m.created_at).toLocaleString()),
           m.external_status === 'failed' ? h('span', { class: 'pill', style: { color: 'var(--bad)' } }, 'Not delivered outside') : null),
-        h('div', { class: 'content', html: m.body_html }),
+        mailBody(m.body_html),
         m.attachments.length ? h('div', { class: 'row', style: { padding: '0 16px 14px', flexWrap: 'wrap' } }, m.attachments.map((f) => h('a', { class: 'file-chip', href: fileRoute(f), target: f.kind === 'upload' ? '_blank' : null }, fileIcon(f), h('div', {}, h('b', {}, f.title), h('div', { class: 'muted small' }, f.kind === 'upload' ? Nexa.fmtSize(f.size) : Nexa.appById(Nexa.KIND_APP[f.kind]).name))))) : null)),
       h('button', { class: 'btn', style: { marginTop: '4px' }, onclick: () => reply(last, last.to.length + last.cc.length > 1) }, icon('reply', 15), 'Write a reply'));
     $$('.item', R.list).forEach((i) => { if (i.dataset.thread === tid) i.classList.remove('unread'); });
     Nexa.refreshBadges();
     if (me) { /* read marks are done by the server on open */ }
+  }
+  // Pictures from other sites are held back until the reader asks for them, because loading one tells the sender the mail was opened, when, and from where.
+  function mailBody(html) {
+    // a <template> parses without loading anything, so hidden pictures are never fetched
+    const t = document.createElement('template'); t.innerHTML = html || '';
+    const outside = [...t.content.querySelectorAll('img')].filter((img) => {
+      try { return new URL(img.getAttribute('src') || '', location.href).origin !== location.origin; } catch { return true; }
+    });
+    outside.forEach((img) => { img.dataset.src = img.getAttribute('src') || ''; img.removeAttribute('src'); img.removeAttribute('srcset'); if (!img.alt) img.alt = 'Picture hidden'; });
+    const box = h('div', { class: 'content' }); box.append(t.content);
+    if (!outside.length) return box;
+    const bar = h('div', { class: 'row muted small', style: { padding: '8px 16px', gap: '8px', flexWrap: 'wrap', borderBottom: '1px solid var(--line)' } },
+      icon('image', 14), h('span', { class: 'grow' }, 'Pictures from outside this workspace are hidden, so the sender can\u2019t tell you opened this.'),
+      h('button', { class: 'btn ghost sm', type: 'button', onclick: () => { box.querySelectorAll('img[data-src]').forEach((img) => { if (/^https:\/\//i.test(img.dataset.src)) img.src = img.dataset.src; }); bar.remove(); } }, 'Show pictures'));
+    return h('div', {}, bar, box);
   }
   async function move(m, folder) { try { await api.patch('/api/mail/' + m.id, { folder, whole_thread: true }); toast(folder === 'trash' ? 'Moved to Trash' : folder === 'archive' ? 'Archived' : 'Moved to Inbox'); R.open = null; load(); } catch (e) { fail(e); } }
 

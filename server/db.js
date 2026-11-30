@@ -125,6 +125,15 @@ CREATE TABLE IF NOT EXISTS audit (
   ip TEXT
 );
 CREATE INDEX IF NOT EXISTS audit_at ON audit(at);
+-- one-time links an admin makes so someone can set a new password (only a hash of the link is kept)
+CREATE TABLE IF NOT EXISTS password_resets (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  used_at INTEGER
+);
 CREATE TABLE IF NOT EXISTS mail_messages (
   id TEXT PRIMARY KEY,
   thread_id TEXT NOT NULL,
@@ -187,6 +196,8 @@ function openDb(file) {
   // Columns added after the first release. Older workspace files get them here.
   const cols = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
   if (!cols('events').includes('tz')) db.exec('ALTER TABLE events ADD COLUMN tz TEXT');
+  // 1 once Google or Apple has confirmed the person owns the account's email
+  if (!cols('users').includes('email_checked')) db.exec('ALTER TABLE users ADD COLUMN email_checked INTEGER NOT NULL DEFAULT 0');
   const tx = (fn) => {
     db.exec('BEGIN');
     try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }

@@ -12,7 +12,7 @@ function start({ open = false } = {}) {
   const { server } = createServer({
     dbPath: path.join(dataDir, 'nexa.db'),
     secureCookies: process.env.NEXA_SECURE_COOKIES === '1',
-    trustProxy: process.env.NEXA_TRUST_PROXY === '1',
+    trustProxy: proxyHops(),
     smtpUrl: process.env.NEXA_SMTP_URL || null,
     smtpFrom: process.env.NEXA_SMTP_FROM || null,
     maxUpload: (+process.env.NEXA_MAX_UPLOAD_MB || 100) * 1024 * 1024,
@@ -48,7 +48,7 @@ function startCloud({ port, host, dataDir }) {
       dataDir,
       publicUrl: process.env.NEXA_PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '',
       secureCookies: process.env.NEXA_SECURE_COOKIES === '1',
-      trustProxy: process.env.NEXA_TRUST_PROXY === '1',
+      trustProxy: proxyHops(),
       maxWorkspaces: +process.env.NEXA_MAX_WORKSPACES || 100,
       workspaceQuotaBytes: (+process.env.NEXA_WORKSPACE_GB || 1) * 1024 ** 3,
       maxUpload: (+process.env.NEXA_MAX_UPLOAD_MB || 25) * 1024 * 1024,
@@ -73,6 +73,14 @@ function startCloud({ port, host, dataDir }) {
   }).catch((e) => { console.error('Astute Nexa could not start: ' + e.message); process.exit(1); });
 }
 
+// How many proxies sit in front of the server. NEXA_PROXY_HOPS sets it; NEXA_TRUST_PROXY=1 alone means 1,
+// except on Render, where Cloudflare and Render's own proxy make 2 (Render sets RENDER=true).
+function proxyHops(env = process.env) {
+  if (+env.NEXA_PROXY_HOPS > 0) return Math.floor(+env.NEXA_PROXY_HOPS);
+  if (env.NEXA_TRUST_PROXY !== '1') return 0;
+  return env.RENDER === 'true' ? 2 : 1;
+}
+
 function openBrowser(url) {
   const { spawn } = require('node:child_process');
   const cmd = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
@@ -80,4 +88,4 @@ function openBrowser(url) {
 }
 
 if (require.main === module) start({ open: process.env.NEXA_OPEN === '1' });
-module.exports = { start };
+module.exports = { start, proxyHops };

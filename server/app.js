@@ -14,6 +14,7 @@ const { deckToPptx, pptxToDeck } = require('./convert/pptx');
 const { attachHuddle } = require('./huddle');
 const { attachRelayCadence } = require('./relay-cadence');
 const { attachVault } = require('./vault');
+const { attachAccount, isRemoved } = require('./account');
 const seed = require('./seed');
 
 const KINDS = ['doc', 'sheet', 'deck', 'folder', 'upload'];
@@ -34,7 +35,8 @@ function createServer(opts = {}) {
   const loginLimit = A.rateLimiter(10, 15 * 60 * 1000);
   const app = express();
   app.disable('x-powered-by');
-  if (opts.trustProxy) app.set('trust proxy', 1);
+  // how many proxies sit in front of the server; on Render it's 2 (Cloudflare, then Render's own), see deploy/RENDER.md
+  if (opts.trustProxy) app.set('trust proxy', Number.isInteger(opts.trustProxy) ? opts.trustProxy : 1);
 
   const audit = (req, action, target, detail) => run('INSERT INTO audit (at, user_id, action, target, detail, ip) VALUES (?,?,?,?,?,?)',
     Date.now(), req.user ? req.user.id : null, action, target || null, detail ? JSON.stringify(detail).slice(0, 2000) : null, req.ip || null);
@@ -128,7 +130,8 @@ function createServer(opts = {}) {
     res.json({ ok: true });
   });
 
-  app.get('/api/me', auth.requireUser, (req, res) => res.json({ user: publicUser(req.user), workspace: workspaceName() }));
+  app.get('/api/me', auth.requireUser, (req, res) => res.json({ user: publicUser(req.user), workspace: workspaceName(),
+    hasPassword: one('SELECT pass_hash FROM users WHERE id = ?', req.user.id).pass_hash !== A.SSO_ONLY }));
   app.patch('/api/me', auth.requireUser, wrap(async (req, res) => {
     const { name, title, currentPassword, newPassword } = req.body || {};
     if (name !== undefined) { if (!String(name).trim()) throw bad('Name cannot be empty.'); run('UPDATE users SET name = ? WHERE id = ?', plainText(name, 80).trim(), req.user.id); }
@@ -148,7 +151,7 @@ function createServer(opts = {}) {
 
   // ---------- people & admin ----------
   app.get('/api/users', auth.requireUser, (req, res) => {
-    const rows = all('SELECT id, email, name, role, title, status, last_login, created_at FROM users ORDER BY name COLLATE NOCASE');
+    const rows = all('SELECT id, email, name, role, title, status, last_login, created_at FROM users ORDER BY name COLLATE NOCASE').filter((u) => !isRemoved(u));
     const admin = A.RANK[req.user.role] >= A.RANK.admin;
     res.json({ users: rows.filter((u) => admin || u.status === 'active').map((u) => (admin ? u : { id: u.id, email: u.email, name: u.name, role: u.role, title: u.title })) });
   });
@@ -606,6 +609,8 @@ function createServer(opts = {}) {
   const huddle = attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app, wrap, ice: opts.ice, linkBase, callLinks: opts.callLinks });
   attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, smtpUrl: opts.smtpUrl, smtpFrom: opts.smtpFrom });
   vault = attachVault({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, maxUpload, quotaBytes: opts.quotaBytes || 0, cleanContent, insertFile, meta, linkBase, workspaceQuotaBytes: opts.workspaceQuotaBytes || 0 });
+  attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkBase, workspaceName, loginLimit,
+    deleteWorkspace: opts.deleteWorkspace || null, cloudName: opts.cloud ? opts.cloud.name : null });
 
   // ---------- Google or Apple sign-in ----------
   // The cloud host checks the provider's answer, then calls this with a verified email.
@@ -625,7 +630,7 @@ function createServer(opts = {}) {
       tx(() => {
         if (userCount() > 0) throw new HttpError(409, 'This workspace is already set up.');
         run("INSERT OR REPLACE INTO meta (k, v) VALUES ('workspace', ?)", plainText(setup.workspace || (nm.split(/\s+/)[0] + '’s team'), 80));
-        run('INSERT INTO users (id, email, name, pass_hash, role, created_at) VALUES (?,?,?,?,?,?)', uid, email, nm, A.SSO_ONLY, 'owner', Date.now());
+        run('INSERT INTO users (id, email, name, pass_hash, role, created_at, email_checked) VALUES (?,?,?,?,?,?,1)', uid, email, nm, A.SSO_ONLY, 'owner', Date.now());
         run("INSERT OR REPLACE INTO meta (k, v) VALUES ('join_token', ?)", require('node:crypto').randomBytes(18).toString('base64url'));
         run("INSERT OR REPLACE INTO meta (k, v) VALUES ('join_enabled', '1')");
         run("INSERT OR REPLACE INTO meta (k, v) VALUES ('plan', 'free')");
@@ -638,7 +643,14 @@ function createServer(opts = {}) {
       if (u) {
         if (u.status !== 'active') throw new HttpError(403, 'This account is turned off. Ask an admin.');
         uid = u.id;
-        fake.user = { id: uid }; audit(fake, 'auth.login', uid, { via: 'sso' });
+        fake.user = { id: uid };
+        if (!u.email_checked) {
+          // Google or Apple has now confirmed who owns this email. Nobody checked it when the account was made
+          // with a password, so someone else may have made it first: their password and sign-ins stop working.
+          if (u.pass_hash !== A.SSO_ONLY) { run('UPDATE users SET pass_hash = ? WHERE id = ?', A.SSO_ONLY, uid); auth.destroyUserSessions(uid); audit(fake, 'auth.password_cleared_by_email_check', uid); }
+          run('UPDATE users SET email_checked = 1 WHERE id = ?', uid);
+        }
+        audit(fake, 'auth.login', uid, { via: 'sso' });
       } else if (invite) {
         const th = A.sha256(String(invite));
         uid = A.id('u');
@@ -646,7 +658,7 @@ function createServer(opts = {}) {
           const inv = one('SELECT * FROM invites WHERE token_hash = ?', th);
           if (!inv || inv.used_at || inv.expires_at < Date.now()) throw new HttpError(404, 'This invite link is not valid any more.');
           if (inv.email.toLowerCase() !== email.toLowerCase()) throw new HttpError(403, `This invite is for ${inv.email}. Sign in with that account.`);
-          run('INSERT INTO users (id, email, name, pass_hash, role, created_at) VALUES (?,?,?,?,?,?)', uid, inv.email, nm, A.SSO_ONLY, inv.role, Date.now());
+          run('INSERT INTO users (id, email, name, pass_hash, role, created_at, email_checked) VALUES (?,?,?,?,?,?,1)', uid, inv.email, nm, A.SSO_ONLY, inv.role, Date.now());
           run('UPDATE invites SET used_at = ? WHERE token_hash = ?', Date.now(), th);
           if (inv.role !== 'guest') addToChannels(uid, ['general']);
         });
@@ -657,7 +669,7 @@ function createServer(opts = {}) {
         if (domain && !email.toLowerCase().endsWith('@' + domain)) throw bad(`Use your @${domain} account to join this workspace.`);
         uid = A.id('u');
         tx(() => {
-          run('INSERT INTO users (id, email, name, pass_hash, role, created_at) VALUES (?,?,?,?,?,?)', uid, email, nm, A.SSO_ONLY, 'member', Date.now());
+          run('INSERT INTO users (id, email, name, pass_hash, role, created_at, email_checked) VALUES (?,?,?,?,?,?,1)', uid, email, nm, A.SSO_ONLY, 'member', Date.now());
           addToChannels(uid, ['general', 'random']);
         });
         fake.user = { id: uid }; audit(fake, 'user.joined_by_link', uid, { via: 'sso' });

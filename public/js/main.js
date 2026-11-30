@@ -2,7 +2,7 @@
 'use strict';
 (function () {
   const { api } = Nexa;
-  const PUBLIC = [/^\/join\/([\w-]+)/, /^\/invite\/([\w-]+)/];
+  const PUBLIC = [/^\/join\/([\w-]+)/, /^\/invite\/([\w-]+)/, /^\/reset\/([\w-]+)/];
 
   Nexa.boot = async function boot(force) {
     let s;
@@ -17,7 +17,10 @@
     const hash = location.hash.slice(1);
     const [, joinTok] = hash.match(PUBLIC[0]) || [];
     const [, inviteTok] = hash.match(PUBLIC[1]) || [];
+    const [, resetTok] = hash.match(PUBLIC[2]) || [];
     if (s.setupNeeded) return Nexa.auth.setup();
+    // a reset link opens the reset page even when someone else is signed in on this browser
+    if (resetTok) { Nexa.rt.close(); return Nexa.auth.reset(resetTok); }
     if (!s.user) {
       Nexa.rt.close();
       if (joinTok) return Nexa.auth.join(joinTok);
@@ -36,6 +39,7 @@
   Nexa.Router.add('/login', () => Nexa.router.go('#/home'));
   Nexa.Router.add('/join/:token', () => Nexa.router.go('#/home'));
   Nexa.Router.add('/invite/:token', () => Nexa.router.go('#/home'));
+  Nexa.Router.add('/reset/:token', () => Nexa.router.go('#/home'));
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     addEventListener('load', () => navigator.serviceWorker?.register?.('/sw.js')?.catch(() => {}));
