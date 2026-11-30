@@ -93,11 +93,15 @@
     const title = h('input', { class: 'input', value: u.title || '', placeholder: 'e.g. Operations lead' });
     const cur = h('input', { class: 'input', type: 'password', autocomplete: 'current-password' });
     const nw = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: 'Leave empty to keep it' });
-    modal({ title: 'Your profile', body: [
+    const { close } = modal({ title: 'Your profile', body: [
       h('div', { class: 'row' }, avatar(u, 'lg'), h('div', {}, h('b', {}, u.email), h('div', { class: 'muted small' }, 'Role: ' + u.role))),
       h('label', { class: 'field' }, 'Name', name), h('label', { class: 'field' }, 'Job title', title),
       h('div', { class: 'divider' }), h('b', {}, 'Change password'),
       h('label', { class: 'field' }, 'Current password', cur), h('label', { class: 'field' }, 'New password', nw),
+      h('div', { class: 'divider' }),
+      h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '8px' } },
+        h('button', { class: 'btn sm', type: 'button', onclick: () => { close(); deleteAccount(); } }, icon('trash', 14), 'Delete my account'),
+        Nexa.state.cloud && u.role === 'owner' ? h('button', { class: 'btn sm', type: 'button', onclick: () => { close(); deleteWorkspace(); } }, icon('trash', 14), 'Delete this workspace') : null),
     ], actions: [{ label: 'Cancel' }, { label: 'Save', kind: 'primary', submit: true, onClick: async () => {
       try {
         const body = { name: name.value, title: title.value };
@@ -107,6 +111,35 @@
       } catch (e) { fail(e); return false; }
     } }] });
   }
+
+  // Asks for the password (or, for Google and Apple accounts, the email) before something that can't be undone.
+  async function dangerBox({ title, text, okLabel, extra, run }) {
+    const me = await api.get('/api/me').catch(() => ({ hasPassword: true }));
+    const pw = me.hasPassword
+      ? h('input', { class: 'input', type: 'password', autocomplete: 'current-password', required: true })
+      : h('input', { class: 'input', type: 'email', required: true, placeholder: Nexa.state.user.email });
+    modal({ title, body: [h('p', { style: { margin: 0 } }, text), extra || null,
+      h('label', { class: 'field' }, me.hasPassword ? 'Your password' : 'Type your email to confirm', pw)],
+    actions: [{ label: 'Cancel' }, { label: okLabel, kind: 'danger', submit: true, onClick: async () => {
+      try { await run(me.hasPassword ? { password: pw.value } : { confirm: pw.value }); } catch (e) { fail(e); return false; }
+    } }] });
+  }
+  function signedOut(msg) { Nexa.rt.close(); Nexa.state.user = null; toast(msg); setTimeout(() => { location.hash = ''; location.href = Nexa.state.cloud ? '/cloud/' : '/'; }, 900); }
+  function deleteAccount() {
+    dangerBox({ title: 'Delete your account?', okLabel: 'Delete my account',
+      text: 'Your files, mail, calendar events and sign-ins in this workspace are deleted for good. Files other people shared with you stay theirs. Your past chat messages stay, shown as from a former member.',
+      run: async (b) => { await api('/api/me', { method: 'DELETE', body: b }); signedOut('Your account is deleted'); } });
+  }
+  function deleteWorkspace() {
+    const name = Nexa.state.cloud.name;
+    const typed = h('input', { class: 'input', required: true, autocomplete: 'off', autocapitalize: 'none', placeholder: name });
+    dangerBox({ title: 'Delete this whole workspace?', okLabel: 'Delete the workspace',
+      text: `Everything in ${Nexa.state.workspace} is deleted for good, for everyone: files, chat, mail, calendars and accounts. Its address, ${name}, becomes free for someone else. Download anything you want to keep first.`,
+      extra: h('label', { class: 'field' }, `Type ${name} to confirm`, typed),
+      run: async (b) => { await api.post('/api/workspace/delete', { ...b, name: typed.value }); signedOut('The workspace is deleted'); } });
+  }
+  // Opens the person's own mail app with a link filled in (this server can't send mail itself).
+  const mailLink = (to, subject, body) => 'mailto:' + encodeURIComponent(to || '') + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
 
   // ---------- search palette (Ctrl/Cmd+K) ----------
   function palette() {
@@ -229,7 +262,7 @@
             h('a', { class: 'btn', href: '#/people' }, icon('link', 16), 'Get the team link')) : null)),
       h('footer', { class: 'home-foot muted small' }, `Astute Nexa ${Nexa.state.version || ''} · Free software under AGPL-3.0`,
         Nexa.state.sourceUrl ? [' · ', h('a', { href: Nexa.state.sourceUrl, target: '_blank', rel: 'noopener' }, 'Source code')] : null,
-        Nexa.state.cloud ? [' · ', h('a', { href: '/w/' }, 'Switch workspace')] : null));
+        Nexa.state.cloud ? [' · ', h('a', { href: '/w/' }, 'Switch workspace'), ' · ', h('a', { href: '/cloud/privacy.html', target: '_blank', rel: 'noopener' }, 'Privacy'), ' · ', h('a', { href: '/cloud/terms.html', target: '_blank', rel: 'noopener' }, 'Terms')] : null));
     view.append(wrap);
     try {
       const r = await api.get('/api/files?view=recent');
@@ -281,6 +314,7 @@
           h('h3', {}, icon('link', 16), 'Team link', h('span', { class: 'grow' }), h('label', { class: 'check small' }, toggle, 'On')),
           h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Share this link in an email or chat. Anyone who opens it can make a member account with their name, email and a password.'),
           h('div', { class: 'copy-box' }, linkInput, h('button', { class: 'btn', onclick: () => copyText(link) }, icon('copy', 16), 'Copy'),
+            h('a', { class: 'btn', title: 'Open your own mail app with the link filled in', href: mailLink('', `Join ${Nexa.state.workspace} on Astute Nexa`, `Hi,\n\nJoin ${Nexa.state.workspace} on Astute Nexa for our docs, chat, video calls, mail and calendar. Make your account here:\n\n${link}\n`) }, icon('relay', 16), 'Email it'),
             me.role === 'owner' ? h('button', { class: 'btn', title: 'Make a new link and turn off the old one', onclick: async () => {
               if (!(await confirmBox('Make a new team link?', 'The old link will stop working right away.', 'Make new link'))) return;
               await api.patch('/api/settings', { new_join_link: true }); people();
@@ -310,9 +344,14 @@
         u.id !== me.id ? h('button', { class: 'btn sm', onclick: () => Nexa.apps.huddle.dm(u.id) }, icon('huddle', 14), 'Message') : null,
         roleSel,
         admin && u.id !== me.id ? h('button', { class: 'btn ghost icon sm', 'aria-label': 'More', onclick: (e) => menu(e.currentTarget, [
+          u.status !== 'disabled' && { label: 'Make a password reset link', icon: 'link', onClick: () => resetLink(u) },
           { label: u.status === 'disabled' ? 'Turn account back on' : 'Turn off account', danger: u.status !== 'disabled', onClick: async () => {
             try { await api.patch('/api/users/' + u.id, { status: u.status === 'disabled' ? 'active' : 'disabled' }); people(); } catch (e2) { fail(e2); }
-          } }]) }, icon('more', 16)) : null));
+          } },
+          { label: 'Remove from workspace', danger: true, onClick: async () => {
+            if (!(await confirmBox(`Remove ${u.name}?`, `${u.name}'s account, files, mail and calendar events are deleted for good. Files of other people inside their folders move to those people's own files. Their past chat messages stay, shown as from a former member.`, 'Remove', true))) return;
+            try { await api.del('/api/users/' + u.id); toast(`${u.name} was removed`); people(); } catch (e2) { fail(e2); }
+          } }].filter(Boolean)) }, icon('more', 16)) : null));
     }
     if (admin) {
       const box = h('div', { style: { maxHeight: '320px', overflow: 'auto' } });
@@ -350,6 +389,17 @@
         : `${b.name}: ${price}.${b.proStorageBytes ? ` Includes ${+(b.proStorageBytes / 1024 ** 3).toFixed(1)} GB of storage for the workspace.` : ''} Pay by card on Stripe's secure checkout page. Cancel any time.`),
       action);
   }
+  async function resetLink(u) {
+    try {
+      const r = await api.post(`/api/users/${u.id}/reset-link`);
+      const link = location.origin + r.path;
+      modal({ title: 'Password reset link ready', body: [
+        h('p', { style: { margin: 0 } }, `Send this link to ${r.name} yourself. It works once, for ${r.expiresInHours} hours, and only the newest link works.`),
+        h('div', { class: 'copy-box' }, h('input', { class: 'input', readonly: true, value: link }), h('button', { class: 'btn', type: 'button', onclick: () => copyText(link) }, icon('copy', 16), 'Copy')),
+        h('a', { class: 'btn', href: mailLink(r.email, `Reset your ${Nexa.state.workspace} password`, `Hi ${r.name.split(' ')[0]},\n\nOpen this link to pick a new password for ${Nexa.state.workspace} on Astute Nexa. It works once, for ${r.expiresInHours} hours:\n\n${link}\n`) }, icon('relay', 16), 'Open in my mail app')],
+        actions: [{ label: 'Done', kind: 'primary' }] });
+    } catch (e) { fail(e); }
+  }
   function invite() {
     const email = h('input', { class: 'input', type: 'email', required: true, placeholder: 'name@company.com' });
     const role = h('select', { class: 'select' }, h('option', { value: 'member' }, 'Member: full access to team chat and shared files'), h('option', { value: 'guest' }, 'Guest: only what is shared with them'), Nexa.state.user.role === 'owner' ? h('option', { value: 'admin' }, 'Admin: can manage people') : null);
@@ -359,7 +409,8 @@
           const r = await api.post('/api/invites', { email: email.value, role: role.value });
           const link = location.origin + r.path;
           modal({ title: 'Invite link ready', body: [h('p', { style: { margin: 0 } }, `Send this link to ${email.value}. It works once and expires in ${r.expiresInDays} days.`),
-            h('div', { class: 'copy-box' }, h('input', { class: 'input', readonly: true, value: link }), h('button', { class: 'btn', type: 'button', onclick: () => copyText(link) }, icon('copy', 16), 'Copy'))],
+            h('div', { class: 'copy-box' }, h('input', { class: 'input', readonly: true, value: link }), h('button', { class: 'btn', type: 'button', onclick: () => copyText(link) }, icon('copy', 16), 'Copy')),
+            h('a', { class: 'btn', href: mailLink(email.value, `Join ${Nexa.state.workspace} on Astute Nexa`, `Hi,\n\nHere's your invite to ${Nexa.state.workspace} on Astute Nexa, for docs, chat, video calls, mail and calendar in one place. The link works once and expires in ${r.expiresInDays} days:\n\n${link}\n`) }, icon('relay', 16), 'Open in my mail app')],
             actions: [{ label: 'Done', kind: 'primary' }] });
         } catch (e) { fail(e); return false; }
       } }] });

@@ -3,6 +3,7 @@
 const path = require('node:path');
 const os = require('node:os');
 const { createServer } = require('./app');
+const { proxyHops } = require('./proxy');
 
 function start({ open = false } = {}) {
   const port = +(process.env.PORT || 4580);
@@ -14,7 +15,7 @@ function start({ open = false } = {}) {
   const { server } = createServer({
     dbPath: path.join(dataDir, 'nexa.db'),
     secureCookies: process.env.NEXA_SECURE_COOKIES === '1',
-    trustProxy: process.env.NEXA_TRUST_PROXY === '1',
+    trustProxy: proxyHops(),
     smtpUrl: process.env.NEXA_SMTP_URL || null,
     smtpFrom: process.env.NEXA_SMTP_FROM || null,
     maxUpload: (+process.env.NEXA_MAX_UPLOAD_MB || 100) * 1024 * 1024,
@@ -62,7 +63,7 @@ function startCloud({ port, host, dataDir, billing }) {
       dataDir,
       publicUrl: process.env.NEXA_PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '',
       secureCookies: process.env.NEXA_SECURE_COOKIES === '1',
-      trustProxy: process.env.NEXA_TRUST_PROXY === '1',
+      trustProxy: proxyHops(),
       maxWorkspaces: +process.env.NEXA_MAX_WORKSPACES || 100,
       workspaceQuotaBytes: (+process.env.NEXA_WORKSPACE_GB || 1) * 1024 ** 3,
       maxUpload: (+process.env.NEXA_MAX_UPLOAD_MB || 25) * 1024 * 1024,

@@ -1,0 +1,131 @@
+'use strict';
+// Account basics: password reset links an admin makes (no email needed), removing a person,
+// deleting your own account, and, on the online version, deleting a whole workspace.
+const crypto = require('node:crypto');
+const A = require('./auth');
+
+const RESET_TTL_MS = 24 * 60 * 60 * 1000;
+// A removed person's row stays so old chat messages keep a name, but nothing in it points to them any more.
+const REMOVED_DOMAIN = '@removed.invalid';
+const isRemoved = (u) => !!u && String(u.email || '').endsWith(REMOVED_DOMAIN);
+
+function attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkBase, workspaceName, loginLimit, deleteWorkspace, cloudName, onPaidPlan = () => false }) {
+  const { one, all, run, tx } = store;
+  const bad = (m) => new HttpError(400, m);
+  const activeOwners = () => one("SELECT COUNT(*) AS n FROM users WHERE role = 'owner' AND status = 'active'").n;
+
+  // Checks the person typed their password (people who only use Google or Apple have none, so they type their email).
+  function confirmIdentity(userId, { password, confirm }) {
+    const u = one('SELECT email, pass_hash FROM users WHERE id = ?', userId);
+    if (u.pass_hash === A.SSO_ONLY) {
+      if (String(confirm || '').trim().toLowerCase() !== u.email.toLowerCase()) throw new HttpError(403, 'Type your email to confirm.');
+    } else if (!A.verifyPassword(String(password || ''), u.pass_hash)) throw new HttpError(403, 'Your password is wrong.');
+  }
+
+  /** Takes everything of one person out of the workspace. Their past chat messages stay, under "Former member". */
+  function removePerson(uid) {
+    tx(() => {
+      // files other people keep inside this person's folders move to those people's top level, so they aren't lost
+      for (let i = 0; i < 32; i++) {
+        const r = run('UPDATE files SET parent_id = NULL WHERE owner_id != ? AND parent_id IN (SELECT id FROM files WHERE owner_id = ?)', uid, uid);
+        if (!r.changes) break;
+      }
+      run('UPDATE messages SET file_id = NULL WHERE file_id IN (SELECT id FROM files WHERE owner_id = ?)', uid);
+      run('DELETE FROM files WHERE owner_id = ?', uid);
+      for (const sql of [
+        'DELETE FROM sessions WHERE user_id = ?', 'DELETE FROM file_shares WHERE user_id = ?', 'DELETE FROM channel_members WHERE user_id = ?',
+        'DELETE FROM reactions WHERE user_id = ?', 'DELETE FROM mail_boxes WHERE user_id = ?', 'DELETE FROM events WHERE owner_id = ?',
+        'DELETE FROM event_attendees WHERE user_id = ?', 'DELETE FROM password_resets WHERE user_id = ?',
+        'DELETE FROM app_passwords WHERE user_id = ?', 'DELETE FROM share_links WHERE created_by = ?',
+      ]) run(sql, uid);
+      run("UPDATE mail_messages SET from_user = NULL, from_name = 'Former member' WHERE from_user = ?", uid);
+      run("UPDATE users SET email = ?, name = 'Former member', title = '', pass_hash = ?, status = 'disabled', role = 'member', email_checked = 0 WHERE id = ?",
+        'removed-' + uid + REMOVED_DOMAIN, A.SSO_ONLY, uid);
+    });
+    huddle.kick(uid);
+  }
+
+  // ---------- password reset links ----------
+  app.post('/api/users/:id/reset-link', auth.requireRole('admin'), (req, res) => {
+    const target = one('SELECT * FROM users WHERE id = ?', req.params.id);
+    if (!target || isRemoved(target)) throw new HttpError(404, 'No such person.');
+    if (A.RANK[target.role] >= A.RANK.admin && req.user.role !== 'owner' && target.id !== req.user.id) throw new HttpError(403, 'Only an owner can make a reset link for an admin or owner.');
+    if (target.status !== 'active') throw bad('Turn this account back on first.');
+    const token = crypto.randomBytes(24).toString('base64url');
+    const now = Date.now();
+    tx(() => {
+      run('DELETE FROM password_resets WHERE user_id = ?', target.id); // only the newest link works
+      run('INSERT INTO password_resets (token_hash, user_id, created_by, created_at, expires_at) VALUES (?,?,?,?,?)', A.sha256(token), target.id, req.user.id, now, now + RESET_TTL_MS);
+    });
+    audit(req, 'user.reset_link_made', target.id);
+    res.json({ path: `${linkBase}/#/reset/${token}`, email: target.email, name: target.name, expiresInHours: RESET_TTL_MS / 3600000 });
+  });
+  const liveReset = (token) => {
+    const r = one('SELECT r.*, u.name, u.email, u.status FROM password_resets r JOIN users u ON u.id = r.user_id WHERE r.token_hash = ?', A.sha256(String(token || '')));
+    return r && !r.used_at && r.expires_at > Date.now() && r.status === 'active' ? r : null;
+  };
+  app.get('/api/reset/:token', (req, res) => {
+    const r = liveReset(req.params.token);
+    if (!r) return res.status(404).json({ error: 'This reset link is not valid any more. Ask your admin for a new one.' });
+    res.json({ name: r.name, email: r.email, workspace: workspaceName() });
+  });
+  app.post('/api/reset/:token', wrap(async (req, res) => {
+    if (!loginLimit('reset|' + (req.ip || ''))) throw new HttpError(429, 'Too many tries. Try again in 15 minutes.');
+    const p = A.passwordProblem((req.body || {}).password); if (p) throw bad(p);
+    const th = A.sha256(String(req.params.token || ''));
+    let uid;
+    tx(() => {
+      const r = liveReset(req.params.token);
+      if (!r) throw new HttpError(404, 'This reset link is not valid any more. Ask your admin for a new one.');
+      uid = r.user_id;
+      run('UPDATE users SET pass_hash = ? WHERE id = ?', A.hashPassword(req.body.password), uid);
+      run('UPDATE password_resets SET used_at = ? WHERE token_hash = ?', Date.now(), th);
+      auth.destroyUserSessions(uid); // anyone signed in with the old password is signed out
+    });
+    req.user = { id: uid };
+    audit(req, 'auth.password_reset', uid);
+    res.setHeader('Set-Cookie', auth.cookieFor(auth.createSession(uid, req.get('user-agent')), auth.SESSION_TTL_MS));
+    res.json({ ok: true });
+  }));
+
+  // ---------- removing a person, or yourself ----------
+  app.delete('/api/users/:id', auth.requireRole('admin'), (req, res) => {
+    const target = one('SELECT * FROM users WHERE id = ?', req.params.id);
+    if (!target || isRemoved(target)) throw new HttpError(404, 'No such person.');
+    if (target.id === req.user.id) throw bad('To delete your own account, use Profile and password.');
+    if (A.RANK[target.role] >= A.RANK.admin && req.user.role !== 'owner') throw new HttpError(403, 'Only an owner can remove an admin or owner.');
+    if (target.role === 'owner' && target.status === 'active' && activeOwners() <= 1) throw new HttpError(409, 'The workspace needs at least one owner.');
+    removePerson(target.id);
+    audit(req, 'user.removed', target.id);
+    res.json({ ok: true });
+  });
+  app.delete('/api/me', auth.requireUser, (req, res) => {
+    if (!loginLimit('medel|' + req.user.id)) throw new HttpError(429, 'Too many tries. Try again in 15 minutes.');
+    confirmIdentity(req.user.id, req.body || {});
+    if (req.user.role === 'owner' && activeOwners() <= 1) {
+      throw new HttpError(409, deleteWorkspace ? 'You are the only owner. Make someone else an owner first, or delete the whole workspace.' : 'You are the only owner. Make someone else an owner first.');
+    }
+    removePerson(req.user.id);
+    audit(req, 'user.deleted_self', req.user.id);
+    res.setHeader('Set-Cookie', auth.cookieFor('', 0));
+    res.json({ ok: true });
+  });
+
+  // ---------- deleting the whole workspace (online version only) ----------
+  app.post('/api/workspace/delete', auth.requireRole('owner'), (req, res) => {
+    if (!deleteWorkspace) throw new HttpError(404, 'Not found.');
+    const b = req.body || {};
+    if (!loginLimit('wsdel|' + req.user.id)) throw new HttpError(429, 'Too many tries. Try again in 15 minutes.');
+    if (String(b.name || '').trim().toLowerCase() !== cloudName) throw bad(`Type ${cloudName} to confirm.`);
+    confirmIdentity(req.user.id, b);
+    // a paid workspace keeps a Stripe subscription; deleting the workspace first would leave the card being charged
+    if (onPaidPlan()) throw new HttpError(409, 'This workspace is on Pro. Cancel Pro from Manage billing on People first, so the card stops being charged, then delete the workspace.');
+    const cookies = deleteWorkspace(res); // the host removes it once this answer has gone out
+    res.setHeader('Set-Cookie', [auth.cookieFor('', 0), ...[].concat(cookies || [])]);
+    res.json({ ok: true });
+  });
+
+  return { isRemoved, removePerson };
+}
+
+module.exports = { attachAccount, isRemoved, REMOVED_DOMAIN };

@@ -87,6 +87,8 @@ function createCloud(opts = {}) {
       secureCookies: secure, trustProxy: opts.trustProxy, maxUpload: opts.maxUpload || 25 * 1024 * 1024,
       workspaceQuotaBytes: opts.workspaceQuotaBytes ?? 1024 ** 3, ssoProviders: ssoList, cloud: { name },
       setupGate: (req) => req.nexaCloudCreate === true, quiet: opts.quiet, billing: opts.billing || null,
+      // the owner deleted the workspace: remove it once the answer has gone out, and forget it in this browser
+      deleteWorkspace: (res) => { res.on('finish', () => setImmediate(() => remove(name))); return wsCookie('', 0); },
     });
     tenants.set(name, t);
     return t;
@@ -105,8 +107,11 @@ function createCloud(opts = {}) {
     return null;
   }
 
+  // Each proxy adds the address it got the request from to the end of X-Forwarded-For, and earlier entries
+  // can be made up by the visitor. With N proxies in front, the visitor is the Nth entry from the end.
+  const hops = opts.trustProxy ? (Number.isInteger(opts.trustProxy) ? opts.trustProxy : 1) : 0;
   const clientIp = (req) => {
-    if (opts.trustProxy) { const f = String(req.headers['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean); if (f.length) return f[f.length - 1]; }
+    if (hops) { const f = String(req.headers['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean); if (f.length) return f[Math.max(0, f.length - hops)]; }
     return req.socket.remoteAddress || '';
   };
   const cookies = (req) => A.parseCookies(req.headers.cookie);
@@ -137,6 +142,8 @@ function createCloud(opts = {}) {
     res.setHeader('Cache-Control', 'no-store');
     res.json({ sso: ssoList, full: count() >= maxWorkspaces, workspaceBytes: opts.workspaceQuotaBytes ?? 1024 ** 3, current: exists(last) ? last : null });
   });
+  // Shows a visitor the address the server sees for them (theirs alone), to check the proxy setting.
+  web.get('/cloud/ip', (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json({ ip: clientIp(req), proxies: hops }); });
   web.get('/cloud/check', (req, res) => {
     const n = String(req.query.name || '');
     res.json({ ok: validName(n) && !exists(n), exists: exists(n), reason: !validName(n) ? 'Use 3 to 32 lowercase letters, numbers or dashes.' : exists(n) ? 'That address is taken. Try another.' : null });

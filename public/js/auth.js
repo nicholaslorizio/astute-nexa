@@ -86,7 +86,8 @@
         h('button', { class: 'btn primary big', type: 'submit' }, 'Sign in'));
       submitter(form, async (d) => { await api.post('/api/login', d); await Nexa.boot(true); });
       frame([h('h2', {}, 'Welcome back'), h('p', { class: 'muted', style: { margin: 0 } }, `Sign in to ${Nexa.state.workspace}.`), ssoButtons(), form,
-        h('p', { class: 'auth-foot' }, 'New here? Ask your admin for the team link, or for an invite.'), otherWorkspace()]);
+        h('p', { class: 'auth-foot' }, 'New here? Ask your admin for the team link, or for an invite.'),
+        h('p', { class: 'auth-foot', style: { marginTop: 0 } }, 'Forgot your password? Ask your admin for a password reset link.'), otherWorkspace()]);
     },
     async join(token) {
       let info;
@@ -111,6 +112,17 @@
         h('button', { class: 'btn primary big', type: 'submit' }, 'Accept invite'));
       submitter(form, async (d) => { await api.post(`/api/invites/${encodeURIComponent(token)}/accept`, d); location.hash = '#/home'; await Nexa.boot(true); });
       frame([h('span', { class: 'pill brand' }, `Invited as ${info.role}`), h('h2', { style: { marginTop: '14px' } }, `Join ${info.workspace}`), ssoButtons({ invite: token }), form]);
+    },
+    async reset(token) {
+      let info;
+      try { info = await api.get('/api/reset/' + encodeURIComponent(token)); } catch (e) { return this.dead(e.message); }
+      const form = h('form', {},
+        h('label', { class: 'field' }, 'Email', h('input', { class: 'input', value: info.email, disabled: true })),
+        pwField('New password'),
+        h('button', { class: 'btn primary big', type: 'submit' }, 'Save my new password'));
+      submitter(form, async (d) => { await api.post('/api/reset/' + encodeURIComponent(token), { password: d.password }); location.hash = '#/home'; await Nexa.boot(true); });
+      frame([h('span', { class: 'pill brand' }, 'Password reset'), h('h2', { style: { marginTop: '14px' } }, `Hi ${info.name.split(' ')[0]}`),
+        h('p', { class: 'muted', style: { margin: 0 } }, `Pick a new password for ${info.workspace}. The link works once, and you'll be signed out everywhere else.`), form]);
     },
     dead(msg) {
       frame([h('h2', {}, 'That link didn’t work'), h('p', { class: 'muted' }, msg), h('a', { class: 'btn', href: '#/login' }, 'Go to sign in')]);

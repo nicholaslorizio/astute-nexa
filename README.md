@@ -102,6 +102,10 @@ Nexa can sell a **Pro** plan to each workspace, paid by card through Stripe Chec
 3. Go to **People**, copy the **team link** and send it to your team. Anyone with the link makes an account in seconds. You can limit it to your email domain or turn it off.
 4. Or invite someone by email from **People**. Invites can make them a member, an admin or a guest.
 
+**Forgot a password?** Nexa doesn't need a mail server for this. An admin opens **People**, clicks **More** next to the person, then **Make a password reset link**, and sends it with **Open in my mail app** or any chat. The link works once, for 24 hours.
+
+**Leaving or tidying up:** an admin can remove a person from **People > More > Remove from workspace**. Anyone can delete their own account from **Profile and password**. On the online version, an owner can also delete the whole workspace there. A removed person's files, mail and events are deleted; their past chat messages stay, shown as from a former member.
+
 **Install it like an app:** on Home, click **Install** (Chrome, Edge) or use **Share > Add to Home Screen** (iPhone, iPad). Nexa then opens in its own window with its own icon.
 
 ## What's inside
@@ -142,7 +146,8 @@ Set these as environment variables before you start Nexa. All are optional.
 | `HOST` | `0.0.0.0` | Address to listen on. Use `127.0.0.1` to keep it on your computer only. |
 | `NEXA_DATA` | `~/.astute-nexa` | Folder for the database and files. Back this folder up. |
 | `NEXA_SECURE_COOKIES` | off | Set to `1` when Nexa is served over HTTPS. |
-| `NEXA_TRUST_PROXY` | off | Set to `1` behind a reverse proxy or load balancer. |
+| `NEXA_TRUST_PROXY` | off | Set to `1` behind a reverse proxy or load balancer. On Render it counts two proxies (Cloudflare, then Render's own) by itself. |
+| `NEXA_PROXY_HOPS` | none | How many proxies sit in front of Nexa, if `NEXA_TRUST_PROXY` guesses wrong. Visit `/cloud/ip` to check the address Nexa sees for you. |
 | `NEXA_SMTP_URL` | none | An SMTP server, such as `smtps://user:pass@smtp.example.com`, so Relay can send mail outside your team. |
 | `NEXA_SMTP_FROM` | none | The From address for outside mail. |
 | `NEXA_MAX_UPLOAD_MB` | `100` | Largest file one person can upload. |
@@ -171,8 +176,11 @@ Set these as environment variables before you start Nexa. All are optional.
 - Every change needs a same-site request, which blocks cross-site forgery.
 - A strict Content Security Policy blocks outside scripts, and documents are cleaned of scripts on save.
 - Public share links can expire, can be view-only, and the owner can turn them off for the whole workspace.
-- Disabling an account ends its sessions and live connections at once.
+- Disabling an account ends its sessions and live connections at once. So does using a password reset link.
 - Card payments happen on Stripe's own page, so Nexa never sees card numbers. Stripe keys are read from the environment only, and every Stripe webhook is checked against its signature.
+- Mail hides pictures from outside sites until you click **Show pictures**, so senders can't track when you open their mail.
+- The first time someone signs in with Google or Apple to an account that has a password, that password is cleared and its sessions end. This stops anyone who made the account first with someone else's email.
+- The online version has a plain-words [privacy page](cloud-web/privacy.html) and [terms](cloud-web/terms.html), linked from its start page and Home.
 
 Found a security problem? Please open a private security advisory on this repo instead of a public issue.
 

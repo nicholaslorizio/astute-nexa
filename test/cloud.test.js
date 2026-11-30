@@ -319,6 +319,25 @@ test('cloud: Google and Apple sign-in, off until switched on', async (t) => {
     assert.equal((await b.get('/api/state')).body.user.email, 'zoe@zeta.example');
   });
 
+  await t.test('a first Google sign-in to a password account clears that password', async () => {
+    // Someone could make an account with another person's email and a password; once the real owner of the
+    // email signs in with Google, that password stops working and every session it opened ends.
+    const first = await makeWorkspace(cloud, 'eta', 'eve@eta.example');
+    const b = browser(cloud.base);
+    await b.get('/w/eta');
+    const r = await google(b, '', { email: 'eve@eta.example' });
+    assert.equal(r.status, 302, r.text);
+    assert.equal((await b.get('/api/state')).body.user.email, 'eve@eta.example');
+    assert.equal((await first.get('/api/me')).status, 401, 'the password session ended');
+    const again = browser(cloud.base); await again.get('/w/eta');
+    assert.equal((await again.post('/api/login', { email: 'eve@eta.example', password: PW })).status, 401);
+    // a password added after that check stays
+    assert.equal((await b.patch('/api/me', { newPassword: PW })).status, 200);
+    const later = browser(cloud.base); await later.get('/w/eta');
+    assert.equal((await google(later, '', { email: 'eve@eta.example' })).status, 302);
+    assert.equal((await again.post('/api/login', { email: 'eve@eta.example', password: PW })).status, 200);
+  });
+
   await t.test('strangers, wrong emails and replays are turned away', async () => {
     const b = browser(cloud.base);
     await b.get('/w/zeta');
@@ -372,4 +391,37 @@ test('cloud: Google and Apple sign-in, off until switched on', async (t) => {
     assert.deepEqual((await b.get('/api/state')).body.sso, []);
     assert.equal((await b.get('/sso/google/start')).status, 404);
   });
+});
+
+test('cloud: an owner can delete the whole workspace', async (t) => {
+  const cloud = await startCloud(() => ({ createsPerIpPerDay: 20 }));
+  t.after(() => cloud.stop());
+  const owner = await makeWorkspace(cloud, 'gone', 'gia@gone.example');
+  // a workspace on Pro must cancel its subscription first
+  const meta = cloud.tenants.get('gone').store;
+  meta.run("INSERT OR REPLACE INTO meta (k, v) VALUES ('plan', 'pro'), ('stripe_customer', 'cus_test')");
+  const paid = await owner.post('/api/workspace/delete', { name: 'gone', password: PW });
+  assert.equal(paid.status, 409);
+  assert.match(paid.body.error, /Cancel Pro/);
+  meta.run("UPDATE meta SET v = 'free' WHERE k = 'plan'");
+  assert.equal((await owner.post('/api/workspace/delete', { name: 'other', password: PW })).status, 400);
+  assert.equal((await owner.post('/api/workspace/delete', { name: 'gone', password: 'not it' })).status, 403);
+  const r = await owner.post('/api/workspace/delete', { name: 'gone', password: PW });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  await new Promise((ok) => setTimeout(ok, 50));
+  assert.equal((await browser(cloud.base).get('/w/gone')).status, 404);
+  assert.equal(fs.existsSync(path.join(cloud.dataDir, 'workspaces', 'gone')), false);
+  assert.equal((await browser(cloud.base).get('/cloud/check?name=gone')).body.ok, true, 'the address is free again');
+});
+
+test('cloud: the visitor address behind proxies', async (t) => {
+  const two = await startCloud(() => ({ trustProxy: 2 }));
+  const none = await startCloud(() => ({}));
+  t.after(() => { two.stop(); none.stop(); });
+  const xff = { 'x-forwarded-for': '9.9.9.9, 1.2.3.4, 5.6.7.8' };
+  const r = await browser(two.base).get('/cloud/ip', undefined, xff);
+  assert.deepEqual(r.body, { ip: '1.2.3.4', proxies: 2 }, 'a made-up address at the front is ignored');
+  const n = await browser(none.base).get('/cloud/ip', undefined, xff);
+  assert.equal(n.body.proxies, 0);
+  assert.notEqual(n.body.ip, '9.9.9.9');
 });

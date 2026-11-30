@@ -88,6 +88,14 @@ To sell a Pro plan by card, follow [STRIPE.md](STRIPE.md). The two Stripe keys g
 Render rebuilds and restarts on every push to `main`. Workspaces are saved to GitHub before it stops
 and come back when it starts.
 
+## Check the sign-up limit sees real visitors
+
+Nexa limits how many workspaces one visitor can make in a day. Behind Render, it reads the visitor's
+address two proxies back (Cloudflare, then Render's own), so nobody can dodge the limit by faking an
+address. After a deploy, open `https://<your-service>.onrender.com/cloud/ip` on your phone with Wi-Fi
+off. It should show your phone's own public address, not a Cloudflare or Render one. If it doesn't,
+set `NEXA_PROXY_HOPS` under **Environment** to the number of proxies, and check again.
+
 ## If something goes wrong
 
 - **The service won't start and the log says GitHub 401 or 403:** the token is wrong, expired, or
