@@ -209,7 +209,7 @@ function makeInject(app) {
   };
 }
 
-function attachMcp({ store, auth, audit, HttpError, app, plan, filePerm, huddle, linkBase = '', workspaceName, getMeta, setMeta, callNotes = null }) {
+function attachMcp({ store, auth, audit, HttpError, app, plan, filePerm, huddle, linkBase = '', workspaceName, getMeta, setMeta, callNotes = null, seatPrice = () => null }) {
   const { one, all, run, tx, db } = store;
   const PERM_RANK = { none: 0, view: 1, edit: 2, owner: 3 };
   db.exec(`
@@ -431,7 +431,8 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
 
   // ---------- the person's own Claude connections (in the app) ----------
   app.get('/api/claude', auth.requireUser, (req, res) => {
-    res.json({ on: turnedOn(), allowed: mayUse(req.user), url: base(req) + '/mcp',
+    // on per-seat Pro, each connection is a seat, so the page says what one adds to the bill
+    res.json({ on: turnedOn(), allowed: mayUse(req.user), url: base(req) + '/mcp', seat_price: seatPrice(),
       connections: all('SELECT id, kind, name, created_at, last_used FROM ai_tokens WHERE user_id = ? ORDER BY created_at DESC', req.user.id)
         .reduce((acc, t) => { const k = t.kind + ':' + t.name; const x = acc.find((a) => a.k === k && t.kind === 'oauth'); if (x) { x.ids.push(t.id); x.last_used = Math.max(x.last_used || 0, t.last_used || 0) || null; } else acc.push({ k, ids: [t.id], id: t.id, kind: t.kind, name: t.name, created_at: t.created_at, last_used: t.last_used }); return acc; }, [])
         .map(({ k, ...t }) => t) });

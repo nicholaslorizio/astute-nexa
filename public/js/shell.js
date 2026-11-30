@@ -379,7 +379,11 @@
       sessionStorageSet('nexa_billing_seen_' + back[1], '1');
       toast(back[1] === 'done' ? (pro ? 'Payment received. This workspace is on Pro.' : 'Payment received. Pro turns on as soon as Stripe confirms it.') : 'Checkout cancelled. Nothing was charged.');
     }
-    const price = b.priceCents ? `$${(b.priceCents / 100).toFixed(b.priceCents % 100 ? 2 : 0)} a ${b.interval} for the whole workspace` : `Billed every ${b.interval}`;
+    // per seat: each person (not guests) and each Claude connection
+    const n = b.seats || { people: 0, claude: 0, total: 0 };
+    const counted = `${n.people} ${n.people === 1 ? 'person' : 'people'}${n.claude ? ` and ${n.claude} Claude connection${n.claude === 1 ? '' : 's'}` : ''}`;
+    const each = b.priceCents ? `${money(b.priceCents)} a ${b.interval} for each person and Claude connection. Guests are free` : `Billed every ${b.interval} for each person and Claude connection. Guests are free`;
+    const total = b.priceCents ? `, so ${money(b.priceCents * n.total)} a ${b.interval}` : '';
     const button = (label, kind, path, ico) => {
       const x = h('button', { class: 'btn' + (kind ? ' ' + kind : '') }, ico ? icon(ico, 16) : null, label);
       x.onclick = async () => {
@@ -396,8 +400,8 @@
         b.testMode ? h('span', { class: 'pill', title: 'Stripe test keys are in use, so no real card is charged.' }, 'Test mode') : null,
         h('span', { class: 'pill' + (pro ? ' brand' : '') }, pro ? 'Pro' : 'Free')),
       h('p', { class: 'muted small', style: { marginTop: 0 } }, pro
-        ? `${b.name} is on.${b.status === 'past_due' ? ' The last payment did not go through, so Stripe is trying the card again.' : ''} Change the card or cancel from Manage billing.`
-        : `${b.name}: ${price}.${b.proStorageBytes ? ` Includes ${+(b.proStorageBytes / 1024 ** 3).toFixed(1)} GB of storage for the workspace.` : ''} Pay by card on Stripe's secure checkout page. Cancel any time.`),
+        ? `${b.name} is on.${b.per_seat ? ` ${each}. You have ${counted}${total}. Adding or removing someone changes the bill, and Stripe charges or credits the difference.` : ''}${b.status === 'past_due' ? ' The last payment did not go through, so Stripe is trying the card again.' : ''} Change the card or cancel from Manage billing.`
+        : `${b.name}: ${each}. You have ${counted} now${total}.${b.proStorageBytes ? ` Includes ${+(b.proStorageBytes / 1024 ** 3).toFixed(1)} GB of storage for the workspace.` : ''} Pay by card on Stripe's secure checkout page. Cancel any time.`),
       action);
   }
   async function resetLink(u) {
@@ -411,10 +415,24 @@
         actions: [{ label: 'Done', kind: 'primary' }] });
     } catch (e) { fail(e); }
   }
+  const money = (cents) => '$' + (cents / 100).toFixed(cents % 100 ? 2 : 0);
+  // On per-seat Pro, what one more person adds to the bill. Empty when the workspace isn't billed per seat.
+  function seatNote(b, role) {
+    if (!b || !b.per_seat || !b.seats) return '';
+    if (role === 'guest') return 'Guests are free.';
+    const n = b.seats.total + 1;
+    const each = b.priceCents ? `${money(b.priceCents)} a ${b.interval}` : `one more seat every ${b.interval}`;
+    return `Pro is ${each} for each person. Once they join, the workspace has ${n} seats${b.priceCents ? `, so ${money(b.priceCents * n)} a ${b.interval}` : ''}. Stripe charges the difference for the rest of this ${b.interval}.`;
+  }
   function invite(done) {
     const email = h('input', { class: 'input', type: 'email', required: true, placeholder: 'name@company.com' });
     const role = h('select', { class: 'select' }, h('option', { value: 'member' }, 'Member: full access to team chat and shared files'), h('option', { value: 'guest' }, 'Guest: only what is shared with them'), Nexa.state.user.role === 'owner' ? h('option', { value: 'admin' }, 'Admin: can manage people') : null);
-    modal({ title: 'Invite someone', body: [h('label', { class: 'field' }, 'Email', email), h('label', { class: 'field' }, 'Role', role)],
+    const cost = h('p', { class: 'muted small', style: { margin: 0 } });
+    let billing = null;
+    const showCost = () => { cost.textContent = seatNote(billing, role.value); };
+    role.addEventListener('change', showCost);
+    api.get('/api/settings').then((s) => { billing = s.billing; showCost(); }).catch(() => {});
+    modal({ title: 'Invite someone', body: [h('label', { class: 'field' }, 'Email', email), h('label', { class: 'field' }, 'Role', role), cost],
       actions: [{ label: 'Cancel' }, { label: 'Create invite link', kind: 'primary', submit: true, onClick: async () => {
         try {
           const r = await api.post('/api/invites', { email: email.value, role: role.value });
