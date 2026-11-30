@@ -40,3 +40,23 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .gc-warn { background: #5A3A0C; color: var(--text); font-size: 15px; padding: 10px 16px; }
 .gc-mics { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 4px 12px 0; color: var(--muted); font-size: 15px; }
 .gc-select { font: inherit; font-size: 15px; max-width: min(70vw, 360px); padding: 8px 10px; border-radius: 10px; border: 2px solid var(--line); background: var(--card); color: var(--text); }
+
+/* chat inside the call (shared/callchat.js): a panel over the right side, the whole screen on a phone */
+.gc-call .cc { position: absolute; top: 0; right: 0; bottom: 0; width: min(100%, 400px); z-index: 5; display: flex; flex-direction: column; background: var(--card); border-left: 1px solid var(--line); padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+.cc-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--line); font-size: 19px; }
+.cc-close { background: none; border: 0; color: var(--text); font-size: 32px; line-height: 1; width: 48px; height: 48px; cursor: pointer; }
+.cc-list { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+.cc-empty { color: var(--muted); font-size: 15px; margin: auto 0; text-align: center; }
+.cc-msg { max-width: 88%; align-self: flex-start; }
+.cc-msg.cc-mine { align-self: flex-end; text-align: right; }
+.cc-who { font-size: 13px; color: var(--muted); margin-bottom: 3px; }
+.cc-time { opacity: .8; }
+.cc-text { display: inline-block; text-align: left; background: #1E2545; padding: 8px 12px; border-radius: 14px; font-size: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cc-mine .cc-text { background: var(--go); color: #fff; }
+.cc-text a { color: inherit; text-decoration: underline; }
+.cc-form { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
+.cc-input { flex: 1; resize: none; font: inherit; font-size: 17px; padding: 10px 12px; border-radius: 12px; border: 2px solid var(--line); background: var(--bg); color: var(--text); max-height: 120px; }
+.cc-input:focus { outline: none; border-color: var(--go); }
+.cc-send { min-width: 72px; border: 0; border-radius: 12px; background: var(--go); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.gc-round.gc-new .gc-ico { box-shadow: 0 0 0 3px var(--go); }
+@media (max-width: 400px) { .gc-bar { gap: 10px; } .gc-ico { width: 62px; height: 62px; } .gc-ico svg { width: 28px; height: 28px; } }

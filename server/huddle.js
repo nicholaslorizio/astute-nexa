@@ -36,6 +36,7 @@ function attachHuddle({ log = console, store, auth, filePerm, audit, HttpError, 
   const callStarted = new Map(); // channelId -> when the call started
   const callTimers = new Map(); // channelId -> [warning timer, end timer]
   const recordings = new Map(); // channelId -> Map<userId, name> of people recording now
+  const callChats = new Map(); // channelId -> chat sent inside the call, kept only while the call is on
   let wss;
 
   const isMember = (cid, uid) => !!one('SELECT 1 AS x FROM channel_members WHERE channel_id = ? AND user_id = ?', cid, uid);
@@ -54,6 +55,8 @@ function attachHuddle({ log = console, store, auth, filePerm, audit, HttpError, 
     const room = calls.get(cid);
     if (room) for (const [id, v] of room) if (v.guest && id !== except) sendTo(id, msg);
   };
+  // to the people in a call only (members of the channel who aren't in it don't get its chat)
+  const roomSend = (cid, msg) => { const room = calls.get(cid); if (room) for (const id of room.keys()) sendTo(id, msg); };
   const online = () => [...sockets.keys()];
 
   function channelFor(req, min = 'member') {
@@ -260,7 +263,7 @@ function attachHuddle({ log = console, store, auth, filePerm, audit, HttpError, 
   }
   function callEnded(cid) {
     for (const t of callTimers.get(cid) || []) clearTimeout(t);
-    callTimers.delete(cid); callStarted.delete(cid); recordings.delete(cid);
+    callTimers.delete(cid); callStarted.delete(cid); recordings.delete(cid); callChats.delete(cid);
     if (callNotes) callNotes.stop(null, cid);
   }
   // On a plan with a time limit, a call gets a warning 5 minutes before the end, then ends for everyone.
@@ -548,6 +551,7 @@ function attachHuddle({ log = console, store, auth, filePerm, audit, HttpError, 
       case 'call.notes': callNotesSwitch(ws, user, cid, msg); break;
       case 'call.caption': callCaption(user, cid, msg); break;
       case 'call.diag': callDiag(ws, user, cid, msg); break;
+      case 'call.chat': callChat(user, cid, msg); break;
       case 'ping': ws.send(JSON.stringify({ t: 'pong' })); break;
       default: break;
     }
@@ -569,7 +573,7 @@ function attachHuddle({ log = console, store, auth, filePerm, audit, HttpError, 
     const mins = callLimits().callMinutes;
     ws.send(JSON.stringify({ t: 'call.joined', channel_id: cid, peers, participants: callList(cid), max,
       endsAt: mins && callStarted.has(cid) ? callStarted.get(cid) + mins * 60000 : null, recording: [...(recordings.get(cid) || new Map()).values()],
-      notes: callNotes ? callNotes.state(cid) : null, notes_allowed: !!(callNotes && callNotes.mayStart(user)) }));
+      notes: callNotes ? callNotes.state(cid) : null, notes_allowed: !!(callNotes && callNotes.mayStart(user)), chat: callChats.get(cid) || [] }));
     callBroadcast(cid, { t: 'call.peer', channel_id: cid, user_id: user.id, name: user.name, guest: !!user.guest, participants: callList(cid) }, user.id);
   }
   // relay SDP / ICE to one peer who is in the same call
@@ -596,6 +600,21 @@ function attachHuddle({ log = console, store, auth, filePerm, audit, HttpError, 
     if (msg.on) rec.set(user.id, user.name); else rec.delete(user.id);
     audit({ user, ip: null }, msg.on ? 'call.recording_started' : 'call.recording_stopped', cid);
     callBroadcast(cid, { t: 'call.recording', channel_id: cid, recording: [...rec.values()] });
+  }
+  // Chat inside the call: anyone in it, guests too, sends a message to everyone in it. Kept in memory while the
+  // call is on (the newest CHAT_KEEP), so someone joining late or reconnecting sees it; gone when the call ends.
+  const CHAT_KEEP = 200;
+  function callChat(user, cid, msg) {
+    const room = cid && calls.get(cid);
+    if (!room || !room.has(user.id) || typeof msg.text !== 'string') return;
+    const text = plainText(msg.text, 2000).replace(/\u007F/g, '').trim();
+    if (!text) return;
+    const m = { id: A.id('cm'), user_id: user.id, name: user.name, guest: !!user.guest, text, at: Date.now() };
+    if (!callChats.has(cid)) callChats.set(cid, []);
+    const list = callChats.get(cid);
+    list.push(m);
+    if (list.length > CHAT_KEEP) list.splice(0, list.length - CHAT_KEEP);
+    roomSend(cid, { t: 'call.chat', channel_id: cid, message: m });
   }
   // A browser that couldn't connect to someone in a call says why, in counts only (see shared/callnet.js),
   // so the server log shows whether the relay, the network or signalling was the problem.
@@ -635,6 +654,7 @@ function attachHuddle({ log = console, store, auth, filePerm, audit, HttpError, 
     else if (msg.t === 'call.signal') relaySignal(user, cid, msg);
     else if (msg.t === 'call.state') callState(user, cid, msg);
     else if (msg.t === 'call.diag') callDiag(ws, user, cid, msg);
+    else if (msg.t === 'call.chat') callChat(user, cid, msg);
   }
 
   function kick(uid) {
