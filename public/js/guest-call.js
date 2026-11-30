@@ -67,16 +67,12 @@
     setTimeout(() => { if (!$('j-name').value) $('j-name').focus(); }, 50);
   }
 
+  const CM = window.NexaCallMedia;
+  // Whatever devices start: a busy or blocked microphone means joining listening only, a busy camera sound only (shared/callmedia.js)
   async function media(video) {
     if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('This page needs to be opened from its https link.');
-    const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
-    const cam = { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } };
-    try { return await navigator.mediaDevices.getUserMedia({ audio, video: video ? cam : false }); } catch (err) {
-      if (video) { try { return await navigator.mediaDevices.getUserMedia({ audio }); } catch { /* fall through to the message below */ } }
-      throw new Error(err && err.name === 'NotAllowedError'
-        ? 'The call needs your microphone. Tap Allow when your phone asks. On iPhone you can turn it on in Settings > Safari > Microphone.'
-        : 'Your phone could not start the microphone. Close other apps that use it and try again.');
-    }
+    const r = await CM.acquire(navigator.mediaDevices, { video });
+    return { stream: new MediaStream([r.audio, r.video].filter(Boolean)), notice: r.notice, micKind: r.micKind };
   }
   async function ice() {
     try {
@@ -93,12 +89,15 @@
     $('j-err').textContent = '';
     for (const b of document.querySelectorAll('#j-form button')) b.disabled = true;
     try {
-      const [stream, cfg] = await Promise.all([media(video), ice()]);
-      G = { name, stream, ice: cfg, peers: new Map(), names: new Map(), muted: false, camOff: !stream.getVideoTracks().length, me: null, cid: null, tries: 0, gone: false };
+      const [m, cfg] = await Promise.all([media(video), ice()]);
+      const { stream } = m;
+      G = { name, stream, ice: cfg, peers: new Map(), names: new Map(), muted: false, camOff: !stream.getVideoTracks().length, me: null, cid: null, tries: 0, gone: false, micId: null, micKind: m.micKind };
       $('c-me').srcObject = stream;
       $('c-me').classList.toggle('off', G.camOff);
       paintButtons();
       show('s-call');
+      warn(m.notice);
+      mics();
       lock();
       connect();
     } catch (err) {
@@ -129,7 +128,8 @@
     };
   }
   const send = (m) => { if (G && G.ws && G.ws.readyState === 1) G.ws.send(JSON.stringify(m)); };
-  const sendState = () => send({ t: 'call.state', channel_id: G.cid, muted: G.muted, video: !G.camOff });
+  const hasMic = () => !!(G && G.stream.getAudioTracks().length);
+  const sendState = () => send({ t: 'call.state', channel_id: G.cid, muted: G.muted || !hasMic(), video: !G.camOff });
 
   function onMessage(m) {
     if (!G) return;
@@ -166,6 +166,12 @@
     }
   }
   function status(text) { $('c-status').textContent = text; }
+  // why the microphone or camera isn't on, kept in view while the call is on (the status line above changes)
+  function warn(text) {
+    let b = $('c-warn');
+    if (!b && text) { b = document.createElement('div'); b.id = 'c-warn'; b.className = 'gc-status gc-warn'; b.setAttribute('role', 'alert'); $('c-status').after(b); }
+    if (b) { b.hidden = !text; b.textContent = text || ''; }
+  }
   // Everyone in a call, guests too, is told while written call notes are on (server/callnotes.js).
   function notesNotice(n) {
     let b = $('c-notes');
@@ -221,6 +227,7 @@
     G.peers.set(pid, p);
     tile(pid);
     for (const tr of G.stream.getTracks()) pc.addTrack(tr, G.stream);
+    CM.receiveSlots(pc, G.stream); // listening only or sound only: still hear and see everyone else
     p.send = (data) => send({ t: 'call.signal', channel_id: G.cid, to: pid, data });
     pc.onicecandidate = (e) => { if (e.candidate && G && G.peers.get(pid) === p) p.send({ candidate: e.candidate.toJSON ? e.candidate.toJSON() : e.candidate }); };
     pc.ontrack = (e) => {
@@ -295,9 +302,10 @@
   // ---------- the three buttons ----------
   function paintButtons() {
     const mic = $('c-mic'), cam = $('c-cam');
-    mic.setAttribute('aria-pressed', String(G.muted));
-    mic.querySelector('.gc-ico').innerHTML = svg(G.muted ? 'micoff' : 'mic');
-    mic.querySelector('.gc-lbl').textContent = G.muted ? 'Unmute' : 'Mute';
+    const off = G.muted || !hasMic();
+    mic.setAttribute('aria-pressed', String(off));
+    mic.querySelector('.gc-ico').innerHTML = svg(off ? 'micoff' : 'mic');
+    mic.querySelector('.gc-lbl').textContent = !hasMic() ? 'Turn on mic' : G.muted ? 'Unmute' : 'Mute';
     cam.setAttribute('aria-pressed', String(G.camOff));
     cam.querySelector('.gc-ico').innerHTML = svg(G.camOff ? 'camoff' : 'cam');
     cam.querySelector('.gc-lbl').textContent = G.camOff ? 'Camera on' : 'Camera off';
@@ -305,21 +313,64 @@
   }
   $('c-mic').onclick = () => {
     if (!G) return;
+    if (!hasMic()) { useMic(G.micId); return; }
     G.muted = !G.muted;
     G.stream.getAudioTracks().forEach((t) => { t.enabled = !G.muted; });
     paintButtons(); sendState();
   };
+  // Turns the microphone on, or moves to another one, during the call. The old one is let go first,
+  // so the browser isn't asked for the same device twice.
+  async function useMic(id) {
+    if (!G || G.micBusy) return;
+    G.micBusy = true;
+    const old = G.stream.getAudioTracks()[0] || null;
+    if (old) old.stop();
+    const got = await CM.getTrack(navigator.mediaDevices, 'audio', CM.audioConstraints(id));
+    G.micBusy = false;
+    if (!G) { if (got.track) got.track.stop(); return; }
+    if (!got.track) {
+      if (old) { G.stream.removeTrack(old); for (const p of G.peers.values()) for (const s of p.pc.getSenders()) if (s.track === old) s.replaceTrack(null).catch(() => {}); }
+      G.micKind = got.kind;
+      warn(CM.message(got.kind, 'microphone') + ' You\'re listening only for now.');
+      paintButtons(); sendState(); mics(); return;
+    }
+    const t = got.track;
+    t.enabled = !G.muted;
+    G.micId = id || null;
+    if (old) G.stream.removeTrack(old);
+    G.stream.addTrack(t);
+    for (const p of G.peers.values()) {
+      const s = old && p.pc.getSenders().find((x) => x.track === old);
+      if (s) s.replaceTrack(t).catch(() => {}); else CM.attachTrack(p.pc, t, G.stream).catch((e) => console.warn('mic', e));
+    }
+    warn('');
+    paintButtons(); sendState(); mics();
+  }
+  // a microphone picker, for a device with more than one or when the first one didn't start
+  async function mics() {
+    const wrap = $('c-micwrap'), sel = $('c-mics');
+    if (!G || !wrap || !sel) return;
+    const list = await CM.microphones(navigator.mediaDevices);
+    const cur = (G.stream.getAudioTracks()[0] || {});
+    const curId = (cur.getSettings && cur.getSettings().deviceId) || G.micId || '';
+    sel.textContent = '';
+    for (const m of list) { const o = document.createElement('option'); o.value = m.id; o.textContent = m.label; o.selected = m.id === curId; sel.append(o); }
+    wrap.hidden = !(list.length > 1 || (!hasMic() && list.length));
+  }
+  if ($('c-mics')) $('c-mics').onchange = (e) => useMic(e.target.value);
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', () => mics());
   $('c-cam').onclick = async () => {
     if (!G) return;
     const vt = G.stream.getVideoTracks()[0];
     if (vt) { G.camOff = !G.camOff; vt.enabled = !G.camOff; } else {
-      try {
-        const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } });
-        const t = s.getVideoTracks()[0];
-        G.stream.addTrack(t); G.camOff = false;
-        for (const p of G.peers.values()) p.pc.addTrack(t, G.stream);
-        $('c-me').srcObject = G.stream;
-      } catch { status('Your phone would not turn on the camera. You can carry on with sound.'); return; }
+      const got = await CM.getTrack(navigator.mediaDevices, 'video', CM.CAMERA);
+      if (!G) { if (got.track) got.track.stop(); return; }
+      if (!got.track) { warn(CM.message(got.kind, 'camera') + ' You can carry on without it.'); return; }
+      const t = got.track;
+      G.stream.addTrack(t); G.camOff = false;
+      if (hasMic()) warn('');
+      for (const p of G.peers.values()) CM.attachTrack(p.pc, t, G.stream).catch((e) => console.warn('camera', e));
+      $('c-me').srcObject = G.stream;
     }
     $('c-me').classList.toggle('off', G.camOff);
     paintButtons(); sendState();

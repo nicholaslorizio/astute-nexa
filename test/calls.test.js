@@ -197,6 +197,11 @@ test('guest call links', async (t) => {
     const page = await srv.client().get('/call/' + token);
     assert.equal(page.status, 200);
     assert.match(page.buf.toString(), /guest-call\.js/);
+    // the media helper it loads is served from the same relative place, for /call/... and /w/<name>/call/...
+    assert.match(page.buf.toString(), /src="\.\.\/shared\/callmedia\.js"/);
+    const cm = await srv.client().get('/shared/callmedia.js');
+    assert.equal(cm.status, 200);
+    assert.match(cm.buf.toString(), /NexaCallMedia/);
     assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
     assert.equal(page.headers.get('cache-control'), 'no-store');
     // app files revalidate every time, so an update reaches phones at once
