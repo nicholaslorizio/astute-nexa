@@ -80,7 +80,8 @@
       for (const s of r.suggestions) {
         box.append(h('div', { class: 'card review-item' },
           h('div', { class: 'row', style: { gap: '8px', flexWrap: 'wrap' } }, h('b', { class: 'grow' }, s.summary),
-            h('span', { class: 'muted small' }, `${s.by || 'Someone'}${s.via ? ' via ' + (s.via === 'claude' ? 'Claude' : s.via) : ''} · ${timeAgo(s.created_at)}`)),
+            s.agent ? Nexa.avatar({ ...s.agent, agent: true }, 'sm') : null,
+            h('span', { class: 'muted small' }, `${s.agent ? s.agent.name : (s.by || 'Someone') + (s.via ? ' via ' + (s.via === 'claude' ? 'Claude' : s.via) : '')} · ${timeAgo(s.created_at)}`)),
           s.changes.slice(0, 50).map((c) => h('div', { class: 'review-change' }, h('div', { class: 'muted small' }, c.what),
             c.before ? h('div', { class: 'del' }, c.before) : null, c.after ? h('div', { class: 'ins' }, c.after) : null)),
           s.changes.length > 50 ? h('p', { class: 'muted small' }, `And ${s.changes.length - 50} more changes.`) : null,
@@ -94,7 +95,8 @@
       if (!open.length) box.append(h('p', { class: 'muted small' }, 'No open comments.'));
       for (const c of open) {
         box.append(h('div', { class: 'card review-item' },
-          h('div', { class: 'row', style: { gap: '8px' } }, h('b', { class: 'grow' }, c.by, c.via ? ` via ${c.via}` : ''), h('span', { class: 'muted small' }, timeAgo(c.created_at))),
+          h('div', { class: 'row', style: { gap: '8px' } }, c.agent ? Nexa.avatar({ ...c.agent, agent: true }, 'sm') : null,
+            h('b', { class: 'grow' }, c.agent ? c.agent.name : c.by, !c.agent && c.via ? ` via ${c.via}` : ''), h('span', { class: 'muted small' }, timeAgo(c.created_at))),
           c.quote ? h('div', { class: 'muted small review-quote' }, '“' + c.quote + '”') : null,
           h('div', {}, c.body),
           (c.user_id === Nexa.state.user.id || canEdit) ? h('button', { class: 'btn ghost sm', onclick: async () => {

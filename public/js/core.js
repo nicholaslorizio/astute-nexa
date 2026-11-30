@@ -200,11 +200,37 @@ const fmtDate = (ts, o = {}) => new Date(ts).toLocaleDateString(undefined, { wee
 function fmtSize(n) { if (!n) return '—'; if (n < 1024) return n + ' B'; if (n < 1048576) return (n / 1024).toFixed(1) + ' KB'; if (n < 1073741824) return (n / 1048576).toFixed(1) + ' MB'; return (n / 1073741824).toFixed(2) + ' GB'; }
 const initials = (name) => String(name || '?').trim().split(/\s+/).slice(0, 2).map((p) => p[0]).join('').toUpperCase() || '?';
 function hueFor(id) { let x = 0; for (const c of String(id)) x = (x * 31 + c.charCodeAt(0)) >>> 0; return x % 360; }
+// A person shows their photo if they set one, or their initials. An AI agent account ({ agent: true }) shows
+// its photo, or the agent mark, so it never looks like a person.
+const photoUrl = (kind, id, v) => `${Nexa.state.linkBase || ''}/api/photos/${kind}/${encodeURIComponent(id)}?v=${v}`;
 function avatar(user, size = '') {
   if (!user) user = { id: 'nexa', name: 'Nexa' };
-  const el = h('span', { class: 'avatar ' + size, title: user.name, style: { background: user.id === 'nexa' ? 'var(--grad)' : `hsl(${hueFor(user.id)} 62% 50%)` } }, user.id === 'nexa' ? 'N' : initials(user.name));
-  if (size !== 'sm' && user.id !== 'nexa') el.append(h('i', { class: 'dot' + (Nexa.state.online.has(user.id) ? ' on' : ''), 'data-dot': user.id }));
+  const known = !user.agent && user.photo_v === undefined ? userById(user.id) : null;
+  const v = user.photo_v || (known && known.photo_v);
+  const el = h('span', { class: 'avatar ' + size + (user.agent ? ' agent' : ''), title: user.name,
+    style: { background: user.id === 'nexa' || user.agent ? 'var(--grad)' : `hsl(${hueFor(user.id)} 62% 50%)` } },
+  v ? h('img', { src: photoUrl(user.agent ? 'a' : 'u', user.id, v), alt: '', loading: 'lazy', onerror: (e) => e.target.remove() })
+    : user.id === 'nexa' ? 'N' : user.agent ? icon('sparkle', size === 'sm' ? 12 : size === 'lg' ? 20 : 16) : initials(user.name));
+  if (size !== 'sm' && user.id !== 'nexa' && !user.agent) el.append(h('i', { class: 'dot' + (Nexa.state.online.has(user.id) ? ' on' : ''), 'data-dot': user.id }));
   return el;
+}
+// Lets the person choose a picture and shrinks it to a 256px square in the browser, so what is sent is small.
+function pickPhoto() {
+  return new Promise((resolve, reject) => {
+    const input = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp' });
+    input.addEventListener('change', async () => {
+      const file = input.files && input.files[0];
+      if (!file) return resolve(null);
+      try {
+        const img = await createImageBitmap(file);
+        const side = Math.min(img.width, img.height);
+        const c = document.createElement('canvas'); c.width = c.height = 256;
+        c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 256, 256);
+        resolve(c.toDataURL('image/jpeg', 0.86));
+      } catch { reject(new Error('That picture could not be opened. Choose a PNG, JPEG or WebP picture.')); }
+    });
+    input.click();
+  });
 }
 const userById = (id) => Nexa.state.users.find((u) => u.id === id);
 function debounce(fn, ms) { let t; const d = (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; d.flush = (...a) => { clearTimeout(t); fn(...a); }; d.cancel = () => clearTimeout(t); return d; }
@@ -397,5 +423,5 @@ addEventListener('beforeunload', (e) => { if (Router.current && Router.current.d
 function applyTheme(t) { if (t === 'system') document.documentElement.removeAttribute('data-theme'); else document.documentElement.dataset.theme = t; try { localStorage.setItem('nexa-theme', t); } catch { /* private mode */ } }
 try { const t = localStorage.getItem('nexa-theme'); if (t && t !== 'system') document.documentElement.dataset.theme = t; } catch { /* ignore */ }
 
-Object.assign(Nexa, { h, $, $$, clear, svg, icon, ICONS, APPS, KIND_APP, appById, appIcon, fileIcon, fileRoute, logo, api, ApiError, pad, timeAgo, fmtTime, fmtDate, fmtSize,
+Object.assign(Nexa, { h, $, $$, clear, svg, icon, pickPhoto, photoUrl, ICONS, APPS, KIND_APP, appById, appIcon, fileIcon, fileRoute, logo, api, ApiError, pad, timeAgo, fmtTime, fmtDate, fmtSize,
   initials, avatar, userById, debounce, uid, escapeHtml, toast, fail, modal, confirmBox, promptBox, menu, download, pickFile, readAsDataURL, copyText, applyTheme, hueFor, emojiPicker });

@@ -23,6 +23,7 @@ const A = require('./auth');
 const NexaFormula = require('../shared/formula.js');
 const NexaEmoji = require('../shared/emoji.js');
 const PKG = require('../package.json');
+const { parsePhoto, sendPhoto } = require('./photos');
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const ACCESS_TTL = 3600 * 1000;
@@ -223,7 +224,9 @@ function makeInject(app) {
   };
 }
 
-function attachMcp({ store, auth, audit, HttpError, app, plan, filePerm, huddle, linkBase = '', workspaceName, getMeta, setMeta, callNotes = null, seatPrice = () => null }) {
+function attachMcp({ store, auth, audit: logIt, HttpError, app, plan, filePerm, huddle, linkBase = '', workspaceName, getMeta, setMeta, callNotes = null, seatPrice = () => null }) {
+  // what an agent does is logged as the agent, on behalf of its person
+  const audit = (req, action, target, detail) => logIt(req, action, target, req && req.user && req.user.agent ? { ...(detail || {}), agent: req.user.agent.id, agent_name: req.user.agent.name } : detail);
   const { one, all, run, tx, db } = store;
   const PERM_RANK = { none: 0, view: 1, edit: 2, owner: 3 };
   db.exec(`
@@ -282,6 +285,34 @@ function attachMcp({ store, auth, audit, HttpError, app, plan, filePerm, huddle,
     );
     CREATE INDEX IF NOT EXISTS file_comments_file ON file_comments(file_id);`);
 
+  // ---------- AI agent accounts (the agents table is in server/db.js) ----------
+  // Each connection works as its own agent account, linked to the person who connected it. Older workspaces get
+  // the columns here, and their connections become agents: one per app a person allowed, one per key.
+  const cols = (t) => all(`PRAGMA table_info(${t})`).map((c) => c.name);
+  if (!cols('ai_tokens').includes('agent_id')) db.exec('ALTER TABLE ai_tokens ADD COLUMN agent_id TEXT REFERENCES agents(id) ON DELETE CASCADE; CREATE INDEX IF NOT EXISTS ai_tokens_agent ON ai_tokens(agent_id)');
+  for (const t of ['file_suggestions', 'file_comments', 'files', 'mail_messages']) if (!cols(t).includes('agent_id')) db.exec(`ALTER TABLE ${t} ADD COLUMN agent_id TEXT REFERENCES agents(id) ON DELETE SET NULL`);
+  const firstName = (n) => String(n || '').trim().split(/\s+/)[0] || 'someone';
+  const agentApp = (name) => { const l = assistantLabel(name); return l === 'AI assistant' ? String(name || 'AI assistant').replace(/[<>]/g, '').slice(0, 40) : l; };
+  const agentName = (app, person) => `${app} for ${firstName(person)}`.slice(0, 80);
+  function newAgent(user, kind, appName) {
+    // a key keeps the name its person gave it; an app that signed in is named by what it is (ChatGPT, Claude)
+    const app = kind === 'key' ? String(appName || 'MCP app').replace(/[<>]/g, '').slice(0, 40) : agentApp(appName);
+    const id = A.id('ag');
+    run('INSERT INTO agents (id, user_id, kind, app, name, created_at) VALUES (?,?,?,?,?,?)', id, user.id, kind, app, agentName(app, user.name), Date.now());
+    return one('SELECT * FROM agents WHERE id = ?', id);
+  }
+  tx(() => {
+    const loose = all('SELECT t.id, t.user_id, t.kind, t.name, t.created_at, t.last_used, u.name AS uname FROM ai_tokens t JOIN users u ON u.id = t.user_id WHERE t.agent_id IS NULL ORDER BY t.created_at');
+    const made = new Map();
+    for (const t of loose) {
+      const k = t.kind === 'key' ? 'key:' + t.id : `oauth:${t.user_id}:${t.name}`;
+      let ag = made.get(k);
+      if (!ag) { ag = newAgent({ id: t.user_id, name: t.uname }, t.kind, t.name); made.set(k, ag); run('UPDATE agents SET created_at = ? WHERE id = ?', t.created_at, ag.id); }
+      run('UPDATE ai_tokens SET agent_id = ? WHERE id = ?', ag.id, t.id);
+      if (t.last_used) run('UPDATE agents SET last_used = MAX(COALESCE(last_used, 0), ?) WHERE id = ?', t.last_used, ag.id);
+    }
+  });
+
   const inject = makeInject(app);
   const bad = (m) => new HttpError(400, m);
   const turnedOn = () => getMeta('claude_mcp') !== 'off';
@@ -291,22 +322,26 @@ function attachMcp({ store, auth, audit, HttpError, app, plan, filePerm, huddle,
   const oauthLimit = A.rateLimiter(60, 15 * 60 * 1000);
 
   // ---------- tokens ----------
-  function issue(user, { kind, name, clientId }) {
+  function issue(user, { kind, name, clientId, agentId }) {
     const access = (kind === 'key' ? 'nxk_' : 'nxa_') + rand();
     const refresh = kind === 'oauth' ? 'nxr_' + rand() : null;
     const now = Date.now();
-    run(`INSERT INTO ai_tokens (id, user_id, kind, name, client_id, token_hash, refresh_hash, expires_at, refresh_expires_at, created_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?)`, A.id('ak'), user.id, kind, String(name).slice(0, 80), clientId || null, sha(access), refresh ? sha(refresh) : null,
-      kind === 'oauth' ? now + ACCESS_TTL : null, refresh ? now + REFRESH_TTL : null, now);
+    run(`INSERT INTO ai_tokens (id, user_id, kind, name, client_id, token_hash, refresh_hash, expires_at, refresh_expires_at, created_at, agent_id)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`, A.id('ak'), user.id, kind, String(name).slice(0, 80), clientId || null, sha(access), refresh ? sha(refresh) : null,
+      kind === 'oauth' ? now + ACCESS_TTL : null, refresh ? now + REFRESH_TTL : null, now, agentId);
     return { access, refresh };
   }
+  // The agent a person's "Allow" connection works as: the same one each time they connect the same app, while it exists.
+  const oauthAgent = (user, appName) => one("SELECT * FROM agents WHERE user_id = ? AND kind = 'oauth' AND app = ? ORDER BY created_at LIMIT 1", user.id, agentApp(appName)) || newAgent(user, 'oauth', appName);
   function userFromBearer(req) {
     const m = /^Bearer\s+(\S+)$/i.exec(req.get('authorization') || '');
     if (!m) return null;
-    const row = one(`SELECT t.id AS tid, t.name AS tname, t.expires_at, t.last_used, u.id, u.email, u.name, u.role, u.status, u.title FROM ai_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ?`, sha(m[1]));
-    if (!row || row.status !== 'active' || (row.expires_at && row.expires_at < Date.now())) return null;
-    if (!row.last_used || Date.now() - row.last_used > 60000) run('UPDATE ai_tokens SET last_used = ? WHERE id = ?', Date.now(), row.tid);
-    return { id: row.id, email: row.email, name: row.name, role: row.role, title: row.title, via: assistantLabel(row.tname) };
+    // the agent works only while it and its person are both on, and only with the person's own access
+    const row = one(`SELECT t.id AS tid, t.expires_at, t.last_used, g.id AS gid, g.name AS gname, g.status AS gstatus, u.id, u.email, u.name, u.role, u.status, u.title
+      FROM ai_tokens t JOIN users u ON u.id = t.user_id JOIN agents g ON g.id = t.agent_id AND g.user_id = u.id WHERE t.token_hash = ?`, sha(m[1]));
+    if (!row || row.status !== 'active' || row.gstatus !== 'active' || (row.expires_at && row.expires_at < Date.now())) return null;
+    if (!row.last_used || Date.now() - row.last_used > 60000) { run('UPDATE ai_tokens SET last_used = ? WHERE id = ?', Date.now(), row.tid); run('UPDATE agents SET last_used = ? WHERE id = ?', Date.now(), row.gid); }
+    return { id: row.id, email: row.email, name: row.name, role: row.role, title: row.title, via: row.gname, agent: { id: row.gid, name: row.gname } };
   }
   const challenge = (req, res, status, error) => {
     res.set('WWW-Authenticate', `Bearer resource_metadata="${base(req)}/.well-known/oauth-protected-resource"${error ? `, error="${error}"` : ''}`);
@@ -445,16 +480,23 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
       const user = auth.userById(row.user_id);
       if (!mayUse(user)) return fail('invalid_grant', 'AI assistants are not allowed for this person any more.');
       const client = one('SELECT name FROM oauth_clients WHERE client_id = ?', row.client_id);
-      const t = issue(user, { kind: 'oauth', name: (client && client.name) || 'AI assistant', clientId: row.client_id });
+      const appName = (client && client.name) || 'AI assistant';
+      const ag = oauthAgent(user, appName);
+      if (ag.status !== 'active') return fail('invalid_grant', `${ag.name} is paused in Nexa. ${ag.paused_by && ag.paused_by !== user.id ? 'An admin' : 'You'} can turn it back on from the People page.`);
+      const t = issue(user, { kind: 'oauth', name: appName, clientId: row.client_id, agentId: ag.id });
       return res.json({ access_token: t.access, token_type: 'Bearer', expires_in: ACCESS_TTL / 1000, refresh_token: t.refresh, scope: 'nexa' });
     }
     if (b.grant_type === 'refresh_token') {
       const row = one('SELECT * FROM ai_tokens WHERE refresh_hash = ?', sha(String(b.refresh_token || '')));
       if (!row || row.refresh_expires_at < Date.now()) return fail('invalid_grant', 'Connect your AI assistant again.');
+      const ag = row.agent_id && one('SELECT * FROM agents WHERE id = ?', row.agent_id);
+      // a paused agent keeps its sign-in, so it works again as soon as it is turned back on
+      if (ag && ag.status !== 'active') return fail('invalid_grant', `${ag.name} is paused in Nexa.`);
       const user = auth.userById(row.user_id);
       run('DELETE FROM ai_tokens WHERE id = ?', row.id); // each refresh token works once
+      if (!ag) return fail('invalid_grant', 'Connect your AI assistant again.');
       if (!mayUse(user)) return fail('invalid_grant', 'AI assistants are not allowed for this person any more.');
-      const t = issue(user, { kind: 'oauth', name: row.name, clientId: row.client_id });
+      const t = issue(user, { kind: 'oauth', name: row.name, clientId: row.client_id, agentId: ag.id });
       return res.json({ access_token: t.access, token_type: 'Bearer', expires_in: ACCESS_TTL / 1000, refresh_token: t.refresh, scope: 'nexa' });
     }
     return fail('unsupported_grant_type');
@@ -466,40 +508,96 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
   });
 
   // ---------- the person's own AI assistant connections (in the app) ----------
+  // A connection is an agent account: its sign-ins or its key, under one name.
+  const live = "(t.kind = 'key' OR t.expires_at IS NULL OR t.refresh_expires_at > ?)";
+  const agentOut = (g) => ({ id: g.id, kind: g.kind, app: g.app, name: g.name, status: g.status, paused_by_admin: !!(g.paused_by && g.paused_by !== g.user_id),
+    photo_v: g.photo_v || null, user_id: g.user_id, user_name: g.user_name, created_at: g.created_at, last_used: g.last_used });
+  const agentsOf = (where, ...args) => all(`SELECT g.id, g.user_id, g.kind, g.app, g.name, g.status, g.paused_by, g.photo_v, g.created_at, g.last_used, u.name AS user_name
+    FROM agents g JOIN users u ON u.id = g.user_id WHERE ${where} ORDER BY u.name COLLATE NOCASE, g.created_at`, ...args).map(agentOut);
   app.get('/api/claude', auth.requireUser, (req, res) => {
-    // on per-seat Pro, each connection is a seat, so the page says what one adds to the bill
-    res.json({ on: turnedOn(), allowed: mayUse(req.user), url: base(req) + '/mcp', seat_price: seatPrice(),
-      connections: all('SELECT id, kind, name, created_at, last_used FROM ai_tokens WHERE user_id = ? ORDER BY created_at DESC', req.user.id)
-        .reduce((acc, t) => { const k = t.kind + ':' + t.name; const x = acc.find((a) => a.k === k && t.kind === 'oauth'); if (x) { x.ids.push(t.id); x.last_used = Math.max(x.last_used || 0, t.last_used || 0) || null; } else acc.push({ k, ids: [t.id], id: t.id, kind: t.kind, name: t.name, created_at: t.created_at, last_used: t.last_used }); return acc; }, [])
-        .map(({ k, ...t }) => t) });
+    // on per-seat Pro, each agent is a seat, so the page says what one adds to the bill
+    res.json({ on: turnedOn(), allowed: mayUse(req.user), url: base(req) + '/mcp', seat_price: seatPrice(), connections: agentsOf('g.user_id = ?', req.user.id) });
   });
   app.post('/api/claude/keys', auth.requireUser, (req, res) => {
     if (!mayUse(req.user)) throw new HttpError(403, turnedOn() ? 'Your role is not allowed to connect an AI assistant.' : 'AI assistant connections are turned off in this workspace.');
-    if (one("SELECT COUNT(*) AS n FROM ai_tokens WHERE user_id = ? AND kind = 'key'", req.user.id).n >= 10) throw bad('You have 10 keys already. Remove one first.');
+    if (one("SELECT COUNT(*) AS n FROM agents WHERE user_id = ? AND kind = 'key'", req.user.id).n >= 10) throw bad('You have 10 keys already. Remove one first.');
     const name = String((req.body || {}).name || 'MCP app').replace(/[<>]/g, '').trim().slice(0, 60) || 'MCP app';
-    const t = issue(req.user, { kind: 'key', name });
-    audit(req, 'claude.key_made', null, { name });
-    res.status(201).json({ key: t.access, name, url: base(req) + '/mcp' });
+    const ag = newAgent(req.user, 'key', name);
+    const t = issue(req.user, { kind: 'key', name, agentId: ag.id });
+    audit(req, 'agent.created', ag.id, { agent_name: ag.name, kind: 'key' });
+    res.status(201).json({ key: t.access, name, agent: agentOut({ ...ag, user_name: req.user.name }), url: base(req) + '/mcp' });
   });
+
+  // ---------- agents: listed on the People page, paused or removed by their person or an admin ----------
+  const isAdmin = (u) => A.RANK[u.role] >= A.RANK.admin;
+  const agentFor = (req) => {
+    const g = one('SELECT * FROM agents WHERE id = ?', req.params.id)
+      // a link from before agents were accounts named a token
+      || one('SELECT g.* FROM agents g JOIN ai_tokens t ON t.agent_id = g.id WHERE t.id = ?', req.params.id);
+    if (!g || (g.user_id !== req.user.id && !isAdmin(req.user))) throw new HttpError(404, 'That AI agent is gone.');
+    return g;
+  };
+  app.get('/api/agents', auth.requireUser, (req, res) => {
+    // everyone sees the workspace's agents, as they see its people; only admins see turned-off people's agents
+    const rows = isAdmin(req.user) ? agentsOf('1 = 1') : agentsOf("u.status = 'active' AND (g.status = 'active' OR g.user_id = ?)", req.user.id);
+    res.json({ agents: rows.map((g) => ({ ...g, can_manage: g.user_id === req.user.id || isAdmin(req.user) })) });
+  });
+  app.patch('/api/agents/:id', auth.requireUser, (req, res) => {
+    const g = agentFor(req);
+    const want = (req.body || {}).status;
+    if (!['active', 'paused'].includes(want)) throw bad('Set status to active or paused.');
+    // an agent an admin paused stays paused until an admin turns it back on
+    if (want === 'active' && g.paused_by && g.paused_by !== g.user_id && !isAdmin(req.user)) throw new HttpError(403, 'An admin paused this agent. Ask an admin to turn it back on.');
+    run('UPDATE agents SET status = ?, paused_by = ? WHERE id = ?', want, want === 'paused' ? req.user.id : null, g.id);
+    audit(req, want === 'paused' ? 'agent.paused' : 'agent.resumed', g.id, { agent_name: g.name });
+    res.json({ agent: agentsOf('g.id = ?', g.id)[0] });
+  });
+  app.delete('/api/agents/:id', auth.requireUser, (req, res) => {
+    const g = agentFor(req);
+    run('DELETE FROM agents WHERE id = ?', g.id); // its sign-ins and key go with it
+    run('DELETE FROM ai_tokens WHERE agent_id = ?', g.id);
+    audit(req, 'agent.removed', g.id, { agent_name: g.name });
+    res.json({ ok: true });
+  });
+  app.put('/api/agents/:id/photo', auth.requireUser, (req, res) => {
+    const g = agentFor(req);
+    let p;
+    try { p = parsePhoto((req.body || {}).photo); } catch (e) { throw bad(e.message); }
+    run('UPDATE agents SET photo = ?, photo_v = ? WHERE id = ?', p.data, Date.now(), g.id);
+    audit(req, 'agent.photo_set', g.id, { agent_name: g.name });
+    res.json({ agent: agentsOf('g.id = ?', g.id)[0] });
+  });
+  app.delete('/api/agents/:id/photo', auth.requireUser, (req, res) => {
+    const g = agentFor(req);
+    run('UPDATE agents SET photo = NULL, photo_v = NULL WHERE id = ?', g.id);
+    res.json({ agent: agentsOf('g.id = ?', g.id)[0] });
+  });
+  app.get('/api/photos/a/:id', auth.requireUser, (req, res) => sendPhoto(res, (r => r && { data: r.photo })(one('SELECT photo FROM agents WHERE id = ?', req.params.id))));
+  // the old address for disconnecting, kept for open pages
   app.delete('/api/claude/connections/:id', auth.requireUser, (req, res) => {
-    const t = one('SELECT * FROM ai_tokens WHERE id = ? AND user_id = ?', req.params.id, req.user.id);
-    if (!t) throw new HttpError(404, 'That connection is gone.');
-    if (t.kind === 'oauth') run("DELETE FROM ai_tokens WHERE user_id = ? AND kind = 'oauth' AND name = ?", req.user.id, t.name);
-    else run('DELETE FROM ai_tokens WHERE id = ?', t.id);
-    audit(req, 'claude.disconnected', null, { name: t.name });
+    const g = one('SELECT * FROM agents WHERE id = ? AND user_id = ?', req.params.id, req.user.id)
+      || one('SELECT g.* FROM agents g JOIN ai_tokens t ON t.agent_id = g.id WHERE t.id = ? AND g.user_id = ?', req.params.id, req.user.id);
+    if (!g) throw new HttpError(404, 'That connection is gone.');
+    run('DELETE FROM agents WHERE id = ?', g.id);
+    run('DELETE FROM ai_tokens WHERE agent_id = ?', g.id);
+    audit(req, 'agent.removed', g.id, { agent_name: g.name });
     res.json({ ok: true });
   });
   // owners: the workspace switch, and disconnecting everyone
   app.get('/api/admin/claude', auth.requireRole('admin'), (req, res) => {
     res.json({ on: turnedOn(), can_edit: req.user.role === 'owner', url: base(req) + '/mcp',
-      people: one('SELECT COUNT(DISTINCT user_id) AS n FROM ai_tokens WHERE kind = ? OR expires_at IS NULL OR refresh_expires_at > ?', 'key', Date.now()).n,
+      people: one(`SELECT COUNT(DISTINCT t.user_id) AS n FROM ai_tokens t WHERE ${live}`, Date.now()).n,
+      agents: one("SELECT COUNT(*) AS n FROM agents WHERE status = 'active'").n,
       suggestions_open: one("SELECT COUNT(*) AS n FROM file_suggestions WHERE status = 'open'").n,
       call_notes: callNotes ? callNotes.turnedOn() : null });
   });
   app.patch('/api/admin/claude', auth.requireRole('owner'), (req, res) => {
     const b = req.body || {};
     if (typeof b.on === 'boolean') { setMeta('claude_mcp', b.on ? 'on' : 'off'); audit(req, 'settings.claude', null, { on: b.on }); }
-    if (b.disconnect_all === true) { const n = run('DELETE FROM ai_tokens').changes; audit(req, 'claude.disconnected_all', null, { connections: n }); }
+    if (b.disconnect_all === true) {
+      const n = run('DELETE FROM agents').changes; run('DELETE FROM ai_tokens');
+      audit(req, 'claude.disconnected_all', null, { agents: n });
+      }
     res.json({ on: turnedOn() });
   });
 
@@ -511,14 +609,14 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
     if (PERM_RANK[perm] < PERM_RANK[min]) throw new HttpError(403, 'You can view this file but not change it.');
     return { f, perm };
   };
-  const suggestionOut = (s) => ({ id: s.id, summary: s.summary, via: s.via, by: s.by_name || null, created_at: s.created_at, base_version: s.base_version, status: s.status, changes: JSON.parse(s.preview) });
+  const suggestionOut = (s) => ({ id: s.id, summary: s.summary, via: s.via, by: s.by_name || null, agent: s.agent_id ? { id: s.agent_id, name: s.agent_name || s.via, photo_v: s.agent_photo_v || null } : null, created_at: s.created_at, base_version: s.base_version, status: s.status, changes: JSON.parse(s.preview) });
   app.get('/api/files/:id/review', auth.requireUser, (req, res) => {
     const { f, perm } = fileFor(req, 'view');
     res.json({
       can_decide: PERM_RANK[perm] >= PERM_RANK.edit,
-      suggestions: all("SELECT s.*, u.name AS by_name FROM file_suggestions s LEFT JOIN users u ON u.id = s.user_id WHERE s.file_id = ? AND s.status = 'open' ORDER BY s.created_at", f.id).map(suggestionOut),
-      comments: all('SELECT c.*, u.name AS by_name FROM file_comments c LEFT JOIN users u ON u.id = c.user_id WHERE c.file_id = ? ORDER BY c.created_at', f.id)
-        .map((c) => ({ id: c.id, by: c.by_name || 'A former member', user_id: c.user_id, via: c.via, quote: c.quote, body: c.body, resolved: !!c.resolved, created_at: c.created_at })),
+      suggestions: all("SELECT s.*, u.name AS by_name, g.name AS agent_name, g.photo_v AS agent_photo_v FROM file_suggestions s LEFT JOIN users u ON u.id = s.user_id LEFT JOIN agents g ON g.id = s.agent_id WHERE s.file_id = ? AND s.status = 'open' ORDER BY s.created_at", f.id).map(suggestionOut),
+      comments: all('SELECT c.*, u.name AS by_name, g.name AS agent_name, g.photo_v AS agent_photo_v FROM file_comments c LEFT JOIN users u ON u.id = c.user_id LEFT JOIN agents g ON g.id = c.agent_id WHERE c.file_id = ? ORDER BY c.created_at', f.id)
+        .map((c) => ({ id: c.id, by: c.by_name || 'A former member', user_id: c.user_id, via: c.via, agent: c.agent_id ? { id: c.agent_id, name: c.agent_name || c.via, photo_v: c.agent_photo_v || null } : null, quote: c.quote, body: c.body, resolved: !!c.resolved, created_at: c.created_at })),
     });
   });
   app.post('/api/files/:id/suggestions/:sid/:decision', auth.requireUser, async (req, res, next) => {
@@ -543,11 +641,12 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
       res.json({ ok: true });
     } catch (e) { next(e); }
   });
+  const agentId = (user) => (user && user.agent ? user.agent.id : null);
   function addComment(user, f, { body, quote }, via) {
     const text = String(body || '').trim().slice(0, 5000);
     if (!text) throw bad('Write a comment first.');
     const id = A.id('cm');
-    run('INSERT INTO file_comments (id, file_id, user_id, via, quote, body, created_at) VALUES (?,?,?,?,?,?,?)', id, f.id, user.id, via || null, quote ? String(quote).slice(0, 500) : null, text, Date.now());
+    run('INSERT INTO file_comments (id, file_id, user_id, agent_id, via, quote, body, created_at) VALUES (?,?,?,?,?,?,?,?)', id, f.id, user.id, agentId(user), via || null, quote ? String(quote).slice(0, 500) : null, text, Date.now());
     huddle.notifyFile(f.id, { t: 'file.review', id: f.id });
     return id;
   }
@@ -681,6 +780,7 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
         content = { theme: 'aurora', slides };
       } else throw new Error('kind must be doc, sheet or deck.');
       const r = await call(user, 'POST', '/api/files', { kind: a.kind, title: a.title, parent_id: a.folder_id || undefined, content });
+      if (agentId(user)) run('UPDATE files SET agent_id = ? WHERE id = ?', agentId(user), r.file.id);
       return `Made the ${KIND_NAME[a.kind]} "${r.file.title}" (id ${r.file.id}). It's in ${user.name}'s Vault${a.folder_id ? ' folder' : ''}.`;
     },
     async suggest_edit(user, a) {
@@ -694,8 +794,8 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
       if (one("SELECT COUNT(*) AS n FROM file_suggestions WHERE file_id = ? AND status = 'open'", f.id).n >= 20) throw new Error('This file has 20 suggestions waiting already. Ask the person to review them first.');
       const { preview } = applyOps(f.kind, JSON.parse(f.content || '{}'), a.changes); // checks every change fits now
       const id = A.id('sg');
-      run('INSERT INTO file_suggestions (id, file_id, user_id, via, summary, ops, preview, base_version, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
-        id, f.id, user.id, user.via || 'AI assistant', summary, JSON.stringify(a.changes), JSON.stringify(preview.slice(0, 200).map((p) => ({ what: p.what, before: String(p.before).slice(0, 2000), after: String(p.after).slice(0, 2000) }))), f.version, Date.now());
+      run('INSERT INTO file_suggestions (id, file_id, user_id, agent_id, via, summary, ops, preview, base_version, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
+        id, f.id, user.id, agentId(user), user.via || 'AI assistant', summary, JSON.stringify(a.changes), JSON.stringify(preview.slice(0, 200).map((p) => ({ what: p.what, before: String(p.before).slice(0, 2000), after: String(p.after).slice(0, 2000) }))), f.version, Date.now());
       huddle.notifyFile(f.id, { t: 'file.review', id: f.id });
       return `Suggested ${preview.length} change${preview.length > 1 ? 's' : ''} to "${f.title}". Nothing changed yet: anyone who can edit it sees the suggested change in Nexa and accepts or rejects it. Suggestion id ${id}.`;
     },
@@ -728,7 +828,8 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
     },
     async draft_mail(user, a) {
       const list = (v) => (Array.isArray(v) ? v : v ? String(v).split(/[,;]/) : []).map((x) => String(x).trim()).filter(Boolean).join(', ');
-      await call(user, 'POST', '/api/mail', { draft: true, to: list(a.to), cc: list(a.cc), subject: NexaEmoji.shortcodes(a.subject), body_html: toDocHtml(a.body || ''), reply_to: a.reply_to || undefined });
+      const d = await call(user, 'POST', '/api/mail', { draft: true, to: list(a.to), cc: list(a.cc), subject: NexaEmoji.shortcodes(a.subject), body_html: toDocHtml(a.body || ''), reply_to: a.reply_to || undefined });
+      if (agentId(user) && d && d.id) run('UPDATE mail_messages SET agent_id = ? WHERE id = ?', agentId(user), d.id);
       audit({ user, ip: null }, 'claude.mail_drafted', null, { subject: String(a.subject || '').slice(0, 120) });
       return `Saved the draft "${a.subject}" in ${user.name}'s Relay drafts. It has not been sent: they check it and click Send.`;
     },
@@ -752,6 +853,7 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
     async save_call_notes(user, a) {
       if (!callNotes) throw new Error('Call notes are not available here.');
       const f = callNotes.saveDoc(user, a.notes_id, { title: a.title, html: toDocHtml(a.content || '') });
+      if (agentId(user)) run('UPDATE files SET agent_id = ? WHERE id = ?', agentId(user), f.id);
       return `Saved "${f.title}" (document id ${f.id}) in ${user.name}'s Vault. Only ${user.name} can see it until they share it.`;
     },
     async list_channels(user) {

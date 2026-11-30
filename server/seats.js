@@ -1,5 +1,6 @@
 'use strict';
-// Per-seat Pro billing: each person (owner, admin or member) and each AI assistant connection (Claude, ChatGPT or any other) is one seat.
+// Per-seat Pro billing: each person (owner, admin or member) and each AI agent account (an AI assistant a person connected:
+// Claude, ChatGPT or any other) is one seat.
 // Guests are free, and a person's mailbox comes with them. Only subscriptions started with per-seat
 // checkout are counted; a workspace that subscribed at the old flat price keeps it.
 // The Stripe subscription's quantity follows the count, with Stripe prorating each change.
@@ -18,12 +19,12 @@ function createSeats({ one, getMeta, setMeta, billing, B, audit, quiet }) {
     const people = one("SELECT COUNT(*) AS n FROM users WHERE status = 'active' AND role != 'guest'").n;
     let claude = 0;
     try {
-      // A key is one connection. An "Allow" connection is many token rows over time, so it counts once per person and name,
-      // and only while it can still be refreshed.
-      claude = one(`SELECT COUNT(*) AS n FROM (SELECT DISTINCT t.user_id, t.kind, CASE WHEN t.kind = 'key' THEN t.id ELSE t.name END AS k
-        FROM ai_tokens t JOIN users u ON u.id = t.user_id
-        WHERE u.status = 'active' AND (t.kind = 'key' OR t.expires_at IS NULL OR t.refresh_expires_at > ?))`, Date.now()).n;
-    } catch { /* no Claude table yet */ }
+      // Each AI agent account is one seat while it can work: it is on, its person is active, and it has a key
+      // or a sign-in that can still be refreshed. A paused agent gives its seat back, like a turned-off person.
+      claude = one(`SELECT COUNT(*) AS n FROM agents g JOIN users u ON u.id = g.user_id
+        WHERE g.status = 'active' AND u.status = 'active' AND EXISTS (SELECT 1 FROM ai_tokens t WHERE t.agent_id = g.id
+          AND (t.kind = 'key' OR t.expires_at IS NULL OR t.refresh_expires_at > ?))`, Date.now()).n;
+    } catch { /* no agent tables yet */ }
     return { people, claude, total: Math.max(1, people + claude) };
   }
   const perSeat = () => getMeta('plan') === 'pro' && getMeta('billing_mode') === 'seat' && !!getMeta('stripe_subscription');

@@ -97,8 +97,17 @@
     const title = h('input', { class: 'input', value: u.title || '', placeholder: 'e.g. Operations lead' });
     const cur = h('input', { class: 'input', type: 'password', autocomplete: 'current-password' });
     const nw = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: 'Leave empty to keep it' });
+    // a photo is optional: without one, people see your initials
+    const face = h('span', {}, avatar(u, 'lg'));
+    const setPhoto = (user) => { Nexa.state.user = user; const x = Nexa.state.users.find((p) => p.id === user.id); if (x) x.photo_v = user.photo_v; clear(face).append(avatar(user, 'lg')); removeBtn.hidden = !user.photo_v; };
+    const removeBtn = h('button', { class: 'btn sm', type: 'button', hidden: !u.photo_v, onclick: async () => {
+      try { setPhoto((await api.del('/api/me/photo')).user); toast('Photo removed'); } catch (e) { fail(e); }
+    } }, 'Remove photo');
     const { close } = modal({ title: 'Your profile', body: [
-      h('div', { class: 'row' }, avatar(u, 'lg'), h('div', {}, h('b', {}, u.email), h('div', { class: 'muted small' }, 'Role: ' + u.role))),
+      h('div', { class: 'row' }, face, h('div', { class: 'grow' }, h('b', {}, u.email), h('div', { class: 'muted small' }, 'Role: ' + u.role)),
+        h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+          try { const photo = await Nexa.pickPhoto(); if (photo) { setPhoto((await api.put('/api/me/photo', { photo })).user); toast('Photo saved'); } } catch (e) { fail(e); }
+        } }, icon('image', 14), 'Photo'), removeBtn),
       h('label', { class: 'field' }, 'Name', name), h('label', { class: 'field' }, 'Job title', title),
       h('div', { class: 'divider' }), h('b', {}, 'Change password'),
       h('label', { class: 'field' }, 'Current password', cur), h('label', { class: 'field' }, 'New password', nw),
@@ -341,6 +350,10 @@
       }
     }
     wrap.append(h('section', { class: 'card' }, h('h3', {}, icon('people', 16), 'Everyone'), list));
+    const agentList = h('div', {});
+    const agentCard = h('section', { class: 'card', style: { marginTop: '18px' }, hidden: true }, h('h3', {}, icon('sparkle', 16), 'AI agents'),
+      h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Each AI assistant someone connects works as its own agent account. It sees only what its person can see, and stops when its person is turned off or removed. Its person or an admin can pause or remove it.'), agentList);
+    wrap.append(agentCard);
     const r = await api.get('/api/users');
     Nexa.state.users = r.users;
     for (const u of r.users) {
@@ -359,16 +372,43 @@
             try { await api.del('/api/users/' + u.id); toast(`${u.name} was removed`); people(); } catch (e2) { fail(e2); }
           } }].filter(Boolean)) }, icon('more', 16)) : null));
     }
+    agents(agentList, agentCard, admin);
     if (admin) {
       const box = h('div', { style: { maxHeight: '320px', overflow: 'auto' } });
       const render = (events) => {
         box.textContent = '';
         if (!events.length) box.append(h('p', { class: 'muted small' }, 'Nothing matches.'));
-        for (const ev of events.slice(0, 200)) box.append(h('div', { class: 'audit-row' }, h('span', { class: 'muted' }, new Date(ev.at).toLocaleString()), h('span', {}, ev.user_name || 'System'), h('span', { class: 'ellipsis' }, ev.action.replace(/[._]/g, ' '), ev.target ? h('span', { class: 'muted' }, ' · ' + ev.target) : null)));
+        for (const ev of events.slice(0, 200)) box.append(h('div', { class: 'audit-row' }, h('span', { class: 'muted' }, new Date(ev.at).toLocaleString()), h('span', {}, ev.agent_name ? `${ev.agent_name} (agent of ${ev.user_name || 'a former member'})` : ev.user_name || 'System'), h('span', { class: 'ellipsis' }, ev.action.replace(/[._]/g, ' '), ev.target ? h('span', { class: 'muted' }, ' · ' + ev.target) : null)));
       };
       wrap.append(h('section', { class: 'card', style: { marginTop: '18px' } }, h('h3', {}, icon('shield', 16), 'Activity log'), Nexa.pro.auditTools(box, render), box));
       const a = await api.get('/api/audit').catch(() => ({ events: [] }));
       render(a.events);
+    }
+  }
+  // AI agent accounts on the People page: one row each, with its person, and pause, photo and remove for its person or an admin
+  async function agents(list, card, admin) {
+    let r;
+    try { r = await api.get('/api/agents'); } catch { return; }
+    card.hidden = !r.agents.length;
+    clear(list);
+    for (const a of r.agents) {
+      const by = a.paused_by_admin ? 'paused by an admin' : 'paused';
+      const actions = a.can_manage ? h('button', { class: 'btn ghost icon sm', 'aria-label': 'More', onclick: (e) => menu(e.currentTarget, [
+        { label: a.status === 'paused' ? 'Turn back on' : 'Pause', icon: a.status === 'paused' ? 'check' : 'close', onClick: async () => {
+          try { await api.patch('/api/agents/' + a.id, { status: a.status === 'paused' ? 'active' : 'paused' }); toast(a.status === 'paused' ? `${a.name} is back on` : `${a.name} is paused`); agents(list, card, admin); } catch (e2) { fail(e2); }
+        } },
+        { label: a.photo_v ? 'Change photo' : 'Add a photo', icon: 'image', onClick: async () => {
+          try { const photo = await Nexa.pickPhoto(); if (photo) { await api.put(`/api/agents/${a.id}/photo`, { photo }); toast('Photo saved'); agents(list, card, admin); } } catch (e2) { fail(e2); }
+        } },
+        a.photo_v && { label: 'Remove photo', onClick: async () => { try { await api.del(`/api/agents/${a.id}/photo`); agents(list, card, admin); } catch (e2) { fail(e2); } } },
+        { label: 'Remove agent', danger: true, onClick: async () => {
+          if (!(await confirmBox(`Remove ${a.name}?`, `It stops working right away, and ${a.user_name} would need to connect it again. What it made stays.`, 'Remove', true))) return;
+          try { await api.del('/api/agents/' + a.id); toast(`${a.name} was removed`); agents(list, card, admin); } catch (e2) { fail(e2); }
+        } }].filter(Boolean)) }, icon('more', 16)) : null;
+      list.append(h('div', { class: 'person' }, avatar({ ...a, agent: true }),
+        h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, a.name, ' ', h('span', { class: 'pill' }, 'AI agent')),
+          h('div', { class: 'muted small' }, `Connected by ${a.user_name}${a.user_id === Nexa.state.user.id ? ' (you)' : ''} · ${a.kind === 'key' ? 'key' : 'signed in with Allow'} · ${a.last_used ? 'last used ' + timeAgo(a.last_used) : 'not used yet'}${a.status === 'paused' ? ' · ' + by : ''}`)),
+        actions));
     }
   }
   // The Pro plan, paid by card through Stripe Checkout. Shown only when the server has Stripe switched on.
@@ -379,10 +419,10 @@
       sessionStorageSet('nexa_billing_seen_' + back[1], '1');
       toast(back[1] === 'done' ? (pro ? 'Payment received. This workspace is on Pro.' : 'Payment received. Pro turns on as soon as Stripe confirms it.') : 'Checkout cancelled. Nothing was charged.');
     }
-    // per seat: each person (not guests) and each AI assistant connection
+    // per seat: each person (not guests) and each AI agent account
     const n = b.seats || { people: 0, claude: 0, total: 0 };
-    const counted = `${n.people} ${n.people === 1 ? 'person' : 'people'}${n.claude ? ` and ${n.claude} AI assistant connection${n.claude === 1 ? '' : 's'}` : ''}`;
-    const each = b.priceCents ? `${money(b.priceCents)} a ${b.interval} for each person and AI assistant connection. Guests are free` : `Billed every ${b.interval} for each person and AI assistant connection. Guests are free`;
+    const counted = `${n.people} ${n.people === 1 ? 'person' : 'people'}${n.claude ? ` and ${n.claude} AI agent${n.claude === 1 ? '' : 's'}` : ''}`;
+    const each = b.priceCents ? `${money(b.priceCents)} a ${b.interval} for each person and AI agent. Guests and paused agents are free` : `Billed every ${b.interval} for each person and AI agent. Guests and paused agents are free`;
     const total = b.priceCents ? `, so ${money(b.priceCents * n.total)} a ${b.interval}` : '';
     const button = (label, kind, path, ico) => {
       const x = h('button', { class: 'btn' + (kind ? ' ' + kind : '') }, ico ? icon(ico, 16) : null, label);
