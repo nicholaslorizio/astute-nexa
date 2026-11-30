@@ -23,6 +23,7 @@ const { createPlan, limitsFromEnv, needsPro } = require('./plan');
 const { attachPro } = require('./pro');
 const { attachAdmin } = require('./admin');
 const { attachMcp } = require('./mcp');
+const { attachProposals } = require('./proposals');
 const { attachCallNotes } = require('./callnotes');
 const { attachMailDomains } = require('./mail-domains');
 const { attachDirectory } = require('./directory');
@@ -246,7 +247,7 @@ function createServer(opts = {}) {
   app.patch('/api/users/:id', auth.requireRole('admin'), (req, res) => {
     const target = one('SELECT * FROM users WHERE id = ?', req.params.id);
     if (!target) throw new HttpError(404, 'No such person.');
-    const { role, status } = req.body || {};
+    const { role, status, name, title } = req.body || {};
     const owners = one("SELECT COUNT(*) AS n FROM users WHERE role = 'owner' AND status = 'active'").n;
     if (target.role === 'owner' && req.user.role !== 'owner') throw new HttpError(403, 'Only an owner can change another owner.');
     // On per-seat Pro, a change that adds a seat (a guest made a member, or an account turned back on) waits for the admin
@@ -267,6 +268,9 @@ function createServer(opts = {}) {
       if (target.role === 'owner' && role !== 'owner' && owners <= 1) throw new HttpError(409, 'The workspace needs at least one owner.');
       run('UPDATE users SET role = ? WHERE id = ?', role, target.id);
     }
+    // an admin can fix someone's name or job title (an owner's only by an owner, checked above)
+    if (name !== undefined) { const n = plainText(String(name), 80).trim(); if (!n) throw bad('Name cannot be empty.'); run('UPDATE users SET name = ? WHERE id = ?', n, target.id); }
+    if (title !== undefined) run('UPDATE users SET title = ? WHERE id = ?', plainText(String(title), 80).trim(), target.id);
     if (status !== undefined) {
       if (!['active', 'disabled'].includes(status)) throw bad('Unknown status.');
       if (target.id === req.user.id && status === 'disabled') throw bad('You cannot disable yourself.');
@@ -274,7 +278,7 @@ function createServer(opts = {}) {
       run('UPDATE users SET status = ? WHERE id = ?', status, target.id);
       if (status === 'disabled') { auth.destroyUserSessions(target.id); huddle.kick(target.id); }
     }
-    audit(req, 'user.updated', target.id, { role, status });
+    audit(req, 'user.updated', target.id, { role, status, ...(name !== undefined ? { name: true } : {}), ...(title !== undefined ? { title: true } : {}) });
     res.json({ ok: true });
   });
 
@@ -846,8 +850,10 @@ function createServer(opts = {}) {
   vault = attachVault({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, maxUpload, quotaBytes: opts.quotaBytes || 0, cleanContent, insertFile, meta, linkBase, plan,
     workspaceQuotaBytes: () => (plan.enforced && plan.isPro() && proStorage() ? proStorage() : opts.workspaceQuotaBytes || 0) });
   attachAdmin({ store, auth, audit, HttpError, app, plan, isRemoved });
+  // approve-first admin: agents and Nexa's red-flag checks propose people changes, an owner or admin approves them
+  const proposals = attachProposals({ store, auth, audit, HttpError, app, wrap, plan, seats: () => seats, isRemoved, plainText, getMeta, setMeta });
   attachMcp({ store, auth, audit, HttpError, app, plan, filePerm, huddle, linkBase, workspaceName, getMeta, setMeta, callNotes,
-    seatPrice: () => seats.price() });
+    seatPrice: () => seats.price(), proposals });
   attachPro({ store, auth, audit, HttpError, app, wrap, plan, getMeta, setMeta, huddle, vault, plainText, insertFile, maxUpload, ai: opts.ai || null, stock: opts.stock || {} });
   const account = attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkBase, workspaceName, loginLimit,
     deleteWorkspace: opts.deleteWorkspace || null, cloudName: opts.cloud ? opts.cloud.name : null,
