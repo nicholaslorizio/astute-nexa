@@ -345,14 +345,14 @@
     Nexa.state.users = r.users;
     for (const u of r.users) {
       const roleSel = admin && u.id !== me.id ? h('select', { class: 'select', style: { width: '120px' } }, ['owner', 'admin', 'member', 'guest'].map((x) => h('option', { value: x, selected: u.role === x }, x[0].toUpperCase() + x.slice(1)))) : h('span', { class: 'pill' }, u.role);
-      if (roleSel.tagName === 'SELECT') roleSel.addEventListener('change', async () => { try { await api.patch('/api/users/' + u.id, { role: roleSel.value }); toast('Role updated'); } catch (e) { fail(e); roleSel.value = u.role; } });
+      if (roleSel.tagName === 'SELECT') roleSel.addEventListener('change', async () => { if (await changePerson(u, { role: roleSel.value })) { u.role = roleSel.value; toast('Role updated'); } else roleSel.value = u.role; });
       list.append(h('div', { class: 'person' }, avatar(u), h('div', { class: 'grow' }, h('b', {}, u.name, u.id === me.id ? ' (you)' : ''), h('div', { class: 'muted small' }, [u.title, u.email].filter(Boolean).join(' · '), u.status === 'disabled' ? ' · disabled' : '')),
         u.id !== me.id ? h('button', { class: 'btn sm', onclick: () => Nexa.apps.huddle.dm(u.id) }, icon('huddle', 14), 'Message') : null,
         roleSel,
         admin && u.id !== me.id ? h('button', { class: 'btn ghost icon sm', 'aria-label': 'More', onclick: (e) => menu(e.currentTarget, [
           u.status !== 'disabled' && { label: 'Make a password reset link', icon: 'link', onClick: () => resetLink(u) },
           { label: u.status === 'disabled' ? 'Turn account back on' : 'Turn off account', danger: u.status !== 'disabled', onClick: async () => {
-            try { await api.patch('/api/users/' + u.id, { status: u.status === 'disabled' ? 'active' : 'disabled' }); people(); } catch (e2) { fail(e2); }
+            if (await changePerson(u, { status: u.status === 'disabled' ? 'active' : 'disabled' })) people();
           } },
           { label: 'Remove from workspace', danger: true, onClick: async () => {
             if (!(await confirmBox(`Remove ${u.name}?`, `${u.name}'s account, files, mail and calendar events are deleted for good. Files of other people inside their folders move to those people's own files. Their past chat messages stay, shown as from a former member.`, 'Remove', true))) return;
@@ -416,6 +416,21 @@
     } catch (e) { fail(e); }
   }
   const money = (cents) => '$' + (cents / 100).toFixed(cents % 100 ? 2 : 0);
+  /**
+   * Changes a person's role or status. On per-seat Pro, when the change adds a seat, the server answers with the new
+   * count and total first, and this asks the admin to confirm before trying again. Returns true when the change was made.
+   */
+  async function changePerson(u, body) {
+    try { await api.patch('/api/users/' + u.id, body); return true; } catch (e) {
+      const sc = e.status === 409 && e.data && e.data.seat_confirm;
+      if (!sc) { fail(e); return false; }
+      const what = body.role ? `Making ${u.name} ${body.role === 'admin' || body.role === 'owner' ? 'an' : 'a'} ${body.role}` : `Turning ${u.name}'s account back on`;
+      const cost = sc.total_cents ? `, so ${money(sc.total_cents)} a ${sc.interval}` : '';
+      const each = sc.cents ? ` Each seat is ${money(sc.cents)} a ${sc.interval}, and Stripe charges the difference for the rest of this ${sc.interval}.` : ' Stripe charges the difference for the rest of this billing period.';
+      if (!(await confirmBox('Add a Pro seat?', `${what} adds a seat. The workspace goes to ${sc.seats} seats${cost}.${each}`, 'Add seat'))) return false;
+      try { await api.patch('/api/users/' + u.id, { ...body, confirm_seat: true }); return true; } catch (e2) { fail(e2); return false; }
+    }
+  }
   // On per-seat Pro, what one more person adds to the bill. Empty when the workspace isn't billed per seat.
   function seatNote(b, role) {
     if (!b || !b.per_seat || !b.seats) return '';
@@ -445,5 +460,5 @@
       } }] });
   }
 
-  Object.assign(Nexa, { shell, home, people, invitePerson: invite, resetLink });
+  Object.assign(Nexa, { shell, home, people, invitePerson: invite, resetLink, changePerson });
 })();

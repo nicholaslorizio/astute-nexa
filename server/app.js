@@ -225,6 +225,17 @@ function createServer(opts = {}) {
     const { role, status } = req.body || {};
     const owners = one("SELECT COUNT(*) AS n FROM users WHERE role = 'owner' AND status = 'active'").n;
     if (target.role === 'owner' && req.user.role !== 'owner') throw new HttpError(403, 'Only an owner can change another owner.');
+    // On per-seat Pro, a change that adds a seat (a guest made a member, or an account turned back on) waits for the admin
+    // to confirm the new count and total. The screens show it and send confirm_seat; anything else gets the numbers back.
+    const counted = (r, s) => s === 'active' && r !== 'guest';
+    const allowed = (role === undefined || (A.ROLES.includes(role) && (!['owner', 'admin'].includes(role) || req.user.role === 'owner')))
+      && (status === undefined || ['active', 'disabled'].includes(status));
+    if (allowed && seats.perSeat() && !counted(target.role, target.status) && counted(role ?? target.role, status ?? target.status) && (req.body || {}).confirm_seat !== true) {
+      const p = seats.price() || {};
+      const n = seats.counts().total + 1;
+      return res.status(409).json({ error: 'This adds a Pro seat. Confirm the new total to go on.',
+        seat_confirm: { seats: n, cents: p.cents ?? null, total_cents: p.cents ? p.cents * n : null, interval: p.interval || 'month' } });
+    }
     if (role !== undefined) {
       if (!A.ROLES.includes(role)) throw bad('Unknown role.');
       if ((role === 'owner' || role === 'admin') && req.user.role !== 'owner') throw new HttpError(403, 'Only an owner can grant admin or owner.');
@@ -765,7 +776,7 @@ function createServer(opts = {}) {
     workspaceQuotaBytes: () => (plan.enforced && plan.isPro() && proStorage() ? proStorage() : opts.workspaceQuotaBytes || 0) });
   attachAdmin({ store, auth, audit, HttpError, app, plan, isRemoved });
   attachMcp({ store, auth, audit, HttpError, app, plan, filePerm, huddle, linkBase, workspaceName, getMeta, setMeta, callNotes,
-    seatPrice: () => (billing && seats.perSeat() ? { cents: billing.priceId ? null : billing.priceCents, interval: billing.interval } : null) });
+    seatPrice: () => seats.price() });
   attachPro({ store, auth, audit, HttpError, app, wrap, plan, getMeta, setMeta, huddle, vault, plainText, insertFile, maxUpload, ai: opts.ai || null, stock: opts.stock || {} });
   attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkBase, workspaceName, loginLimit,
     deleteWorkspace: opts.deleteWorkspace || null, cloudName: opts.cloud ? opts.cloud.name : null,
