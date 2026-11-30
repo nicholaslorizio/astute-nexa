@@ -109,3 +109,8 @@ An agent stops counting when it is paused or removed, when its person is turned 
 connected with **Allow**, once its sign-in can no longer be refreshed, which Nexa notices at the next change in the
 workspace. Workspaces with connections from before agent accounts get one agent per app per person and one per key, so
 the count stays the same.
+
+## Enterprise
+
+Large organizations can buy Enterprise on the same checkout, for a seat count they pick. See
+[ENTERPRISE.md](ENTERPRISE.md).

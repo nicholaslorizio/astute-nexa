@@ -338,6 +338,7 @@
       }
     }
     if (admin && settings && settings.billing && settings.billing.enabled) wrap.append(planCard(settings, me.role === 'owner'));
+
     if (admin && settings) wrap.append(...Nexa.pro.peopleCards(settings, me));
     if (me.role === 'owner') {
       const pl = await api.get('/api/settings/links').catch(() => null);
@@ -417,7 +418,10 @@
     const back = (location.hash.split('?')[1] || '').match(/(?:^|&)billing=(done|cancelled)/);
     if (back && !sessionStorageGet('nexa_billing_seen_' + back[1])) {
       sessionStorageSet('nexa_billing_seen_' + back[1], '1');
-      toast(back[1] === 'done' ? (pro ? 'Payment received. This workspace is on Pro.' : 'Payment received. Pro turns on as soon as Stripe confirms it.') : 'Checkout cancelled. Nothing was charged.');
+      const ent = /(?:^|&)enterprise=1/.test(location.hash.split('?')[1] || '');
+      toast(back[1] !== 'done' ? 'Checkout cancelled. Nothing was charged.'
+        : ent ? 'Payment received. Your enterprise workspace is set up within 2 business days.'
+          : pro ? 'Payment received. This workspace is on Pro.' : 'Payment received. Pro turns on as soon as Stripe confirms it.');
     }
     // per seat: each person (not guests) and each AI agent account
     const n = b.seats || { people: 0, claude: 0, total: 0 };
@@ -438,11 +442,53 @@
     return h('section', { class: 'card', style: { marginBottom: '18px' } },
       h('h3', {}, icon('star', 16), 'Plan', h('span', { class: 'grow' }),
         b.testMode ? h('span', { class: 'pill', title: 'Stripe test keys are in use, so no real card is charged.' }, 'Test mode') : null,
-        h('span', { class: 'pill' + (pro ? ' brand' : '') }, pro ? 'Pro' : 'Free')),
+        h('span', { class: 'pill' + (pro ? ' brand' : '') }, s.enterprise && s.enterprise.status ? 'Enterprise' : pro ? 'Pro' : 'Free')),
       h('p', { class: 'muted small', style: { marginTop: 0 } }, pro
         ? `${b.name} is on.${b.per_seat ? ` ${each}. You have ${counted}${total}. Adding or removing someone changes the bill, and Stripe charges or credits the difference.` : ''}${b.status === 'past_due' ? ' The last payment did not go through, so Stripe is trying the card again.' : ''} Change the card or cancel from Manage billing.`
         : `${b.name}: ${each}. You have ${counted} now${total}.${b.proStorageBytes ? ` Includes ${+(b.proStorageBytes / 1024 ** 3).toFixed(1)} GB of storage for the workspace.` : ''} Pay by card on Stripe's secure checkout page. Cancel any time.`),
-      action);
+      action, enterpriseRow(s, owner));
+  }
+  // Enterprise: for large organizations. The owner picks a seat count and pays by card; hosting is upgraded and
+  // Enterprise limits turned on within 2 business days. "Contact us" opens the person's own mail app.
+  function enterpriseRow(s, owner) {
+    const e = s.enterprise || {}, b = s.billing || {}, pro = s.plan === 'pro';
+    const contact = e.contact ? h('a', { class: 'small', href: mailLink(e.contact, `Enterprise question about ${s.workspace || 'our workspace'}`, '') }, 'Questions? Contact us') : null;
+    const box = (...kids) => h('div', { style: { marginTop: '14px', paddingTop: '12px', borderTop: '1px solid var(--line)' } }, ...kids);
+    if (e.status === 'setting_up') {
+      return box(h('b', {}, 'Enterprise: setting up'),
+        h('p', { class: 'muted small', style: { margin: '4px 0' } }, `Your enterprise workspace is set up within 2 business days${e.seats ? `, for ${e.seats} seats` : ''}. Until then it works as Pro, and nothing else is needed from you.`), contact);
+    }
+    if (e.status === 'ready') {
+      const gb = e.storageBytes ? ` and ${Math.round(e.storageBytes / 1024 ** 3).toLocaleString()} GB of storage` : '';
+      return box(h('b', {}, 'Enterprise is on'), h('p', { class: 'muted small', style: { margin: '4px 0' } }, `${e.seats ? `${e.seats} seats` : 'Your seats'}${gb}, with higher limits for calls, mail and AI.`), contact);
+    }
+    if (!e.offered) return null;
+    if (pro || !owner) {
+      return box(h('b', {}, 'Enterprise'), h('p', { class: 'muted small', style: { margin: '4px 0' } }, pro
+        ? 'More storage, dedicated hosting and higher limits for a large organization. To move this workspace to Enterprise, contact us.'
+        : 'More storage, dedicated hosting and higher limits for a large organization. An owner can start it here.'), contact);
+    }
+    const each = e.priceCents ? `${money(e.priceCents)} a ${b.interval} per seat` : `billed per seat every ${b.interval}`;
+    return box(h('div', { class: 'row', style: { gap: '12px', flexWrap: 'wrap' } },
+      h('div', { class: 'grow', style: { minWidth: '200px' } }, h('b', {}, 'Enterprise'),
+        h('div', { class: 'muted small' }, `More storage, dedicated hosting and higher limits for a large organization. From ${e.minSeats} seats, ${each}.`)),
+      h('button', { class: 'btn', onclick: () => enterpriseCheckout(s) }, icon('star', 16), 'Get Enterprise')), contact);
+  }
+  function enterpriseCheckout(s) {
+    const e = s.enterprise, b = s.billing;
+    const n = h('input', { class: 'input', type: 'number', min: e.minSeats, max: 100000, step: 1, required: true, value: e.minSeats });
+    const sum = h('p', { class: 'muted small', style: { margin: 0 } });
+    const show = () => {
+      const k = Math.floor(+n.value) || 0;
+      sum.textContent = k < e.minSeats ? `Enterprise starts at ${e.minSeats} seats.`
+        : `${k} seats${e.priceCents ? `, so ${money(e.priceCents * k)} a ${b.interval}` : ''}. The bill stays at ${k} seats or more, and anyone past ${k} adds a seat. Your workspace is set up within 2 business days, and works as Pro until then.`;
+    };
+    n.addEventListener('input', show); show();
+    modal({ title: 'Get Enterprise', body: [h('label', { class: 'field' }, 'How many seats?', n), sum,
+      h('p', { class: 'muted small', style: { margin: 0 } }, "You pay by card on Stripe's secure checkout page. Cancel any time from Manage billing.")],
+    actions: [{ label: 'Cancel' }, { label: 'Continue to checkout', kind: 'primary', submit: true, onClick: async () => {
+      try { const r = await api.post('/api/billing/enterprise-checkout', { seats: Math.floor(+n.value) }); location.href = r.url; } catch (err) { fail(err); return false; }
+    } }] });
   }
   async function resetLink(u) {
     try {
