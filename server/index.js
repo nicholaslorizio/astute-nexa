@@ -4,6 +4,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { createServer } = require('./app');
 const { proxyHops } = require('./proxy');
+const PKG_VERSION = require('../package.json').version;
 
 /** Mail, Claude AI and stock image settings, from the environment. See deploy/MAIL.md and deploy/PRO.md. */
 function servicesFromEnv(env = process.env) {
@@ -11,9 +12,12 @@ function servicesFromEnv(env = process.env) {
     ? { address: env.NEXA_INBOUND_ADDRESS.trim(), secret: env.NEXA_INBOUND_SECRET.trim(), perDay: +env.NEXA_INBOUND_PER_DAY || 500,
       ...(env.NEXA_INBOUND_SPAM_SCORE ? { spamScore: +env.NEXA_INBOUND_SPAM_SCORE } : {}) }
     : null;
+  const out = require('./mail-out').outsideMailFromEnv(env);
   return {
-    smtpUrl: env.NEXA_SMTP_URL || null,
-    smtpFrom: env.NEXA_SMTP_FROM || null,
+    smtpUrl: out.smtpUrl || null,
+    smtpFrom: out.from,
+    mailTransport: out.transport,
+    mailVia: out.via,
     inbound,
     ai: env.ANTHROPIC_API_KEY ? { apiKey: env.ANTHROPIC_API_KEY.trim(), model: env.NEXA_AI_MODEL || 'claude-opus-5-5' } : null,
     stock: { pexelsKey: env.NEXA_PEXELS_API_KEY || '' },
@@ -21,13 +25,35 @@ function servicesFromEnv(env = process.env) {
 }
 
 function start({ open = false } = {}) {
+  // The desktop app runs a newer downloaded copy of Nexa when there is one (see server/updater.js).
+  const updater = require('./updater');
+  const ownDir = path.resolve(__dirname, '..');
+  if (updater.enabled() && !process.env.NEXA_RUNNING_UPDATE) {
+    const dataDir = process.env.NEXA_DATA || path.join(os.homedir(), '.astute-nexa');
+    const dir = updater.pickUpdate({ dataDir, baseDir: ownDir, version: PKG_VERSION });
+    if (dir) {
+      process.env.NEXA_RUNNING_UPDATE = dir;
+      process.env.NEXA_APP_BASE = ownDir;
+      try {
+        console.log(`Starting the downloaded update in ${dir}`);
+        const srv = require(path.join(dir, 'server', 'index.js')).start({ open });
+        srv.on('listening', () => updater.markGood(dataDir));
+        return srv;
+      } catch (e) {
+        console.log('The downloaded update could not start, so the installed version runs instead:', e && e.message);
+        delete process.env.NEXA_RUNNING_UPDATE;
+      }
+    }
+  }
   const port = +(process.env.PORT || 4580);
   const host = process.env.HOST || '0.0.0.0';
   const dataDir = process.env.NEXA_DATA || path.join(os.homedir(), '.astute-nexa');
   const billing = require('./billing').billingFromEnv(process.env);
   if (billing) console.log(`Card payments through Stripe are on${billing.testMode ? ' in test mode' : ''}.`);
   const svc = servicesFromEnv();
-  console.log(`Outside email: sending ${svc.smtpUrl ? 'on' : 'off'}, receiving ${svc.inbound ? 'on' : 'off'}. Claude AI ${svc.ai ? 'on' : 'off'}.`);
+  console.log(`Outside email: sending ${svc.mailVia ? `on (${svc.mailVia === 'brevo' ? 'Brevo' : 'SMTP'})` : 'off'}, receiving ${svc.inbound ? 'on' : 'off'}. Claude AI ${svc.ai ? 'on' : 'off'}.`);
+  if (svc.mailVia === 'brevo' && !svc.smtpFrom) console.log('Outside email: set NEXA_MAIL_FROM to the sender address you verified in Brevo, or Brevo will refuse the mail.');
+  if (svc.mailVia === 'smtp' && process.env.RENDER && !process.env.NEXA_SMTP_OK) console.log("Outside email: Render's free plan blocks mail ports, so SMTP may time out there. Use NEXA_BREVO_API_KEY instead (see deploy/MAIL.md).");
   if (process.env.NEXA_CLOUD === '1') return startCloud({ port, host, dataDir, billing });
   const { server } = createServer({
     dbPath: path.join(dataDir, 'nexa.db'),
@@ -39,6 +65,7 @@ function start({ open = false } = {}) {
     onlineCalls: onlineCallsUrl(host),
     billing,
   });
+  if (updater.enabled()) updater.watch({ dataDir, baseDir: process.env.NEXA_APP_BASE || ownDir, version: PKG_VERSION });
   server.listen(port, host, () => {
     const url = `http://localhost:${port}`;
     console.log(`\n  Astute Nexa is running at ${url}\n  Your data is stored in ${dataDir}\n  Press Ctrl+C to stop.\n`);

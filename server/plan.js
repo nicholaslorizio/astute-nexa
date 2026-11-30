@@ -1,5 +1,5 @@
 'use strict';
-// Free and Pro: what each plan gets, and the workspace policies an owner can set on Pro.
+// Free and Pro: what each plan gets, and what each role may do (set by an owner on the admin page).
 //
 // A workspace is on Pro when its meta 'plan' is 'pro' (set by the Stripe webhook, see server/billing.js).
 // When plans are not enforced (a self-hosted server with no Stripe keys), every workspace gets everything.
@@ -34,7 +34,22 @@ function proStorageBytes(env = process.env) {
   return num(env.NEXA_PRO_WORKSPACE_GB, 100) * GB;
 }
 
-// Who may do what, on Pro. Free always uses the defaults, which match how Nexa worked before plans.
+// Who may do what. Owners can always do everything; for every other role an owner ticks what it may do
+// on the admin page (Free and Pro alike). The defaults match how Nexa worked before roles could be set.
+const PERM_ROLES = ['admin', 'member', 'guest'];
+const PERMISSIONS = [
+  { key: 'invite', label: 'Invite people', help: 'Make invite links. Only owners can invite admins.', defaults: { admin: true, member: false, guest: false } },
+  { key: 'channels', label: 'Create channels', help: 'Start new team chat channels in Huddle.', defaults: { admin: true, member: true, guest: true } },
+  { key: 'outside_mail', label: 'Email outside addresses', help: 'Send Relay mail to people outside the workspace.', defaults: { admin: true, member: true, guest: true } },
+  { key: 'public_links', label: 'Make public file links', help: 'Share a Vault file with anyone who has the link.', defaults: { admin: true, member: true, guest: true } },
+  { key: 'call_links', label: 'Make guest call links', help: 'Invite people without an account into a call.', defaults: { admin: true, member: true, guest: true } },
+  { key: 'call_notes', label: 'Take call notes', help: 'Turn on written notes in a call. Everyone in the call sees that notes are on.', defaults: { admin: true, member: true, guest: false } },
+  { key: 'claude', label: 'Connect Claude', help: 'Let their own Claude read and draft in Nexa as them. Edits to existing files wait for a person to accept.', defaults: { admin: true, member: true, guest: false } },
+];
+const PERM_KEYS = PERMISSIONS.map((p) => p.key);
+const defaultMatrix = () => Object.fromEntries(PERMISSIONS.map((p) => [p.key, { ...p.defaults }]));
+
+// The older per-workspace setting ('everyone' or 'admins' per action), still accepted by /api/settings/policies.
 const POLICY_DEFAULTS = {
   invite: 'admins', // 'admins' | 'members': members may also invite members and guests
   public_links: 'everyone', // 'everyone' | 'admins': who can make a public link to a file they own
@@ -49,8 +64,12 @@ const POLICY_CHOICES = {
   channels: ['everyone', 'admins'],
   outside_mail: ['everyone', 'admins'],
 };
+function policyToRoles(key, v) {
+  if (key === 'invite') return { admin: true, member: v === 'members', guest: false };
+  return { admin: true, member: v === 'everyone', guest: v === 'everyone' };
+}
 
-const PRO_FEATURES = ['storage', 'calls', 'recording', 'policies', 'audit_export', 'named_versions', 'branding', 'fonts', 'stock_images', 'ai'];
+const PRO_FEATURES = ['storage', 'calls', 'recording', 'audit_export', 'named_versions', 'branding', 'fonts', 'stock_images', 'ai'];
 
 /**
  * @param {object} o
@@ -65,38 +84,64 @@ function createPlan({ getMeta, setMeta, enforced, limits = limitsFromEnv(), aiRe
   const isPro = () => !enforced || getMeta('plan') === 'pro';
   const name = () => (isPro() ? 'pro' : 'free');
   const lim = () => (isPro() ? limits.pro : limits.free);
-  function policies() {
-    let saved = {};
-    try { saved = JSON.parse(getMeta('policy') || '{}') || {}; } catch { saved = {}; }
-    const out = { ...POLICY_DEFAULTS };
-    if (isPro()) for (const k of Object.keys(POLICY_CHOICES)) if (POLICY_CHOICES[k].includes(saved[k])) out[k] = saved[k];
+  // role -> permission -> allowed, for admin, member and guest
+  function roleMatrix() {
+    const out = defaultMatrix();
+    let saved = null;
+    try { saved = JSON.parse(getMeta('role_perms') || 'null'); } catch { saved = null; }
+    if (saved && typeof saved === 'object') {
+      for (const k of PERM_KEYS) for (const r of PERM_ROLES) if (saved[k] && typeof saved[k][r] === 'boolean') out[k][r] = saved[k][r];
+    } else {
+      // a workspace that set the older policies keeps what it chose
+      let old = {};
+      try { old = JSON.parse(getMeta('policy') || '{}') || {}; } catch { old = {}; }
+      for (const k of Object.keys(POLICY_CHOICES)) if (POLICY_CHOICES[k].includes(old[k])) out[k] = policyToRoles(k, old[k]);
+    }
     return out;
   }
-  function savedPolicies() {
-    try { return { ...POLICY_DEFAULTS, ...(JSON.parse(getMeta('policy') || '{}') || {}) }; } catch { return { ...POLICY_DEFAULTS }; }
+  function setRoleMatrix(changes) {
+    const cur = roleMatrix();
+    for (const [k, roles] of Object.entries(changes || {})) {
+      if (!PERM_KEYS.includes(k)) { const e = new Error(`"${k}" isn't a permission.`); e.status = 400; throw e; }
+      if (!roles || typeof roles !== 'object') { const e = new Error(`Say which roles may ${k}.`); e.status = 400; throw e; }
+      for (const [r, v] of Object.entries(roles)) {
+        if (!PERM_ROLES.includes(r)) { const e = new Error(`"${r}" isn't a role you can set. Owners can always do everything.`); e.status = 400; throw e; }
+        if (typeof v !== 'boolean') { const e = new Error('Use true or false.'); e.status = 400; throw e; }
+        cur[k][r] = v;
+      }
+    }
+    setMeta('role_perms', JSON.stringify(cur));
+    return cur;
+  }
+  // the same settings in the older 'everyone' or 'admins' form
+  function policies() {
+    const m = roleMatrix();
+    const out = { ...POLICY_DEFAULTS };
+    for (const k of Object.keys(POLICY_CHOICES)) out[k] = k === 'invite' ? (m.invite.member ? 'members' : 'admins') : (m[k].member ? 'everyone' : 'admins');
+    return out;
   }
   function setPolicies(changes) {
-    const cur = savedPolicies();
+    const next = {};
     for (const [k, v] of Object.entries(changes || {})) {
       if (!POLICY_CHOICES[k]) continue;
       if (!POLICY_CHOICES[k].includes(v)) { const e = new Error(`"${v}" isn't a choice for ${k}.`); e.status = 400; throw e; }
-      cur[k] = v;
+      next[k] = policyToRoles(k, v);
     }
-    setMeta('policy', JSON.stringify(cur));
+    setRoleMatrix(next);
     return policies();
   }
-  // true when this person may do the thing the policy covers
+  // true when this person may do the thing the permission covers
   function allows(key, user) {
-    const p = policies()[key];
-    const admin = user && (user.role === 'owner' || user.role === 'admin');
-    if (key === 'invite') return admin || (p === 'members' && user && user.role === 'member');
-    return p === 'everyone' || admin;
+    if (!user) return false;
+    if (user.role === 'owner') return true;
+    const m = roleMatrix()[key];
+    return !!(m && m[user.role]);
   }
   function features() {
     const pro = isPro();
     return { plan: name(), enforced, pro, ai: pro && aiReady, aiReady, stock: pro && stockReady, list: pro ? PRO_FEATURES : [], limits: lim() };
   }
-  return { isPro, name, limits: lim, policies, setPolicies, allows, features, enforced };
+  return { isPro, name, limits: lim, policies, setPolicies, roleMatrix, setRoleMatrix, allows, features, enforced };
 }
 
 /** An error for a Pro-only action on a Free workspace. */
@@ -104,4 +149,4 @@ function needsPro(HttpError, what) {
   return new HttpError(402, `${what} is part of Nexa Pro. An owner can upgrade in People, under Plan.`);
 }
 
-module.exports = { createPlan, limitsFromEnv, proStorageBytes, needsPro, POLICY_DEFAULTS, POLICY_CHOICES, PRO_FEATURES };
+module.exports = { createPlan, limitsFromEnv, proStorageBytes, needsPro, POLICY_DEFAULTS, POLICY_CHOICES, PRO_FEATURES, PERMISSIONS, PERM_ROLES };

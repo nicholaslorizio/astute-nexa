@@ -1,0 +1,114 @@
+/* Connect Claude: people bring their own Claude to Nexa through MCP (server/mcp.js), and find their call notes
+   (server/callnotes.js). */
+'use strict';
+(function () {
+  const { h, clear, icon, api, toast, fail, confirmBox, timeAgo, modal } = Nexa;
+
+  const copyRow = (value, label) => {
+    const input = h('input', { class: 'input', readonly: true, value, 'aria-label': label, onfocus: (e) => e.target.select() });
+    return h('div', { class: 'claude-url' }, input, h('button', { class: 'btn', onclick: async () => {
+      try { await navigator.clipboard.writeText(value); toast('Copied'); } catch { input.select(); toast('Press Ctrl+C or Cmd+C to copy'); }
+    } }, icon('copy', 16), 'Copy'));
+  };
+
+  async function page() {
+    const view = Nexa.shell(null);
+    document.title = 'Connect Claude · Astute Nexa';
+    const wrap = h('div', { class: 'people' });
+    view.append(wrap);
+    const notesFirst = /[?&]notes/.test(location.hash);
+    let info = null;
+    if (Nexa.state.user.role !== 'guest') { try { info = await api.get('/api/claude'); } catch (e) { fail(e); } }
+    let notes = null;
+    try { notes = await api.get('/api/calls/notes'); } catch (e) { fail(e); }
+    const parts = [info ? connectCard(info) : null, info ? connectionsCard(info) : null, notes ? notesCard(notes) : null].filter(Boolean);
+    if (notesFirst) parts.reverse();
+    wrap.append(h('div', { class: 'hello' }, h('h1', {}, notesFirst ? 'Call notes' : 'Connect Claude')), ...parts);
+  }
+
+  function connectCard(info) {
+    const box = h('section', { class: 'card', style: { marginBottom: '18px' } }, h('h3', {}, icon('sparkle', 16), 'Use your own Claude in Nexa'));
+    if (!info.allowed) {
+      box.append(h('p', { class: 'muted' }, info.on ? 'Your role in this workspace is not allowed to connect Claude. An owner can change that in the admin console.' : 'An owner of this workspace has turned Claude connections off.'));
+      return box;
+    }
+    box.append(
+      h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Claude reads what you can open, makes new documents, sheets and decks, saves mail drafts, and turns call notes into a document. It suggests changes to existing files, and someone who can edit the file accepts or rejects each one in the Review panel. It can\'t send mail, post in chat, delete anything or change sharing. Nexa adds no AI charges: you use your own Claude plan.'),
+      h('h4', {}, 'Your Nexa address for Claude'), copyRow(info.url, 'Nexa address for Claude'),
+      h('h4', {}, 'In claude.ai or the Claude desktop app'),
+      h('ol', { class: 'steps small' },
+        h('li', {}, 'Open Settings, then Connectors.'),
+        h('li', {}, 'Choose Add custom connector. Name it Astute Nexa and paste the address above.'),
+        h('li', {}, 'Click Connect, sign in to Nexa if asked, and click Allow.'),
+        h('li', {}, 'In a chat, turn on Astute Nexa from the tools menu and ask, for example: "Make a doc with notes from my last call."')),
+      h('p', { class: 'muted small' }, 'On a Team or Enterprise plan, an owner of your Claude organization may need to add the connector first.'),
+      h('h4', {}, 'In Claude Code or another MCP app'),
+      h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Make a key, then add Nexa with the command it shows. Treat the key like a password.'),
+      h('button', { class: 'btn', onclick: () => makeKey(info) }, icon('plus', 16), 'Make a Claude key'));
+    return box;
+  }
+
+  async function makeKey(info) {
+    let r;
+    try { r = await api.post('/api/claude/keys', { name: 'Claude Code' }); } catch (e) { return fail(e); }
+    const cmd = `claude mcp add --transport http astute-nexa ${r.url} --header "Authorization: Bearer ${r.key}"`;
+    modal({ title: 'Your Claude key', wide: true, body: [
+      h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Copy it now: Nexa shows it only once. Anyone with this key can use Nexa as you, so keep it private. Remove it below when you stop using it.'),
+      h('h4', {}, 'Key'), copyRow(r.key, 'Claude key'),
+      h('h4', {}, 'Command for Claude Code'), copyRow(cmd, 'Command for Claude Code')], actions: [{ label: 'Done', kind: 'primary', onClick: () => page() }] });
+  }
+
+  function connectionsCard(info) {
+    const box = h('section', { class: 'card', style: { marginBottom: '18px' } }, h('h3', {}, icon('link', 16), 'Your Claude connections'));
+    if (!info.connections.length) { box.append(h('p', { class: 'muted small', style: { margin: 0 } }, 'Nothing is connected yet.')); return box; }
+    for (const c of info.connections) {
+      box.append(h('div', { class: 'person' }, h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, c.name),
+        h('div', { class: 'muted small' }, `${c.kind === 'key' ? 'Key' : 'Signed in with Allow'} · made ${timeAgo(c.created_at)} · ${c.last_used ? 'last used ' + timeAgo(c.last_used) : 'not used yet'}`)),
+      h('button', { class: 'btn sm', onclick: async () => {
+        if (!(await confirmBox(`Disconnect ${c.name}?`, 'It stops working right away. You can connect it again later.', 'Disconnect', true))) return;
+        try { await api.del('/api/claude/connections/' + c.id); toast('Disconnected'); page(); } catch (e) { fail(e); }
+      } }, 'Disconnect')));
+    }
+    return box;
+  }
+
+  function notesCard(r) {
+    const box = h('section', { class: 'card', style: { marginBottom: '18px' } }, h('h3', {}, icon('edit', 16), 'Call notes'),
+      h('p', { class: 'muted small', style: { marginTop: 0 } }, r.on
+        ? 'In a call, click Notes to write down what people say. Everyone in the call sees that notes are on. Here you can save the words as a document, or ask your Claude to write notes with a summary, decisions and action items.'
+        : 'An owner of this workspace has turned call notes off.'));
+    if (!r.notes.length) { box.append(h('p', { class: 'muted small', style: { margin: 0 } }, 'No calls with notes yet.')); return box; }
+    for (const n of r.notes) {
+      box.append(h('div', { class: 'person' }, h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, n.channel),
+        h('div', { class: 'muted small' }, `${new Date(n.started_at).toLocaleString()} · ${n.lines} ${n.lines === 1 ? 'line' : 'lines'}${n.live ? ' · still going' : ''} · turned on by ${n.started_by || 'a former member'}`)),
+      n.doc_id ? h('a', { class: 'btn sm', href: '#/write/' + n.doc_id }, 'Open notes') : null,
+      h('button', { class: 'btn sm', onclick: () => show(n) }, 'Read'),
+      h('button', { class: 'btn sm', onclick: async () => {
+        try { const f = await api.post(`/api/calls/notes/${n.id}/doc`, {}); toast(`Saved "${f.file.title}" to Vault`); Nexa.router.go('#/write/' + f.file.id); } catch (e) { fail(e); }
+      } }, 'Save as document')));
+    }
+    return box;
+  }
+
+  async function show(n) {
+    let d;
+    try { d = await api.get('/api/calls/notes/' + n.id); } catch (e) { return fail(e); }
+    const t = (x) => new Date(x).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const me = Nexa.state.user;
+    modal({ title: `Call notes: ${d.channel}`, wide: true, body: [
+      h('h4', { style: { marginTop: 0 } }, 'What was said'),
+      d.transcript.length ? d.transcript.map((l) => h('p', { class: 'small', style: { margin: '4px 0' } }, h('span', { class: 'muted' }, t(l.at) + ' '), h('b', {}, l.name + ': '), l.text))
+        : h('p', { class: 'muted small' }, 'Nothing was written down. People may have been muted, or on a browser without speech-to-text.'),
+      h('h4', {}, 'Chat during the call'),
+      d.chat.length ? d.chat.map((m) => h('p', { class: 'small', style: { margin: '4px 0' } }, h('span', { class: 'muted' }, t(m.at) + ' '), h('b', {}, m.name + ': '), m.body)) : h('p', { class: 'muted small' }, 'No chat messages.'),
+      h('p', { class: 'muted small' }, 'Speech-to-text can mishear words. Check names and numbers before you share notes.')],
+    actions: [
+      ...(!d.live && (d.started_by === me.name || ['owner', 'admin'].includes(me.role)) ? [{ label: 'Delete', kind: 'danger', onClick: async () => {
+        if (!(await confirmBox('Delete these call notes?', 'The words and their link to this call are deleted for everyone. Documents already saved from them stay.', 'Delete', true))) return false;
+        try { await api.del('/api/calls/notes/' + n.id); toast('Deleted'); page(); } catch (e) { fail(e); return false; }
+      } }] : []),
+      { label: 'Close' }] });
+  }
+
+  Nexa.Router.add('/claude', () => { page(); });
+})();

@@ -304,6 +304,13 @@ function createCloud(opts = {}) {
       return t.app(req, res);
     }
     if (p.startsWith('/cloud/') || p === '/cloud' || p.startsWith('/sso/')) return web(req, res);
+    // Claude and other MCP clients look for sign-in details here, with the workspace's address after it (RFC 8414 and 9728)
+    const wk = p.match(/^\/\.well-known\/(oauth-protected-resource|oauth-authorization-server|openid-configuration)\/w\/([^/]+)(\/mcp)?$/);
+    if (wk) {
+      if (!exists(wk[2])) { res.writeHead(404, { 'Content-Type': 'application/json' }); return res.end('{"error":"No workspace at this address."}'); }
+      req.url = `/.well-known/${wk[1]}${wk[3] || ''}`;
+      return load(wk[2]).app(req, res);
+    }
     const m = p.match(/^\/w\/([^/]+)(\/.*)?$/);
     if (m) {
       if (!exists(m[1])) return page(res, 404, 'No workspace at this address', 'Check the link, or make a new workspace.');

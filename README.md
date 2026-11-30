@@ -4,15 +4,20 @@
 
 <p align="center"><b>Docs, sheets, slides, chat and calls, mail, calendar and files. One free workspace your team owns.</b></p>
 
+<p align="center"><a href="https://astute-nexa.onrender.com/cloud"><img src="https://img.shields.io/badge/Use_it_free-in_your_browser-6D4BFF?style=for-the-badge" alt="Use it free in your browser"></a> <a href="#download-for-your-computer"><img src="https://img.shields.io/badge/Download-Windows_%C2%B7_Mac_%C2%B7_Linux-22C7E8?style=for-the-badge" alt="Download for Windows, Mac or Linux"></a></p>
+
 <p align="center">Write · Grid · Deck · Huddle · Relay · Cadence · Vault</p>
 
 <h2 align="center"><a href="https://astute-nexa.onrender.com/cloud">Use it free in your browser</a></h2>
 
+<p align="center"><b><a href="https://astute-nexa.onrender.com/cloud">astute-nexa.onrender.com/cloud</a></b></p>
+
 <p align="center">Nothing to install · make a workspace for your team and invite them with one link · chat and video calls between users<br>On the free plan, the first visit after a quiet spell can take about a minute to load.</p>
 
+<a id="download-for-your-computer"></a>
 <h3 align="center"><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/Astute-Nexa-Setup.exe">Download free for Windows</a></h3>
 
-<p align="center">Windows 10 and 11 · 29 MB · nothing else to install<br>Also for <a href="#mac">Mac</a> and <a href="#linux">Linux</a></p>
+<p align="center">Windows 10 and 11 · 31 MB · nothing else to install<br>Also for <a href="#mac">Mac</a> and <a href="#linux">Linux</a></p>
 
 1. Click **Download free for Windows** above.
 2. Open the file. If your browser asks, choose **Keep**.
@@ -23,7 +28,7 @@ Your files stay on your computer, in `%LOCALAPPDATA%\Astute Nexa`. Uninstalling 
 
 ## Mac
 
-<p><b><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/Astute-Nexa-Mac-AppleSilicon.zip">Download for Mac with Apple silicon (M1 or newer)</a></b> · <b><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/Astute-Nexa-Mac-Intel.zip">Download for Mac with Intel</a></b><br>macOS 11 or newer · about 60 MB · not sure which? Apple menu &gt; About This Mac shows "Chip: Apple" or "Processor: Intel".</p>
+<p><b><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/Astute-Nexa-Mac-AppleSilicon.zip">Download for Mac with Apple silicon (M1 or newer)</a></b> · <b><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/Astute-Nexa-Mac-Intel.zip">Download for Mac with Intel</a></b><br>macOS 11 or newer · about 66 MB · not sure which? Apple menu &gt; About This Mac shows "Chip: Apple" or "Processor: Intel".</p>
 
 1. Open the zip, then drag **Astute Nexa** into your **Applications** folder.
 2. Double-click **Astute Nexa**. macOS warns that it can't verify the app, because Nexa is new and not yet signed. Click **Done**.
@@ -33,10 +38,23 @@ On macOS 14 or older, Control-click the app, choose **Open**, then **Open** agai
 
 ## Linux
 
-- **Ubuntu, Debian, Mint, Pop!_OS:** <b><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/astute-nexa_0.1.0_amd64.deb">download the .deb</a></b> (37 MB), double-click it and click **Install**, then open Astute Nexa from your app menu.
-- **Any other 64-bit Linux:** <b><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/Astute-Nexa-Linux-x64.tar.gz">download the .tar.gz</a></b> (62 MB), unpack it and run `./install.sh` in the folder. It installs for your user with no password and adds Astute Nexa to your app menu.
+- **Ubuntu, Debian, Mint, Pop!_OS:** <b><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/astute-nexa_0.2.0_amd64.deb">download the .deb</a></b> (39 MB), double-click it and click **Install**, then open Astute Nexa from your app menu.
+- **Any other 64-bit Linux:** <b><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/Astute-Nexa-Linux-x64.tar.gz">download the .tar.gz</a></b> (66 MB), unpack it and run `./install.sh` in the folder. It installs for your user with no password and adds Astute Nexa to your app menu.
 
 Nexa opens in its own window when Chrome, Chromium, Edge or Brave is installed. Your files stay in `~/.astute-nexa`.
+
+### Updates
+
+From version 0.2.0 the downloaded app updates itself. It checks GitHub when it opens and every few hours, downloads the new version in the background (about 1 MB), and shows **"Astute Nexa 0.2.1 is ready. Close this window and open Astute Nexa again to use it."** Your files are never touched. If an update ever fails to start three times, the app goes back to the version you installed.
+
+- **Installed 0.1.0 before November 30, 2026?** Download and install once more from the links above. Your files stay. After that, updates come by themselves.
+- A release that changes Nexa's building blocks (its dependencies) can't come as a small update, so the app says **needs a fresh download** with a link here instead.
+- To turn updates off, set `NEXA_UPDATES=off` before starting the app.
+- Publishing an update: change `version` in `package.json`, run `node desktop/make-update.js`, and commit `download/nexa-app.tar.gz` and `download/latest.json` to `main`. Apps pick it up within a few hours.
+
+### Email from the downloaded app
+
+Mail between people on the same computer works right away. To email anyone else, use your online workspace: in **Relay**, click **Open my online mail**. The online version sends and receives outside mail once it's set up ([deploy/MAIL.md](deploy/MAIL.md)).
 
 ### Video calls from the downloaded app
 
@@ -95,11 +113,11 @@ Both have Google and Apple sign-in ready to switch on.
 
 Nexa can sell a **Pro** plan to each workspace, paid by card through Stripe Checkout. It stays off until you add two Stripe keys. Steps, including where to paste the keys in Render and how to test with Stripe's test card first: [deploy/STRIPE.md](deploy/STRIPE.md).
 
-Pro adds 100 GB of storage, 16-person calls with no time limit and recording, policies for who can do what, a searchable activity log with CSV export, named versions, your logo and colors, more fonts, stock images and Claude. Free stays free, with 8-person calls of up to 60 minutes. What each perk does and the settings for it: [deploy/PRO.md](deploy/PRO.md).
+Pro adds 100 GB of storage, 16-person calls with no time limit and recording, a searchable activity log with CSV export, named versions, your logo and colors, more fonts, stock images and Claude. Free stays free, with 8-person calls of up to 60 minutes. What each perk does and the settings for it: [deploy/PRO.md](deploy/PRO.md).
 
 ### Email to outside addresses
 
-Relay can send to and receive from any email address, on Free and Pro, with free services and no domain of your own: Gmail or Brevo to send, Postmark to receive. Steps: [deploy/MAIL.md](deploy/MAIL.md).
+Relay can send to and receive from any email address, on Free and Pro, with free services and no domain of your own: Brevo to send (its web API works on Render's free plan, which blocks mail ports), Postmark to receive. Steps: [deploy/MAIL.md](deploy/MAIL.md).
 
 ## Sign up
 
@@ -107,6 +125,8 @@ Relay can send to and receive from any email address, on Free and Pro, with free
 2. Leave **Add a sample doc, budget and deck** ticked if you want something to look around in.
 3. Go to **People**, copy the **team link** and send it to your team. Anyone with the link makes an account in seconds. You can limit it to your email domain or turn it off.
 4. Or invite someone by email from **People**. Invites can make them a member, an admin or a guest.
+
+**Admin console (for IT teams):** owners and admins open it from the account menu, the app grid, or **People > Admin console**. It has everyone in one list with search and filters, role changes, password reset links, turning accounts off and removing people, the invites nobody has used yet (with **Cancel invite**), a **Download people list** CSV, and **Roles and permissions**: a table where an owner ticks what admins, members and guests may do (invite people, create channels, email outside addresses, make public file links, make guest call links). Owners can always do everything. It's all on the Free plan, and every change goes into the activity log.
 
 **Forgot a password?** Nexa doesn't need a mail server for this. An admin opens **People**, clicks **More** next to the person, then **Make a password reset link**, and sends it with **Open in my mail app** or any chat. The link works once, for 24 hours.
 
@@ -121,12 +141,37 @@ Relay can send to and receive from any email address, on Free and Pro, with free
 | **Write** | Documents with headings, lists, tables, images, links and version history. Opens and saves `.docx`. On Pro: more fonts, stock images, Claude and named versions. |
 | **Grid** | Spreadsheets with 73 built-in functions, several sheets, cross-sheet references, formatting and charts. Opens and saves `.xlsx` and `.csv`. |
 | **Deck** | Slide decks with five themes, text, shapes and images, and a full-screen presenter. Opens and saves `.pptx`. On Pro: more fonts, stock images and Claude. |
-| **Huddle** | Team channels, direct messages, threads, reactions, file sharing, and voice and video calls with screen sharing. On Pro: 16-person calls with no time limit, and recording. |
+| **Huddle** | Team channels, direct messages, threads, reactions, file sharing, and voice and video calls with screen sharing. Call notes write down what people say, for everyone in the call to see. On Pro: 16-person calls with no time limit, and recording. |
 | **Relay** | Mail for your team, with threads, drafts, attachments and search. Sends to and receives from outside addresses once mail is set up ([deploy/MAIL.md](deploy/MAIL.md)). |
 | **Cadence** | Calendars with invites, RSVPs, free/busy, repeating events, and `.ics` import and export. |
 | **Vault** | All your files in one place: uploads of any kind, folders, version history, share links, Trash, and sync to Windows, Mac, Linux and phones. |
 
 Sharing works the same everywhere: a file is private until you share it, people get **view** or **edit**, and folders pass access on to what's inside.
+
+## Use your own Claude in Nexa
+
+Nexa has a built-in MCP server, so anyone in a workspace can connect their own Claude (claude.ai, the Claude desktop app or Claude Code) and ask it to work with their files, mail, calendar, chat and call notes. Nexa adds no AI charges: each person uses their own Claude plan. It works on the free plan.
+
+**Connect it in claude.ai or the Claude desktop app**
+
+1. In Nexa, open your account menu and choose **Connect Claude**. Copy the address it shows. On the online version it looks like `https://astute-nexa.onrender.com/w/<your-workspace>/mcp`.
+2. In Claude, open **Settings**, then **Connectors**, and choose **Add custom connector**. Name it Astute Nexa and paste the address.
+3. Click **Connect**, sign in to Nexa if asked, and click **Allow**.
+4. In a chat, turn on Astute Nexa from the tools menu and ask, for example, "Make a doc with notes from my last call."
+
+**Connect it in Claude Code:** on the Connect Claude page, click **Make a Claude key** and run the command it shows, which looks like `claude mcp add --transport http astute-nexa <address> --header "Authorization: Bearer <key>"`.
+
+**What Claude can do:** find and read documents, sheets, decks, mail, calendar events, chat channels and call notes; make new documents, sheets and decks; save mail drafts; add comments; and write call notes as a document. Claude only sees what the person who connected it can open.
+
+**What stays with people:** Claude's changes to existing files are suggestions. Someone who can edit the file accepts or rejects each one from the **Review** button in Write, Grid and Deck. Claude can't send mail, post in chat, delete anything or change sharing.
+
+**For admins:** in the admin console, owners can turn Claude connections and call notes off for the whole workspace, and disconnect everyone. Roles and permissions say which roles may connect Claude and take call notes. Every change Claude makes is written to the activity log. Details are in [deploy/CLAUDE.md](deploy/CLAUDE.md).
+
+### Call notes
+
+In a call, click **Notes**. Everyone in the call, guests included, sees that notes are on for as long as they stay on. Each person's own browser turns what they say into text with its built-in speech-to-text, so no recording is kept and no paid service is used. Afterwards, the people in the call's channel can read the notes, save them as a document, or ask their Claude to write them up with a summary, decisions and action items.
+
+Good to know: speech-to-text works in Chrome, Edge and Safari but not Firefox; Chrome and Edge send the sound to Google's or Microsoft's speech service to turn it into text; people who are muted and guests aren't written down; and speech-to-text can mishear names and numbers.
 
 ## Sync your files to your computer and phone
 
@@ -154,8 +199,9 @@ Set these as environment variables before you start Nexa. All are optional.
 | `NEXA_SECURE_COOKIES` | off | Set to `1` when Nexa is served over HTTPS. |
 | `NEXA_TRUST_PROXY` | off | Set to `1` behind a reverse proxy or load balancer. On Render it counts two proxies (Cloudflare, then Render's own) by itself. |
 | `NEXA_PROXY_HOPS` | none | How many proxies sit in front of Nexa, if `NEXA_TRUST_PROXY` guesses wrong. Visit `/cloud/ip` to check the address Nexa sees for you. |
-| `NEXA_SMTP_URL` | none | An SMTP server, such as `smtps://user:pass@smtp.example.com`, so Relay can send mail outside your team. See [deploy/MAIL.md](deploy/MAIL.md). |
-| `NEXA_SMTP_FROM` | none | The From address for outside mail. |
+| `NEXA_BREVO_API_KEY` | none | A Brevo API key, so Relay can send mail outside your team over HTTPS. Use this on Render's free plan, which blocks mail ports. See [deploy/MAIL.md](deploy/MAIL.md). |
+| `NEXA_SMTP_URL` | none | An SMTP server, such as `smtps://user:pass@smtp.example.com`, instead of Brevo, on hosts that allow mail ports. |
+| `NEXA_MAIL_FROM` | none | The From address for outside mail (the sender you confirmed in Brevo). `NEXA_SMTP_FROM` works too. |
 | `NEXA_INBOUND_ADDRESS`, `NEXA_INBOUND_SECRET` | none | Postmark's inbound address and a secret of your own, so Relay receives outside mail. See [deploy/MAIL.md](deploy/MAIL.md). |
 | `NEXA_INBOUND_PER_DAY`, `NEXA_INBOUND_SPAM_SCORE` | `500`, `5` | Outside messages each workspace takes a day, and the Postmark spam score that gets dropped. |
 | `NEXA_MAIL_PER_DAY_FREE`, `NEXA_MAIL_PER_DAY_PRO` | `25`, `300` | Outside addresses a workspace can email each day, on Free and Pro. |

@@ -11,7 +11,7 @@ let sharedIce = null; // one TURN login cache for every workspace in this proces
 const MAX_BODY = 8000;
 const CHANNEL_NAME = /^[a-z0-9][a-z0-9-_]{0,59}$/;
 
-function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app, wrap, ice, linkBase = '', callLinks = {}, plan = null, brand = () => null }) {
+function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app, wrap, ice, linkBase = '', callLinks = {}, plan = null, brand = () => null, callNotes = null }) {
   const { one, all, run, tx } = store;
   const sockets = new Map(); // userId -> Set<ws>
   const guests = new Set(); // ids of people in a call through a call link, without an account
@@ -82,7 +82,7 @@ function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app,
   app.post('/api/channels', auth.requireUser, (req, res) => {
     const { name, topic, kind, member_ids } = req.body || {};
     if (req.user.role === 'guest') throw new HttpError(403, 'Guests cannot create channels.');
-    if (plan && !plan.allows('channels', req.user)) throw new HttpError(403, 'Only admins can create channels in this workspace.');
+    if (plan && !plan.allows('channels', req.user)) throw new HttpError(403, 'Your role is not allowed to create channels in this workspace.');
     const k = kind === 'private' ? 'private' : 'public';
     const n = String(name || '').trim().toLowerCase().replace(/\s+/g, '-');
     if (!CHANNEL_NAME.test(n)) throw new HttpError(400, 'Use lowercase letters, numbers and dashes, up to 60 characters.');
@@ -248,6 +248,7 @@ function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app,
   function callEnded(cid) {
     for (const t of callTimers.get(cid) || []) clearTimeout(t);
     callTimers.delete(cid); callStarted.delete(cid); recordings.delete(cid);
+    if (callNotes) callNotes.stop(null, cid);
   }
   // On a plan with a time limit, a call gets a warning 5 minutes before the end, then ends for everyone.
   function startCallClock(cid) {
@@ -316,7 +317,7 @@ function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app,
     const c = channelFor(req);
     if (c.archived) throw new HttpError(400, 'This channel is archived.');
     if (req.user.role === 'guest') throw new HttpError(403, 'Guests in this workspace cannot make call links.');
-    if (plan && !plan.allows('call_links', req.user)) throw new HttpError(403, 'Only admins can make call links in this workspace.');
+    if (plan && !plan.allows('call_links', req.user)) throw new HttpError(403, 'Your role is not allowed to make call links in this workspace.');
     if (!linkMade(req.user.id)) throw new HttpError(429, 'Too many call links. Wait a while, then try again.');
     const token = crypto.randomBytes(32).toString('base64url');
     const now = Date.now();
@@ -481,6 +482,8 @@ function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app,
       case 'call.signal': relaySignal(user, cid, msg); break;
       case 'call.state': callState(user, cid, msg); break;
       case 'call.recording': callRecording(ws, user, cid, msg); break;
+      case 'call.notes': callNotesSwitch(ws, user, cid, msg); break;
+      case 'call.caption': callCaption(user, cid, msg); break;
       case 'ping': ws.send(JSON.stringify({ t: 'pong' })); break;
       default: break;
     }
@@ -501,7 +504,8 @@ function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app,
     markUsed(cid);
     const mins = callLimits().callMinutes;
     ws.send(JSON.stringify({ t: 'call.joined', channel_id: cid, peers, participants: callList(cid), max,
-      endsAt: mins && callStarted.has(cid) ? callStarted.get(cid) + mins * 60000 : null, recording: [...(recordings.get(cid) || new Map()).values()] }));
+      endsAt: mins && callStarted.has(cid) ? callStarted.get(cid) + mins * 60000 : null, recording: [...(recordings.get(cid) || new Map()).values()],
+      notes: callNotes ? callNotes.state(cid) : null, notes_allowed: !!(callNotes && callNotes.mayStart(user)) }));
     callBroadcast(cid, { t: 'call.peer', channel_id: cid, user_id: user.id, name: user.name, guest: !!user.guest, participants: callList(cid) }, user.id);
   }
   // relay SDP / ICE to one peer who is in the same call
@@ -528,6 +532,24 @@ function attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app,
     if (msg.on) rec.set(user.id, user.name); else rec.delete(user.id);
     audit({ user, ip: null }, msg.on ? 'call.recording_started' : 'call.recording_stopped', cid);
     callBroadcast(cid, { t: 'call.recording', channel_id: cid, recording: [...rec.values()] });
+  }
+  // Call notes (server/callnotes.js): anyone allowed turns them on or off, and everyone in the call is told.
+  const notesMsg = (cid) => ({ t: 'call.notes', channel_id: cid, notes: callNotes ? callNotes.state(cid) : null });
+  function callNotesSwitch(ws, user, cid, msg) {
+    const room = cid && calls.get(cid);
+    if (!callNotes || !room || !room.has(user.id)) return;
+    if (msg.on) {
+      const r = callNotes.start(user, cid);
+      if (r.error) return ws.send(JSON.stringify({ t: 'call.error', channel_id: cid, error: r.error }));
+    } else callNotes.stop(user, cid);
+    callBroadcast(cid, notesMsg(cid));
+  }
+  if (callNotes) callNotes.onStop((cid) => { callNotes.stop(null, cid); if (calls.has(cid)) callBroadcast(cid, notesMsg(cid)); });
+  // one finished line of speech-to-text from someone in the call, kept only while notes are on
+  function callCaption(user, cid, msg) {
+    const room = cid && calls.get(cid);
+    if (!callNotes || !room || !room.has(user.id) || typeof msg.text !== 'string') return;
+    callNotes.line(user, cid, msg.text);
   }
   // a guest can only be in the one call their link is for: everything else they send is ignored
   function handleGuest(ws, user, msg) {

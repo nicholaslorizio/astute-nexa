@@ -89,7 +89,12 @@ function createAuth(store, { secureCookies, cookieName }) {
   function destroyUserSessions(userId) { run('DELETE FROM sessions WHERE user_id = ?', userId); }
 
   // Express middleware
-  function attach(req, _res, next) { req.user = userFromRequest(req); next(); }
+  // nexaAs is only ever set in this process (server/mcp.js runs a call as a person); it can't come from a request.
+  function attach(req, _res, next) { req.user = req.nexaAs ? userById(req.nexaAs) : userFromRequest(req); next(); }
+  function userById(uid) {
+    const row = one("SELECT id, email, name, role, status, title FROM users WHERE id = ?", uid);
+    return row && row.status === 'active' ? { id: row.id, email: row.email, name: row.name, role: row.role, title: row.title } : null;
+  }
   function requireUser(req, res, next) {
     if (!req.user) return res.status(401).json({ error: 'Sign in first.' });
     next();
@@ -99,7 +104,7 @@ function createAuth(store, { secureCookies, cookieName }) {
     if (RANK[req.user.role] < RANK[min]) return res.status(403).json({ error: 'Your role does not allow this.' });
     next();
   };
-  return { createSession, cookieFor, userFromToken, userFromRequest, destroySession, destroyUserSessions, attach, requireUser, requireRole, COOKIE, SESSION_TTL_MS };
+  return { createSession, cookieFor, userFromToken, userFromRequest, userById, destroySession, destroyUserSessions, attach, requireUser, requireRole, COOKIE, SESSION_TTL_MS };
 }
 
 module.exports = { SSO_ONLY, createAuth, hashPassword, verifyPassword, passwordProblem, validEmail, id, sha256, rateLimiter, parseCookies, ROLES, RANK };

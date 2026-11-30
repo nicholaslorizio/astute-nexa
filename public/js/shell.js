@@ -67,6 +67,7 @@
     const ex = $('.waffle'); if (ex) return ex.remove();
     const w = h('nav', { class: 'waffle' }, APPS.map((a) => h('a', { href: a.route, onclick: () => w.remove() }, appIcon(a.id), a.name)),
       h('a', { href: '#/people', onclick: () => w.remove() }, h('span', { class: 'app-ico', style: { background: '#64748B' } }, icon('people')), 'People'),
+      ['owner', 'admin'].includes(Nexa.state.user.role) ? h('a', { href: '#/admin', onclick: () => w.remove() }, h('span', { class: 'app-ico', style: { background: '#334155' } }, icon('shield')), 'Admin') : null,
       h('a', { href: '#/home', onclick: () => w.remove() }, h('span', { class: 'app-ico', style: { background: 'var(--grad)' } }, icon('home')), 'Home'));
     document.body.append(w);
     const off = (e) => { if (!w.contains(e.target) && !e.target.closest('[aria-label="All apps"]')) { w.remove(); document.removeEventListener('mousedown', off); } };
@@ -77,7 +78,10 @@
     menu(anchor, [
       { label: `${u.name} · ${u.role}`, header: true },
       { label: 'Profile and password', icon: 'settings', onClick: profile },
-      { label: 'People and admin', icon: 'people', onClick: () => Nexa.router.go('#/people') },
+      { label: 'People', icon: 'people', onClick: () => Nexa.router.go('#/people') },
+      ['owner', 'admin'].includes(u.role) && { label: 'Admin console', icon: 'shield', onClick: () => Nexa.router.go('#/admin') },
+      u.role !== 'guest' && { label: 'Connect Claude', icon: 'sparkle', onClick: () => Nexa.router.go('#/claude') },
+      { label: 'Call notes', icon: 'edit', onClick: () => Nexa.router.go('#/claude?notes') },
       '-',
       { label: 'Light theme', icon: 'sun', onClick: () => applyTheme('light') },
       { label: 'Dark theme', icon: 'moon', onClick: () => applyTheme('dark') },
@@ -298,7 +302,8 @@
     const admin = ['owner', 'admin'].includes(me.role);
     const list = h('div', {});
     const wrap = h('div', { class: 'people' }, h('div', { class: 'hello' }, h('h1', {}, 'People'),
-      admin ? h('button', { class: 'btn primary', onclick: invite }, icon('plus', 16), 'Invite by email') : null));
+      admin ? h('div', { class: 'row', style: { gap: '8px' } }, h('a', { class: 'btn', href: '#/admin' }, icon('shield', 16), 'Admin console'),
+        h('button', { class: 'btn primary', onclick: () => invite() }, icon('plus', 16), 'Invite by email')) : null));
     view.append(wrap);
     let settings = null;
     if (admin) {
@@ -406,7 +411,7 @@
         actions: [{ label: 'Done', kind: 'primary' }] });
     } catch (e) { fail(e); }
   }
-  function invite() {
+  function invite(done) {
     const email = h('input', { class: 'input', type: 'email', required: true, placeholder: 'name@company.com' });
     const role = h('select', { class: 'select' }, h('option', { value: 'member' }, 'Member: full access to team chat and shared files'), h('option', { value: 'guest' }, 'Guest: only what is shared with them'), Nexa.state.user.role === 'owner' ? h('option', { value: 'admin' }, 'Admin: can manage people') : null);
     modal({ title: 'Invite someone', body: [h('label', { class: 'field' }, 'Email', email), h('label', { class: 'field' }, 'Role', role)],
@@ -417,10 +422,10 @@
           modal({ title: 'Invite link ready', body: [h('p', { style: { margin: 0 } }, `Send this link to ${email.value}. It works once and expires in ${r.expiresInDays} days.`),
             h('div', { class: 'copy-box' }, h('input', { class: 'input', readonly: true, value: link }), h('button', { class: 'btn', type: 'button', onclick: () => copyText(link) }, icon('copy', 16), 'Copy')),
             h('a', { class: 'btn', href: mailLink(email.value, `Join ${Nexa.state.workspace} on Astute Nexa`, `Hi,\n\nHere's your invite to ${Nexa.state.workspace} on Astute Nexa, for docs, chat, video calls, mail and calendar in one place. The link works once and expires in ${r.expiresInDays} days:\n\n${link}\n`) }, icon('relay', 16), 'Open in my mail app')],
-            actions: [{ label: 'Done', kind: 'primary' }] });
+            actions: [{ label: 'Done', kind: 'primary', onClick: () => { if (done) done(); } }] });
         } catch (e) { fail(e); return false; }
       } }] });
   }
 
-  Object.assign(Nexa, { shell, home, people });
+  Object.assign(Nexa, { shell, home, people, invitePerson: invite, resetLink });
 })();

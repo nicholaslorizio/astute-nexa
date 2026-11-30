@@ -14,7 +14,7 @@ workspace gets everything below, as before.
 | Storage per workspace | `NEXA_WORKSPACE_GB` (1 GB by default) | `NEXA_PRO_WORKSPACE_GB` (100 GB by default) |
 | Video calls | up to 8 people, 60 minutes each | up to 16 people, no time limit |
 | Call recording | no | yes, saved to the recorder's Vault |
-| Roles and who can do what | owner, admin, member, guest | the same, plus policies for invites, public links, guest call links, channels and outside mail |
+| Roles and who can do what | owner, admin, member, guest, and the admin console's permissions for each role | the same |
 | Activity log | the latest 200 events | search by words, person and dates, and download as CSV |
 | Version history | the last 100 versions of each file | the last 500, plus named versions that are kept for good |
 | Branding | Nexa's look | your logo and accent color, in the workspace and on guest call links |
@@ -35,9 +35,8 @@ Mail between people in the same workspace is never capped.
   right after. Pro has no limit and holds 16 people. **Record** asks the browser which tab or
   window to capture, mixes everyone's sound in, shows a red "Recording" badge to everyone in the
   call (guests too), and saves a `.webm` file to the recorder's **Call recordings** folder in Vault.
-- **Roles, policies and the activity log.** In **People**, an owner sets who can invite people,
-  make public file links, make guest call links, create channels and email outside addresses. Every
-  change goes into the activity log, which admins can search and download as CSV.
+- **The activity log.** Every change goes into the activity log. On Pro, admins can search it and
+  download it as CSV. (Roles and what each role may do are in the **Admin console** on every plan.)
 - **Version history.** In any Write, Grid or Deck file, **History > Name the current version**
   (or the pencil next to an older one). Named versions are never pruned. Restore works as before.
 - **Branding.** In **People > Branding**, upload a PNG, JPEG or WebP logo under 300 KB and pick an
