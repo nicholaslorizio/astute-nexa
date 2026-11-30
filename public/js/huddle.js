@@ -316,6 +316,7 @@
   let C = null;
   Nexa.call = {
     async start(cid, label, video) {
+      if (Nexa.state.onlineCalls) return this.online();
       if (C) { if (C.cid === cid) { C.el.classList.remove('mini'); return; } await this.leave(); }
       if (this.starting) return;
       this.starting = true;
@@ -361,6 +362,7 @@
     },
     // A link for someone without an account: it opens this one call and nothing else in the workspace.
     async invite(cid) {
+      if (Nexa.state.onlineCalls) return this.online();
       let r;
       try { r = await api.post(`/api/channels/${encodeURIComponent(cid)}/call-link`, {}); } catch (err) { return fail(err); }
       const url = location.origin + r.path;
@@ -375,6 +377,44 @@
         actions: [navigator.share ? { label: 'Share…', keepOpen: true, onClick: share } : null,
           { label: 'Copy link', kind: 'primary', onClick: () => Nexa.copyText(url) }].filter(Boolean),
       });
+    },
+    // The desktop app runs on this computer only, so nobody else can reach its calls.
+    // Its call buttons open the free online version in its own window instead.
+    online() {
+      const base = Nexa.state.onlineCalls, host = new URL(base).host;
+      const KEY = 'nexa.onlineWorkspace';
+      let saved = ''; try { saved = localStorage.getItem(KEY) || ''; } catch { /* private window */ }
+      const nameOf = (v) => {
+        v = String(v || '').trim().toLowerCase();
+        const m = v.match(/\/w\/([^/?#\s]+)/); if (m) v = m[1];
+        return /^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$/.test(v) && !v.includes('--') ? v : null;
+      };
+      const go = (url) => { h('a', { href: url, target: 'nexa-online', rel: 'noopener noreferrer' }).click(); };
+      const closeBox = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      const ws = h('input', { class: 'input', value: saved, placeholder: 'your-workspace', autocapitalize: 'none', autocomplete: 'off', spellcheck: false, 'aria-label': 'Online workspace name', style: { flex: '1' } });
+      const link = h('input', { class: 'input', placeholder: `https://${host}/w/…/call/…`, autocomplete: 'off', spellcheck: false, 'aria-label': 'Call link', style: { flex: '1' },
+        onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); joinLink(); } } });
+      const openWs = () => {
+        const n = nameOf(ws.value);
+        if (!n) { toast('Type the name of your online workspace, like the part after /w/ in its address.'); ws.focus(); return false; }
+        try { localStorage.setItem(KEY, n); } catch { /* not kept */ }
+        go(`${base}/w/${encodeURIComponent(n)}`);
+      };
+      const joinLink = () => {
+        let u; try { u = new URL(link.value.trim()); } catch { u = null; }
+        if (!u || u.origin !== base || !/^\/w\/[a-z0-9-]{3,32}\/call\/[A-Za-z0-9_-]{43}$/.test(u.pathname)) { toast(`Paste a call link that starts with https://${host}/w/`); link.focus(); return false; }
+        go(u.origin + u.pathname); closeBox();
+      };
+      modal({
+        title: 'Call people on their own devices',
+        body: [h('p', { style: { marginTop: 0 } }, 'This app keeps everything on this computer, so nobody else can reach it. Calls go through your free online workspace instead. It opens in a new window, and your files here stay where they are.'),
+          h('label', { class: 'field' }, h('span', {}, 'Your online workspace'), h('div', { class: 'row', style: { gap: '6px', alignItems: 'center' } }, h('span', { class: 'muted small' }, host + '/w/'), ws)),
+          h('p', { class: 'muted small' }, 'In the online workspace, open a conversation and press Video call, or press Call link to text someone a link they can join from their phone without an account.'),
+          h('label', { class: 'field' }, h('span', {}, 'Have a call link? Paste it to join'), h('div', { class: 'row', style: { gap: '6px' } }, link, h('button', { class: 'btn', type: 'button', onclick: joinLink }, 'Join'))),
+          h('p', { class: 'muted small' }, h('a', { href: `${base}/cloud/`, target: '_blank', rel: 'noopener noreferrer' }, 'No online workspace yet? Make one free'), '.')],
+        actions: [{ label: 'Cancel' }, { label: 'Open for calls', kind: 'primary', submit: true, onClick: openWs }],
+      });
+      setTimeout(() => (saved ? null : ws.focus()), 50);
     },
     guestTile(pid) {
       const t = C && C.guests.has(pid) && C.grid.querySelector(`[data-peer="${pid}"]`);

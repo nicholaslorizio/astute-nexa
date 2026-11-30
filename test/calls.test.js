@@ -325,3 +325,30 @@ test('guest call links expire', async (t) => {
   assert.equal(await g.closed, 4004, 'an open connection is closed on its next message');
   await assert.rejects(guestSocket(srv, token).opened, /HTTP 410/);
 });
+
+test('the desktop app sends calls to the online version', async (t) => {
+  const { onlineCallsUrl } = require('../server/index');
+  await t.test('only Nexa that this computer alone can reach does it', () => {
+    assert.equal(onlineCallsUrl('127.0.0.1', {}), 'https://astute-nexa.onrender.com');
+    assert.equal(onlineCallsUrl('localhost', {}), 'https://astute-nexa.onrender.com');
+    assert.equal(onlineCallsUrl('0.0.0.0', {}), null);
+    assert.equal(onlineCallsUrl('10.0.0.5', {}), null);
+  });
+  await t.test('it can point elsewhere or be turned off, and only over https', () => {
+    assert.equal(onlineCallsUrl('127.0.0.1', { NEXA_ONLINE_URL: 'https://nexa.example.com/x' }), 'https://nexa.example.com');
+    assert.equal(onlineCallsUrl('127.0.0.1', { NEXA_ONLINE_URL: 'off' }), null);
+    assert.equal(onlineCallsUrl('127.0.0.1', { NEXA_ONLINE_URL: 'http://plain.example.com' }), null);
+    assert.equal(onlineCallsUrl('127.0.0.1', { NEXA_ONLINE_URL: 'not a url' }), null);
+  });
+  await t.test('the page learns where to go, and the call buttons know what to do with it', async () => {
+    const srv = await startServer({ onlineCalls: 'https://astute-nexa.onrender.com' });
+    try {
+      const s = await srv.client().get('/api/state');
+      assert.equal(s.body.onlineCalls, 'https://astute-nexa.onrender.com');
+      const js = (await srv.client().get('/js/huddle.js')).buf.toString();
+      assert.match(js, /if \(Nexa\.state\.onlineCalls\) return this\.online\(\)/);
+    } finally { await srv.close(); }
+    const plain = await startServer();
+    try { assert.equal((await plain.client().get('/api/state')).body.onlineCalls, null); } finally { await plain.close(); }
+  });
+});
