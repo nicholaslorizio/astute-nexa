@@ -23,6 +23,8 @@
 //   mailDomains                sending and receiving as name@theirdomain (see server/relay-cadence.js)
 //   seats                      { price(), sync(), perSeat(), counts(), committed() } for the seat confirms
 //   guard                      { on(), before(user, tool, args), after(user, tool, args, result) } around AI tools
+//   mcp                        { tools(user), call(user, name, args, ctx), instructions(user) }: more AI tools, listed only
+//                              for the people tools(user) returns them for; their calls pass through guard and the log
 //   applyBilling(change)       a plan change for this workspace; true when something changed
 //   enterpriseReady()          true once a larger plan's limits should apply
 // and, on the add-on itself, limitsFromEnv() for its { pro, enterprise } limits and proFeatures, for server/plan.js

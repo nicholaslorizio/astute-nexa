@@ -224,7 +224,7 @@ function makeInject(app) {
   };
 }
 
-function attachMcp({ store, auth, audit: logIt, HttpError, app, plan, filePerm, huddle, linkBase = '', workspaceName, getMeta, setMeta, callNotes = null, seatPrice = () => null, proposals = null, guard = null }) {
+function attachMcp({ store, auth, audit: logIt, HttpError, app, plan, filePerm, huddle, linkBase = '', workspaceName, getMeta, setMeta, callNotes = null, seatPrice = () => null, proposals = null, guard = null, extra = null }) {
   // what an agent does is logged as the agent, on behalf of its person
   const audit = (req, action, target, detail) => logIt(req, action, target, req && req.user && req.user.agent ? { ...(detail || {}), agent: req.user.agent.id, agent_name: req.user.agent.name } : detail);
   const { one, all, run, tx, db } = store;
@@ -900,6 +900,21 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
     },
   };
 
+  // ---------- tools an add-on adds (its hooks.mcp), for the people it chooses ----------
+  // extra = { tools(user) -> [tool], call(user, name, args, ctx) -> text or { text, structured }, instructions(user) -> text }
+  const extraTools = (user) => {
+    if (!extra || typeof extra.tools !== 'function') return [];
+    let list = [];
+    try { list = extra.tools(user) || []; } catch { list = []; }
+    return list.filter((t) => t && typeof t.name === 'string' && !HANDLERS[t.name])
+      .map((t) => ({ ...t, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false, ...(t.annotations || {}) } }));
+  };
+  const toolsFor = (user) => [...TOOLS, ...extraTools(user)];
+  const extraNote = (user) => {
+    if (!extra || typeof extra.instructions !== 'function') return '';
+    try { const t = String(extra.instructions(user) || '').trim(); return t ? ' ' + t : ''; } catch { return ''; }
+  };
+
   // ---------- the MCP endpoint (Streamable HTTP, JSON responses) ----------
   const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
   async function handleRpc(user, msg, ctx = {}) {
@@ -911,13 +926,14 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
         const want = msg.params && msg.params.protocolVersion;
         return ok({ protocolVersion: PROTOCOLS.includes(want) ? want : PROTOCOLS[0], capabilities: { tools: { listChanged: false } },
           serverInfo: { name: 'astute-nexa', title: `Astute Nexa: ${workspaceName()}`, version: PKG.version },
-          instructions: `You are connected to the Astute Nexa workspace "${workspaceName()}" as ${user.name} (${user.role}). Read with list_files, search and read_file. Make new files with create_file. To change an existing document, sheet or deck, use suggest_edit: a person reviews and accepts it in Nexa. Mail is only ever saved as a draft with draft_mail; never say mail was sent. For meeting notes, read a call with list_call_notes and read_call_notes, then save notes with save_call_notes. You can't change people or settings: propose an invite or a change to a person with propose_invite or propose_person_change, and an owner or admin approves it in Nexa; never say a proposed change was made.` });
+          instructions: `You are connected to the Astute Nexa workspace "${workspaceName()}" as ${user.name} (${user.role}). Read with list_files, search and read_file. Make new files with create_file. To change an existing document, sheet or deck, use suggest_edit: a person reviews and accepts it in Nexa. Mail is only ever saved as a draft with draft_mail; never say mail was sent. For meeting notes, read a call with list_call_notes and read_call_notes, then save notes with save_call_notes. You can't change people or settings: propose an invite or a change to a person with propose_invite or propose_person_change, and an owner or admin approves it in Nexa; never say a proposed change was made.${extraNote(user)}` });
       }
       case 'ping': return ok({});
-      case 'tools/list': return ok({ tools: TOOLS });
+      case 'tools/list': return ok({ tools: toolsFor(user) });
       case 'tools/call': {
         const name = msg.params && msg.params.name;
-        const h = HANDLERS[name];
+        const tool = toolsFor(user).find((t) => t.name === name);
+        const h = !tool ? null : HANDLERS[name] || ((u, a, c) => extra.call(u, name, a, c));
         if (!h) return rpcError(msg.id, -32602, `Unknown tool: ${name}`);
         try {
           const args = (msg.params && msg.params.arguments) || {};
@@ -931,7 +947,7 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
             if (fid) proposals.touch(agentId(user), fid);
           }
           const text = got && typeof got === 'object' ? got.text : got;
-          if (!(TOOLS.find((t) => t.name === name).annotations || {}).readOnlyHint) {
+          if (!(tool.annotations || {}).readOnlyHint) {
             audit({ user, ip: null }, 'claude.' + name, msg.params.arguments && msg.params.arguments.file_id ? String(msg.params.arguments.file_id) : null);
           }
           return ok({ content: [{ type: 'text', text: String(text) }], ...(got && got.structured ? { structuredContent: got.structured } : {}), isError: false });
