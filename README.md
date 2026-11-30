@@ -82,6 +82,10 @@ The online version, where anyone can make their own workspace from a link, runs 
 
 Both have Google and Apple sign-in ready to switch on.
 
+### Take card payments (Pro plan)
+
+Nexa can sell a **Pro** plan to each workspace, paid by card through Stripe Checkout. It stays off until you add two Stripe keys. Steps, including where to paste the keys in Render and how to test with Stripe's test card first: [deploy/STRIPE.md](deploy/STRIPE.md).
+
 ## Sign up
 
 1. Open Nexa. The first person to arrive sets up the workspace: your name, email and a password. That makes you the owner.
@@ -150,6 +154,10 @@ Set these as environment variables before you start Nexa. All are optional.
 | `NEXA_MIN_FREE_MB` | `2048` | With `NEXA_CLOUD`, stop making new workspaces when free disk drops below this. |
 | `NEXA_TURN_CF_KEY_ID`, `NEXA_TURN_CF_API_TOKEN` | none | A Cloudflare TURN key, so calls connect on networks that block direct connections. See [deploy/RENDER.md](deploy/RENDER.md). |
 | `NEXA_TURN_URLS`, `NEXA_TURN_USERNAME`, `NEXA_TURN_CREDENTIAL` | none | Any other TURN server, with a fixed login. Use `NEXA_TURN_SECRET` instead of the user name and password for coturn's `use-auth-secret`. |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | none | Turn on card payments for the Pro plan. Use test keys (`sk_test_...`) first. See [deploy/STRIPE.md](deploy/STRIPE.md). |
+| `NEXA_PRO_PRICE_USD`, `NEXA_PRO_INTERVAL`, `NEXA_PRO_NAME` | `10`, `month`, `Astute Nexa Pro` | Price, billing period and name of the Pro plan, for each workspace. |
+| `NEXA_PRO_PRICE_ID` | none | Use a price made in Stripe (`price_...`) instead of the three settings above. |
+| `NEXA_PRO_WORKSPACE_GB` | none | With `NEXA_CLOUD`, storage for a Pro workspace in place of `NEXA_WORKSPACE_GB`. |
 | `NEXA_ICE_POLICY` | `all` | Set to `relay` to send every call through TURN, to check the relay works. |
 
 ## Security
@@ -159,6 +167,7 @@ Set these as environment variables before you start Nexa. All are optional.
 - A strict Content Security Policy blocks outside scripts, and documents are cleaned of scripts on save.
 - Public share links can expire, can be view-only, and the owner can turn them off for the whole workspace.
 - Disabling an account ends its sessions and live connections at once. So does using a password reset link.
+- Card payments happen on Stripe's own page, so Nexa never sees card numbers. Stripe keys are read from the environment only, and every Stripe webhook is checked against its signature.
 - Mail hides pictures from outside sites until you click **Show pictures**, so senders can't track when you open their mail.
 - The first time someone signs in with Google or Apple to an account that has a password, that password is cleared and its sessions end. This stops anyone who made the account first with someone else's email.
 - The online version has a plain-words [privacy page](cloud-web/privacy.html) and [terms](cloud-web/terms.html), linked from its start page and Home.
@@ -177,7 +186,7 @@ npm test       # 53 tests
 
 No build step. The server is Node.js with Express, SQLite (built into Node) and WebSockets. The front end is plain JavaScript.
 
-- `server/` the API, realtime, mail, calendar, Vault and WebDAV
+- `server/` the API, realtime, mail, calendar, Vault, WebDAV and Stripe billing
 - `public/` the web app, one file per app in `public/js/`
 - `shared/` the formula engine and deck themes, used by both sides
 - `test/` the test suite

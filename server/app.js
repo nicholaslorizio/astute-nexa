@@ -16,6 +16,7 @@ const { attachRelayCadence } = require('./relay-cadence');
 const { attachVault } = require('./vault');
 const { attachAccount, isRemoved } = require('./account');
 const seed = require('./seed');
+const B = require('./billing');
 
 const KINDS = ['doc', 'sheet', 'deck', 'folder', 'upload'];
 const MAX_CONTENT = 25 * 1024 * 1024; // 25 MB per file
@@ -561,7 +562,8 @@ function createServer(opts = {}) {
   app.get('/api/settings', auth.requireRole('admin'), (req, res) => {
     res.json({ workspace: workspaceName(), join_enabled: getMeta('join_enabled') === '1', join_token: getMeta('join_token'),
       join_domain: getMeta('join_domain') || '', plan: getMeta('plan') || 'free', external_mail: !!opts.smtpUrl,
-      users: one("SELECT COUNT(*) AS n FROM users WHERE status = 'active'").n });
+      users: one("SELECT COUNT(*) AS n FROM users WHERE status = 'active'").n,
+      billing: { ...B.publicInfo(billing), status: getMeta('billing_status') || null, can_manage: !!getMeta('stripe_customer') } });
   });
   app.patch('/api/settings', auth.requireRole('owner'), (req, res) => {
     const b = req.body || {};
@@ -605,12 +607,65 @@ function createServer(opts = {}) {
     res.status(201).json({ ok: true });
   }));
 
+  // ---------- Pro plan: card payments through Stripe Checkout (server/billing.js) ----------
+  // Off unless STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET are set. Only an owner can start or manage it.
+  const billing = opts.billing || null;
+  // The name Stripe sends back with each payment, so the webhook knows which workspace paid.
+  const billingRef = () => {
+    if (opts.cloud && opts.cloud.name) return opts.cloud.name;
+    let r = getMeta('billing_ref');
+    if (!r) { r = 'nexa-' + require('node:crypto').randomBytes(9).toString('base64url'); setMeta('billing_ref', r); }
+    return r;
+  };
+  const siteUrl = (req) => (billing && billing.publicUrl) || `${req.protocol}://${req.get('host')}`;
+  const needBilling = () => { if (!billing) throw new HttpError(404, 'Card payments are not switched on for this server.'); };
+  app.post('/api/billing/checkout', auth.requireRole('owner'), wrap(async (req, res) => {
+    needBilling();
+    if (getMeta('plan') === 'pro' && getMeta('stripe_subscription')) throw new HttpError(409, 'This workspace is already on Pro.');
+    const back = siteUrl(req) + linkBase + '/#/people?billing=';
+    const s = await B.createCheckout(billing, { workspace: billingRef(), email: req.user.email, customer: getMeta('stripe_customer') || null,
+      successUrl: back + 'done', cancelUrl: back + 'cancelled' });
+    audit(req, 'billing.checkout_started', null, { session: s.id });
+    res.json({ url: s.url });
+  }));
+  app.post('/api/billing/portal', auth.requireRole('owner'), wrap(async (req, res) => {
+    needBilling();
+    const customer = getMeta('stripe_customer');
+    if (!customer) throw new HttpError(409, 'This workspace has no billing account yet.');
+    const s = await B.createPortal(billing, { customer, returnUrl: siteUrl(req) + linkBase + '/#/people' });
+    res.json({ url: s.url });
+  }));
+  /** Applies a plan change from a Stripe event (see billing.planChange). Returns true when something changed. */
+  function applyBilling(c) {
+    if (!c || c.workspace !== billingRef()) return false;
+    const current = getMeta('stripe_subscription');
+    // A note about an older subscription must not undo a newer one.
+    if (c.plan === 'free' && current && current !== c.subscription) return false;
+    tx(() => {
+      setMeta('plan', c.plan);
+      setMeta('billing_status', c.status || c.plan);
+      if (c.customer) setMeta('stripe_customer', c.customer);
+      if (c.subscription && (c.plan === 'pro' || !current)) setMeta('stripe_subscription', c.subscription);
+    });
+    audit({ user: null, ip: null }, 'billing.plan_changed', null, { plan: c.plan, status: c.status });
+    return true;
+  }
+  // Stripe calls this after a payment, a renewal or a cancellation. It needs the raw body to check the signature.
+  app.post('/billing/stripe-webhook', express.raw({ type: () => true, limit: '1mb' }), (req, res) => {
+    if (!billing) return res.status(404).json({ error: 'Not found.' });
+    let event;
+    try { event = B.verifyWebhook(billing, req.body, req.get('stripe-signature')); } catch (e) { return res.status(400).json({ error: e.message }); }
+    applyBilling(B.planChange(event));
+    res.json({ received: true });
+  });
+
   // ---------- Huddle REST ----------
   const huddle = attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app, wrap, ice: opts.ice, linkBase, callLinks: opts.callLinks });
   attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, smtpUrl: opts.smtpUrl, smtpFrom: opts.smtpFrom });
-  vault = attachVault({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, maxUpload, quotaBytes: opts.quotaBytes || 0, cleanContent, insertFile, meta, linkBase, workspaceQuotaBytes: opts.workspaceQuotaBytes || 0 });
+  vault = attachVault({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, maxUpload, quotaBytes: opts.quotaBytes || 0, cleanContent, insertFile, meta, linkBase, workspaceQuotaBytes: () => (billing && billing.proWorkspaceBytes && getMeta('plan') === 'pro' ? billing.proWorkspaceBytes : opts.workspaceQuotaBytes || 0) });
   attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkBase, workspaceName, loginLimit,
-    deleteWorkspace: opts.deleteWorkspace || null, cloudName: opts.cloud ? opts.cloud.name : null });
+    deleteWorkspace: opts.deleteWorkspace || null, cloudName: opts.cloud ? opts.cloud.name : null,
+    onPaidPlan: () => getMeta('plan') === 'pro' && !!getMeta('stripe_customer') });
 
   // ---------- Google or Apple sign-in ----------
   // The cloud host checks the provider's answer, then calls this with a verified email.
@@ -698,7 +753,7 @@ function createServer(opts = {}) {
 
   const server = http.createServer(app);
   huddle.attachSockets(server);
-  return { app, server, store, ssoSignIn, close: () => { huddle.close(); server.close(); store.db.close(); } };
+  return { app, server, store, ssoSignIn, applyBilling, close: () => { huddle.close(); server.close(); store.db.close(); } };
 }
 
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);

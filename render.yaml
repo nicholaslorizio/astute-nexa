@@ -28,3 +28,9 @@ services:
         sync: false
       - key: NEXA_GITHUB_TOKEN
         sync: false
+      # Card payments for the Pro plan. Paste these in Render's Environment page, never in this file.
+      # Steps: deploy/STRIPE.md
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false

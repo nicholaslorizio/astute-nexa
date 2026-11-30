@@ -397,6 +397,13 @@ test('cloud: an owner can delete the whole workspace', async (t) => {
   const cloud = await startCloud(() => ({ createsPerIpPerDay: 20 }));
   t.after(() => cloud.stop());
   const owner = await makeWorkspace(cloud, 'gone', 'gia@gone.example');
+  // a workspace on Pro must cancel its subscription first
+  const meta = cloud.tenants.get('gone').store;
+  meta.run("INSERT OR REPLACE INTO meta (k, v) VALUES ('plan', 'pro'), ('stripe_customer', 'cus_test')");
+  const paid = await owner.post('/api/workspace/delete', { name: 'gone', password: PW });
+  assert.equal(paid.status, 409);
+  assert.match(paid.body.error, /Cancel Pro/);
+  meta.run("UPDATE meta SET v = 'free' WHERE k = 'plan'");
   assert.equal((await owner.post('/api/workspace/delete', { name: 'other', password: PW })).status, 400);
   assert.equal((await owner.post('/api/workspace/delete', { name: 'gone', password: 'not it' })).status, 403);
   const r = await owner.post('/api/workspace/delete', { name: 'gone', password: PW });

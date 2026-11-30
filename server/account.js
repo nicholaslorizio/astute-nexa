@@ -9,7 +9,7 @@ const RESET_TTL_MS = 24 * 60 * 60 * 1000;
 const REMOVED_DOMAIN = '@removed.invalid';
 const isRemoved = (u) => !!u && String(u.email || '').endsWith(REMOVED_DOMAIN);
 
-function attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkBase, workspaceName, loginLimit, deleteWorkspace, cloudName }) {
+function attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkBase, workspaceName, loginLimit, deleteWorkspace, cloudName, onPaidPlan = () => false }) {
   const { one, all, run, tx } = store;
   const bad = (m) => new HttpError(400, m);
   const activeOwners = () => one("SELECT COUNT(*) AS n FROM users WHERE role = 'owner' AND status = 'active'").n;
@@ -118,6 +118,8 @@ function attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkB
     if (!loginLimit('wsdel|' + req.user.id)) throw new HttpError(429, 'Too many tries. Try again in 15 minutes.');
     if (String(b.name || '').trim().toLowerCase() !== cloudName) throw bad(`Type ${cloudName} to confirm.`);
     confirmIdentity(req.user.id, b);
+    // a paid workspace keeps a Stripe subscription; deleting the workspace first would leave the card being charged
+    if (onPaidPlan()) throw new HttpError(409, 'This workspace is on Pro. Cancel Pro from Manage billing on People first, so the card stops being charged, then delete the workspace.');
     const cookies = deleteWorkspace(res); // the host removes it once this answer has gone out
     res.setHeader('Set-Cookie', [auth.cookieFor('', 0), ...[].concat(cookies || [])]);
     res.json({ ok: true });
