@@ -139,7 +139,9 @@
       for (const x of m.participants || []) G.names.set(x.id, x.name);
       for (const pid of [...G.peers.keys()]) if (!m.peers.includes(pid)) drop(pid);
       for (const p of m.peers) reset(p);
-      sendState(); waiting();
+      sendState(); waiting(); notesNotice(m.notes);
+    } else if (m.t === 'call.notes') {
+      notesNotice(m.notes);
     } else if (m.t === 'call.peer') {
       G.names.set(m.user_id, m.name); reset(m.user_id); waiting();
     } else if (m.t === 'call.left') {
@@ -164,6 +166,12 @@
     }
   }
   function status(text) { $('c-status').textContent = text; }
+  // Everyone in a call, guests too, is told while written call notes are on (server/callnotes.js).
+  function notesNotice(n) {
+    let b = $('c-notes');
+    if (!b && n) { b = document.createElement('div'); b.id = 'c-notes'; b.className = 'gc-status'; b.style.background = '#0e7c86'; $('c-status').after(b); }
+    if (b) { b.hidden = !n; b.textContent = n ? `${n.by} turned on call notes: what people in the workspace say is written down for this call's notes. Your own words are not written down.` : ''; }
+  }
   function waiting() {
     if (!G) return;
     const n = G.peers.size;

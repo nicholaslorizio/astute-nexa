@@ -110,6 +110,26 @@ test('cloud: many workspaces from one link, kept apart', async (t) => {
     assert.equal((await sneaky.get('/api/state')).body.user, null);
   });
 
+  await t.test('Claude connects to each workspace at its own address', async () => {
+    const k = await acme.post('/api/claude/keys', {});
+    assert.equal(k.body.url, cloud.base + '/w/acme/mcp');
+    const meta = await (await fetch(cloud.base + '/.well-known/oauth-protected-resource/w/acme/mcp')).json();
+    assert.equal(meta.resource, cloud.base + '/w/acme/mcp');
+    assert.deepEqual(meta.authorization_servers, [cloud.base + '/w/acme']);
+    const as = await (await fetch(cloud.base + '/.well-known/oauth-authorization-server/w/acme')).json();
+    assert.equal(as.issuer, cloud.base + '/w/acme');
+    assert.equal(as.authorization_endpoint, cloud.base + '/w/acme/oauth/authorize');
+    assert.equal((await fetch(cloud.base + '/.well-known/oauth-authorization-server/w/nope')).status, 404);
+    const call = (url, key) => fetch(cloud.base + url, { method: 'POST', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_files', arguments: { view: 'recent' } } }) });
+    const r = await (await call('/w/acme/mcp', k.body.key)).json();
+    assert.match(r.result.content[0].text, /Acme plan/);
+    const other = await call('/w/beta/mcp', k.body.key);
+    assert.equal(other.status, 401, "one workspace's key does not open another");
+    const noAuth = await fetch(cloud.base + '/w/acme/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    assert.match(noAuth.headers.get('www-authenticate'), /\/w\/acme\/\.well-known\/oauth-protected-resource/);
+  });
+
   await t.test('phone keyboards do not capitalise the workspace address', async () => {
     const page = (await anon.get('/cloud/')).text;
     const fields = page.match(/<input[^>]*name="name"[^>]*>/g);

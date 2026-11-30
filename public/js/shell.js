@@ -80,6 +80,8 @@
       { label: 'Profile and password', icon: 'settings', onClick: profile },
       { label: 'People', icon: 'people', onClick: () => Nexa.router.go('#/people') },
       ['owner', 'admin'].includes(u.role) && { label: 'Admin console', icon: 'shield', onClick: () => Nexa.router.go('#/admin') },
+      u.role !== 'guest' && { label: 'Connect Claude', icon: 'sparkle', onClick: () => Nexa.router.go('#/claude') },
+      { label: 'Call notes', icon: 'edit', onClick: () => Nexa.router.go('#/claude?notes') },
       '-',
       { label: 'Light theme', icon: 'sun', onClick: () => applyTheme('light') },
       { label: 'Dark theme', icon: 'moon', onClick: () => applyTheme('dark') },

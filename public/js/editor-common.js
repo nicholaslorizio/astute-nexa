@@ -50,6 +50,65 @@
     });
     Nexa.rt.watch(id);
 
+    // Suggested changes (from Claude, server/mcp.js) wait here for a person who can edit, plus comments.
+    const reviewB = h('button', { class: 'btn ghost sm', title: 'Suggested changes and comments', onclick: () => review() }, icon('sparkle', 16), h('span', {}, 'Review'));
+    async function refreshReview() {
+      let r;
+      try { r = await api.get(`/api/files/${id}/review`); } catch { return null; }
+      const n = r.suggestions.length, c = r.comments.filter((x) => !x.resolved).length;
+      reviewB.lastChild.textContent = n + c ? `Review (${n + c})` : 'Review';
+      if (n && r.can_decide && banner.classList.contains('hidden')) showBanner(`Claude suggested ${n === 1 ? 'a change' : n + ' changes'} to this file. Nothing changes until you accept.`, [{ label: 'Review', kind: 'primary', onClick: () => review() }]);
+      return r;
+    }
+    const offReview = Nexa.rt.on('file.review', (m) => { if (m.id === id) refreshReview(); });
+    async function review() {
+      const r = await refreshReview();
+      if (!r) return fail(new Error('Could not load suggestions.'));
+      const decide = (s, what, close) => async () => {
+        if (what === 'accept') await save();
+        try {
+          await api.post(`/api/files/${id}/suggestions/${s.id}/${what}`, {});
+          close(); hideBanner();
+          toast(what === 'accept' ? 'Change accepted' : 'Suggestion rejected');
+          if (what === 'accept') Nexa.router.resolve(); else refreshReview();
+        } catch (e) { fail(e); }
+      };
+      const box = h('div', { class: 'review' });
+      const m = modal({ title: 'Review', wide: true, body: box, actions: [{ label: 'Close' }] });
+      box.append(h('h4', {}, 'Suggested changes'));
+      if (!r.suggestions.length) box.append(h('p', { class: 'muted small' }, 'No suggestions are waiting. When Claude suggests a change to this file, it shows here for someone who can edit to accept or reject.'));
+      for (const s of r.suggestions) {
+        box.append(h('div', { class: 'card review-item' },
+          h('div', { class: 'row', style: { gap: '8px', flexWrap: 'wrap' } }, h('b', { class: 'grow' }, s.summary),
+            h('span', { class: 'muted small' }, `${s.by || 'Someone'}${s.via === 'claude' ? ' via Claude' : ''} · ${timeAgo(s.created_at)}`)),
+          s.changes.slice(0, 50).map((c) => h('div', { class: 'review-change' }, h('div', { class: 'muted small' }, c.what),
+            c.before ? h('div', { class: 'del' }, c.before) : null, c.after ? h('div', { class: 'ins' }, c.after) : null)),
+          s.changes.length > 50 ? h('p', { class: 'muted small' }, `And ${s.changes.length - 50} more changes.`) : null,
+          r.can_decide ? h('div', { class: 'row', style: { gap: '8px', marginTop: '8px' } },
+            h('button', { class: 'btn primary sm', onclick: decide(s, 'accept', m.close) }, icon('check', 16), 'Accept'),
+            h('button', { class: 'btn sm', onclick: decide(s, 'reject', m.close) }, 'Reject'))
+            : h('p', { class: 'muted small' }, 'Someone who can edit this file accepts or rejects it.')));
+      }
+      box.append(h('h4', {}, 'Comments'));
+      const open = r.comments.filter((c) => !c.resolved);
+      if (!open.length) box.append(h('p', { class: 'muted small' }, 'No open comments.'));
+      for (const c of open) {
+        box.append(h('div', { class: 'card review-item' },
+          h('div', { class: 'row', style: { gap: '8px' } }, h('b', { class: 'grow' }, c.by, c.via ? ` via ${c.via}` : ''), h('span', { class: 'muted small' }, timeAgo(c.created_at))),
+          c.quote ? h('div', { class: 'muted small review-quote' }, '“' + c.quote + '”') : null,
+          h('div', {}, c.body),
+          (c.user_id === Nexa.state.user.id || canEdit) ? h('button', { class: 'btn ghost sm', onclick: async () => {
+            try { await api.patch(`/api/files/${id}/comments/${c.id}`, { resolved: true }); m.close(); refreshReview(); } catch (e) { fail(e); }
+          } }, icon('check', 16), 'Resolve') : null));
+      }
+      const text = h('textarea', { class: 'input', rows: 2, placeholder: 'Add a comment', 'aria-label': 'Add a comment' });
+      box.append(h('div', { class: 'row', style: { gap: '8px', alignItems: 'flex-end', marginTop: '8px' } }, h('div', { class: 'grow' }, text),
+        h('button', { class: 'btn sm', onclick: async () => {
+          if (!text.value.trim()) return;
+          try { await api.post(`/api/files/${id}/comments`, { body: text.value }); m.close(); toast('Comment added'); refreshReview(); } catch (e) { fail(e); }
+        } }, 'Comment')));
+    }
+
     const head = h('div', { class: 'ed-head' },
       h('a', { class: 'btn ghost icon', href: file.parent_id ? '#/vault/' + file.parent_id : '#/vault?kind=' + file.kind, 'aria-label': 'Back' }, icon('chevL')),
       Nexa.appIcon(appId, true), title,
@@ -57,6 +116,7 @@
         file.starred = !file.starred; e.currentTarget.style.color = file.starred ? 'var(--warn)' : ''; await api.patch('/api/files/' + id, { starred: file.starred }).catch(fail);
       }, style: { color: file.starred ? 'var(--warn)' : '' } }, icon('star', 16)),
       state, h('span', { class: 'grow' }), presence,
+      reviewB,
       h('button', { class: 'btn ghost sm', onclick: () => versions() }, icon('history', 16), 'History'),
       h('button', { class: 'btn ghost sm', onclick: (e) => menu(e.currentTarget, [
         { label: 'Download as', header: true },
@@ -96,9 +156,10 @@
     document.title = file.title + ' · Nexa';
     const api2 = await build({ body, file, content: data.content, canEdit, changed, showBanner, hideBanner });
     getContent = api2.getContent;
+    refreshReview();
     return {
       dirty: () => dirty || saving,
-      leave: async () => { if (dirty) await save(); Nexa.rt.unwatch(id); offSaved(); offPres(); api2.destroy && api2.destroy(); },
+      leave: async () => { if (dirty) await save(); Nexa.rt.unwatch(id); offSaved(); offPres(); offReview(); api2.destroy && api2.destroy(); },
     };
   }
 

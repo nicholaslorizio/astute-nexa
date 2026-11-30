@@ -17,7 +17,7 @@
 <a id="download-for-your-computer"></a>
 <h3 align="center"><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/Astute-Nexa-Setup.exe">Download free for Windows</a></h3>
 
-<p align="center">Windows 10 and 11 · 29 MB · nothing else to install<br>Also for <a href="#mac">Mac</a> and <a href="#linux">Linux</a></p>
+<p align="center">Windows 10 and 11 · 31 MB · nothing else to install<br>Also for <a href="#mac">Mac</a> and <a href="#linux">Linux</a></p>
 
 1. Click **Download free for Windows** above.
 2. Open the file. If your browser asks, choose **Keep**.
@@ -28,7 +28,7 @@ Your files stay on your computer, in `%LOCALAPPDATA%\Astute Nexa`. Uninstalling 
 
 ## Mac
 
-<p><b><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/Astute-Nexa-Mac-AppleSilicon.zip">Download for Mac with Apple silicon (M1 or newer)</a></b> · <b><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/Astute-Nexa-Mac-Intel.zip">Download for Mac with Intel</a></b><br>macOS 11 or newer · about 60 MB · not sure which? Apple menu &gt; About This Mac shows "Chip: Apple" or "Processor: Intel".</p>
+<p><b><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/Astute-Nexa-Mac-AppleSilicon.zip">Download for Mac with Apple silicon (M1 or newer)</a></b> · <b><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/Astute-Nexa-Mac-Intel.zip">Download for Mac with Intel</a></b><br>macOS 11 or newer · about 66 MB · not sure which? Apple menu &gt; About This Mac shows "Chip: Apple" or "Processor: Intel".</p>
 
 1. Open the zip, then drag **Astute Nexa** into your **Applications** folder.
 2. Double-click **Astute Nexa**. macOS warns that it can't verify the app, because Nexa is new and not yet signed. Click **Done**.
@@ -38,8 +38,8 @@ On macOS 14 or older, Control-click the app, choose **Open**, then **Open** agai
 
 ## Linux
 
-- **Ubuntu, Debian, Mint, Pop!_OS:** <b><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/astute-nexa_0.2.0_amd64.deb">download the .deb</a></b> (37 MB), double-click it and click **Install**, then open Astute Nexa from your app menu.
-- **Any other 64-bit Linux:** <b><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/Astute-Nexa-Linux-x64.tar.gz">download the .tar.gz</a></b> (62 MB), unpack it and run `./install.sh` in the folder. It installs for your user with no password and adds Astute Nexa to your app menu.
+- **Ubuntu, Debian, Mint, Pop!_OS:** <b><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/astute-nexa_0.2.0_amd64.deb">download the .deb</a></b> (39 MB), double-click it and click **Install**, then open Astute Nexa from your app menu.
+- **Any other 64-bit Linux:** <b><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/Astute-Nexa-Linux-x64.tar.gz">download the .tar.gz</a></b> (66 MB), unpack it and run `./install.sh` in the folder. It installs for your user with no password and adds Astute Nexa to your app menu.
 
 Nexa opens in its own window when Chrome, Chromium, Edge or Brave is installed. Your files stay in `~/.astute-nexa`.
 
@@ -141,12 +141,37 @@ Relay can send to and receive from any email address, on Free and Pro, with free
 | **Write** | Documents with headings, lists, tables, images, links and version history. Opens and saves `.docx`. On Pro: more fonts, stock images, Claude and named versions. |
 | **Grid** | Spreadsheets with 73 built-in functions, several sheets, cross-sheet references, formatting and charts. Opens and saves `.xlsx` and `.csv`. |
 | **Deck** | Slide decks with five themes, text, shapes and images, and a full-screen presenter. Opens and saves `.pptx`. On Pro: more fonts, stock images and Claude. |
-| **Huddle** | Team channels, direct messages, threads, reactions, file sharing, and voice and video calls with screen sharing. On Pro: 16-person calls with no time limit, and recording. |
+| **Huddle** | Team channels, direct messages, threads, reactions, file sharing, and voice and video calls with screen sharing. Call notes write down what people say, for everyone in the call to see. On Pro: 16-person calls with no time limit, and recording. |
 | **Relay** | Mail for your team, with threads, drafts, attachments and search. Sends to and receives from outside addresses once mail is set up ([deploy/MAIL.md](deploy/MAIL.md)). |
 | **Cadence** | Calendars with invites, RSVPs, free/busy, repeating events, and `.ics` import and export. |
 | **Vault** | All your files in one place: uploads of any kind, folders, version history, share links, Trash, and sync to Windows, Mac, Linux and phones. |
 
 Sharing works the same everywhere: a file is private until you share it, people get **view** or **edit**, and folders pass access on to what's inside.
+
+## Use your own Claude in Nexa
+
+Nexa has a built-in MCP server, so anyone in a workspace can connect their own Claude (claude.ai, the Claude desktop app or Claude Code) and ask it to work with their files, mail, calendar, chat and call notes. Nexa adds no AI charges: each person uses their own Claude plan. It works on the free plan.
+
+**Connect it in claude.ai or the Claude desktop app**
+
+1. In Nexa, open your account menu and choose **Connect Claude**. Copy the address it shows. On the online version it looks like `https://astute-nexa.onrender.com/w/<your-workspace>/mcp`.
+2. In Claude, open **Settings**, then **Connectors**, and choose **Add custom connector**. Name it Astute Nexa and paste the address.
+3. Click **Connect**, sign in to Nexa if asked, and click **Allow**.
+4. In a chat, turn on Astute Nexa from the tools menu and ask, for example, "Make a doc with notes from my last call."
+
+**Connect it in Claude Code:** on the Connect Claude page, click **Make a Claude key** and run the command it shows, which looks like `claude mcp add --transport http astute-nexa <address> --header "Authorization: Bearer <key>"`.
+
+**What Claude can do:** find and read documents, sheets, decks, mail, calendar events, chat channels and call notes; make new documents, sheets and decks; save mail drafts; add comments; and write call notes as a document. Claude only sees what the person who connected it can open.
+
+**What stays with people:** Claude's changes to existing files are suggestions. Someone who can edit the file accepts or rejects each one from the **Review** button in Write, Grid and Deck. Claude can't send mail, post in chat, delete anything or change sharing.
+
+**For admins:** in the admin console, owners can turn Claude connections and call notes off for the whole workspace, and disconnect everyone. Roles and permissions say which roles may connect Claude and take call notes. Every change Claude makes is written to the activity log. Details are in [deploy/CLAUDE.md](deploy/CLAUDE.md).
+
+### Call notes
+
+In a call, click **Notes**. Everyone in the call, guests included, sees that notes are on for as long as they stay on. Each person's own browser turns what they say into text with its built-in speech-to-text, so no recording is kept and no paid service is used. Afterwards, the people in the call's channel can read the notes, save them as a document, or ask their Claude to write them up with a summary, decisions and action items.
+
+Good to know: speech-to-text works in Chrome, Edge and Safari but not Firefox; Chrome and Edge send the sound to Google's or Microsoft's speech service to turn it into text; people who are muted and guests aren't written down; and speech-to-text can mishear names and numbers.
 
 ## Sync your files to your computer and phone
 

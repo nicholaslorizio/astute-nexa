@@ -460,3 +460,21 @@ table.sheet tr.frozen th, table.sheet tr.frozen td { position: sticky; top: 27px
 .perm-table input[type="checkbox"]:disabled { cursor: default; }
 .role-info { display: grid; gap: 4px; margin-top: 12px; }
 .update-bar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 10px; max-width: min(640px, calc(100vw - 32px)); padding: 10px 10px 10px 16px; border-radius: 12px; background: var(--bg-2); border: 1px solid var(--line-2); box-shadow: var(--shadow-l); font-size: 14px; }
+
+/* Review: suggested changes and comments (editor-common.js) */
+.review h4 { margin: 14px 0 8px; }
+.review h4:first-child { margin-top: 0; }
+.review-item { padding: 12px; margin-bottom: 10px; }
+.review-change { margin-top: 8px; font-size: 14px; }
+.review-change .del { background: color-mix(in srgb, var(--bad, #e5484d) 14%, transparent); text-decoration: line-through; border-radius: 6px; padding: 4px 8px; margin-top: 2px; white-space: pre-wrap; }
+.review-change .ins { background: color-mix(in srgb, var(--ok, #30a46c) 16%, transparent); border-radius: 6px; padding: 4px 8px; margin-top: 2px; white-space: pre-wrap; }
+.review-quote { border-left: 3px solid var(--line); padding-left: 8px; margin: 4px 0; }
+/* Call notes notice (huddle.js, guest-call.js) */
+.notes-on { background: #0e7c86; color: #fff; }
+.notes-bar { background: rgba(14, 124, 134, .92); color: #fff; padding: 8px 16px; font-size: 14px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.notes-bar[hidden] { display: none; }
+/* Connect Claude page */
+.claude-url { display: flex; gap: 8px; flex-wrap: wrap; }
+.claude-url .input { flex: 1; min-width: 220px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.steps { padding-left: 20px; margin: 8px 0; }
+.steps li { margin: 4px 0; }

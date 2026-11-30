@@ -20,6 +20,8 @@ const B = require('./billing');
 const { createPlan, limitsFromEnv, needsPro } = require('./plan');
 const { attachPro } = require('./pro');
 const { attachAdmin } = require('./admin');
+const { attachMcp } = require('./mcp');
+const { attachCallNotes } = require('./callnotes');
 
 const KINDS = ['doc', 'sheet', 'deck', 'folder', 'upload'];
 const MAX_CONTENT = 25 * 1024 * 1024; // 25 MB per file
@@ -730,13 +732,15 @@ function createServer(opts = {}) {
   });
 
   // ---------- Huddle REST ----------
-  const huddle = attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app, wrap, ice: opts.ice, linkBase, callLinks: opts.callLinks, plan, brand });
+  const callNotes = attachCallNotes({ store, auth, audit, HttpError, app, plan, getMeta, setMeta, insertFile });
+  const huddle = attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app, wrap, ice: opts.ice, linkBase, callLinks: opts.callLinks, plan, brand, callNotes });
   const relay = attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, smtpUrl: opts.smtpUrl, smtpFrom: opts.smtpFrom, transport: opts.mailTransport,
     inbound: opts.inbound || null, mailbox: opts.cloud ? opts.cloud.name : null, plan, insertFile, vaultRef: () => vault, maxUpload });
   const proStorage = () => (billing && billing.proWorkspaceBytes ? billing.proWorkspaceBytes : opts.proWorkspaceBytes || 0);
   vault = attachVault({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, maxUpload, quotaBytes: opts.quotaBytes || 0, cleanContent, insertFile, meta, linkBase, plan,
     workspaceQuotaBytes: () => (plan.enforced && plan.isPro() && proStorage() ? proStorage() : opts.workspaceQuotaBytes || 0) });
   attachAdmin({ store, auth, audit, HttpError, app, plan, isRemoved });
+  attachMcp({ store, auth, audit, HttpError, app, plan, filePerm, huddle, linkBase, workspaceName, getMeta, setMeta, callNotes });
   attachPro({ store, auth, audit, HttpError, app, wrap, plan, getMeta, setMeta, huddle, vault, plainText, insertFile, maxUpload, ai: opts.ai || null, stock: opts.stock || {} });
   attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkBase, workspaceName, loginLimit,
     deleteWorkspace: opts.deleteWorkspace || null, cloudName: opts.cloud ? opts.cloud.name : null,

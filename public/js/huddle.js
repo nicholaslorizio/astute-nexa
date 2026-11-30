@@ -314,6 +314,7 @@
   const plain = (d) => (d && d.toJSON ? d.toJSON() : { type: d.type, sdp: d.sdp });
   const connected = (pc) => pc.connectionState === 'connected' || ['connected', 'completed'].includes(pc.iceConnectionState);
   let C = null;
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
   Nexa.call = {
     async start(cid, label, video) {
       if (Nexa.state.onlineCalls) return this.online();
@@ -332,9 +333,12 @@
         h('button', { class: 'btn ghost sm', style: { color: '#fff' }, onclick: () => C.el.classList.toggle('mini') }, 'Minimize')), grid,
         h('div', { class: 'call-bar' }, micB, camB, navigator.mediaDevices.getDisplayMedia ? shareB : null, btn('hand', 'Raise hand', () => { C.hand = !C.hand; this.state(); toast(C.hand ? 'Hand raised' : 'Hand lowered'); }),
           window.MediaRecorder && navigator.mediaDevices.getDisplayMedia ? (C.recB = h('button', { class: 'btn', title: Nexa.pro.isPro() ? 'Record this call' : 'Recording calls is part of Pro', 'aria-label': 'Record', onclick: () => this.toggleRecord() }, icon('play', 18), 'Record')) : null,
+          (C.notesB = h('button', { class: 'btn', title: 'Take call notes', 'aria-label': 'Call notes', onclick: () => this.toggleNotes() }, icon('edit', 18), 'Notes')),
           h('button', { class: 'btn invite', title: 'Invite someone to this call', onclick: () => this.invite(cid) }, icon('link', 18), 'Invite'), h('button', { class: 'btn leave', onclick: () => this.leave() }, icon('phone', 18), 'Leave')));
       C.el.querySelector('.row').insertBefore(C.clockEl = h('span', { class: 'muted small', style: { marginLeft: '8px' } }), C.el.querySelector('.row .grow'));
       C.el.querySelector('.row').insertBefore(C.recEl = h('span', { class: 'pill', hidden: true, style: { marginLeft: '8px', background: '#e5484d', color: '#fff' } }), C.el.querySelector('.row .grow'));
+      C.notesBar = h('div', { class: 'notes-bar', hidden: true, role: 'status' });
+      C.el.insertBefore(C.notesBar, grid);
       Object.assign(C, { grid, micB, camB, shareB });
       document.body.append(C.el);
       this.tile('me', 'You', stream, true);
@@ -344,6 +348,7 @@
           if (!C || m.channel_id !== cid) return;
           C.live = true; C.max = m.max || C.max; this.count(m.participants);
           this.clock(m.endsAt); this.recBadge(m.recording || []);
+          C.notesAllowed = !!m.notes_allowed; this.notesState(m.notes || null);
           // anyone we still hold who left while we were offline is gone
           for (const pid of [...C.peers.keys()]) if (!m.peers.includes(pid)) this.drop(pid);
           // (re)connect to everyone in the call: after a dropped connection both sides start fresh
@@ -355,6 +360,7 @@
         Nexa.rt.on('call.ending', (m) => { if (C && m.channel_id === cid) { this.clock(m.endsAt); toast('This call ends in 5 minutes. Calls on Pro have no time limit.'); } }),
         Nexa.rt.on('call.timeup', (m) => { if (C && m.channel_id === cid) { toast(`This call reached the ${m.minutes}-minute limit on Free, so it ended. You can start a new call.`, 'bad'); this.leave(); } }),
         Nexa.rt.on('call.recording', (m) => { if (C && m.channel_id === cid) this.recBadge(m.recording || []); }),
+        Nexa.rt.on('call.notes', (m) => { if (C && m.channel_id === cid) this.notesState(m.notes || null); }),
         Nexa.rt.on('call.error', (m) => { if (C && m.channel_id === cid) { toast(m.error, 'bad'); if (C.rec) this.stopRecord(true); } }),
         Nexa.rt.on('call.signal', (m) => { if (C && m.channel_id === cid) this.signal(m); }),
         Nexa.rt.on('call.state', (m) => { if (!C || m.channel_id !== cid) return; const t = C.grid.querySelector(`[data-peer="${m.user_id}"] .name`); if (t) t.textContent = `${t.dataset.n}${m.muted ? ' 🔇' : ''}${m.hand ? ' ✋' : ''}`; }),
@@ -432,6 +438,46 @@
       if (rec.state !== 'inactive') rec.stop();
       C.recB.classList.remove('on'); C.recB.lastChild.textContent = 'Record';
       Nexa.rt.send({ t: 'call.recording', channel_id: C.cid, on: false });
+    },
+    // ---------- call notes (server/callnotes.js) ----------
+    // While notes are on, everyone sees it, and each person's own browser turns what they say into text.
+    async toggleNotes() {
+      if (!C) return;
+      if (C.notes) { Nexa.rt.send({ t: 'call.notes', channel_id: C.cid, on: false }); return; }
+      if (!C.notesAllowed) return toast('Call notes are turned off for your role or this workspace. An owner can change that in the admin console.', 'bad');
+      if (!(await confirmBox('Turn on call notes?', 'Everyone in the call sees that notes are on. Each person\'s browser turns what they say into text while they are not muted (Chrome and Edge do this with their maker\'s speech service; Firefox can\'t). The text and this channel\'s chat are kept for people in this channel. You, or your Claude, can turn them into a notes document.', 'Turn on notes'))) return;
+      if (C) Nexa.rt.send({ t: 'call.notes', channel_id: C.cid, on: true });
+    },
+    notesState(n) {
+      if (!C) return;
+      const was = C.notes;
+      C.notes = n;
+      C.notesB.classList.toggle('on', !!n);
+      C.notesB.lastChild.textContent = n ? 'Stop notes' : 'Notes';
+      clear(C.notesBar).hidden = !n;
+      if (n) {
+        C.notesBar.append(h('b', {}, '✎ Notes are on'), h('span', {}, `${n.by} turned them on. What people say is written down for this channel.`),
+          SR ? null : h('span', {}, 'Your browser can\'t turn speech into text, so your words aren\'t in the notes.'));
+      } else if (was) toast('Notes are off. Find them under Call notes in your account menu, where you can save them as a document.');
+      this.captions();
+    },
+    // Runs the browser's speech-to-text only while notes are on and the microphone is on.
+    captions() {
+      const want = !!(C && C.notes && !C.muted && SR);
+      if (want && !C.sr) {
+        const sr = new SR();
+        sr.continuous = true; sr.interimResults = false; sr.lang = navigator.language || 'en-US';
+        sr.onresult = (e) => {
+          for (let i = e.resultIndex; i < e.results.length; i++) {
+            const r = e.results[i];
+            if (r.isFinal && C && C.notes && !C.muted && r[0].transcript.trim()) Nexa.rt.send({ t: 'call.caption', channel_id: C.cid, text: r[0].transcript.trim() });
+          }
+        };
+        sr.onerror = (e) => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { sr.blocked = true; toast('Your browser did not allow speech-to-text, so your words aren\'t in the notes.', 'bad'); } };
+        sr.onend = () => { if (C && C.sr === sr) { C.sr = null; if (!sr.blocked) setTimeout(() => this.captions(), 400); } };
+        C.sr = sr;
+        try { sr.start(); } catch { C.sr = null; }
+      } else if (!want && C && C.sr) { const sr = C.sr; C.sr = null; try { sr.stop(); } catch { /* stopped */ } }
     },
     count(list) {
       const c = C && C.el.querySelector('[data-count]'); if (c) c.textContent = ` · ${list.length} in call`;
@@ -656,7 +702,7 @@
       if (t && !keepTile) { t.remove(); C.guests.delete(pid); }
     },
     state() { if (C) Nexa.rt.send({ t: 'call.state', channel_id: C.cid, muted: C.muted, video: C.video, hand: !!C.hand }); },
-    toggleMic() { C.muted = !C.muted; C.stream.getAudioTracks().forEach((t) => { t.enabled = !C.muted; }); clear(C.micB).append(icon(C.muted ? 'micoff' : 'mic', 18)); C.micB.classList.toggle('off', C.muted); this.state(); },
+    toggleMic() { C.muted = !C.muted; C.stream.getAudioTracks().forEach((t) => { t.enabled = !C.muted; }); clear(C.micB).append(icon(C.muted ? 'micoff' : 'mic', 18)); C.micB.classList.toggle('off', C.muted); this.state(); this.captions(); },
     async toggleCam() {
       const vt = C.stream.getVideoTracks()[0];
       if (vt) { C.video = !C.video; vt.enabled = C.video; C.camB.classList.toggle('off', !C.video); this.state(); return; }
@@ -688,6 +734,7 @@
     async leave() {
       if (!C) return;
       if (C.rec) this.stopRecord(); // the recording so far is still saved
+      if (C.sr) { const sr = C.sr; C.sr = null; try { sr.stop(); } catch { /* stopped */ } }
       clearInterval(C.clockT);
       Nexa.rt.send({ t: 'call.leave', channel_id: C.cid });
       for (const pid of [...C.peers.keys()]) this.drop(pid);

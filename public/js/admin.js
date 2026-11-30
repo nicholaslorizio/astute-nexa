@@ -34,7 +34,7 @@
         stat(c.member, c.member === 1 ? 'member' : 'members'), stat(c.guest, c.guest === 1 ? 'guest' : 'guests'),
         c.disabled ? stat(c.disabled, 'turned off') : null, ov.invites.length ? stat(ov.invites.length, ov.invites.length === 1 ? 'invite waiting' : 'invites waiting') : null));
 
-    wrap.append(await peopleCard(me), invitesCard(ov, me), permissionsCard(ov),
+    wrap.append(await peopleCard(me), invitesCard(ov, me), permissionsCard(ov), await claudeCard(me),
       h('p', { class: 'muted small', style: { marginTop: '18px' } }, 'The team link, public file links, plan and the activity log are on ',
         h('a', { href: '#/people' }, 'People'), '. Every change here is written to the activity log.'));
   }
@@ -135,6 +135,32 @@
       h('p', { class: 'muted small', style: { marginTop: 0 } }, edit ? 'Tick what each role may do. Changes apply right away, to everyone with that role.' : 'Only an owner can change these.'),
       h('div', { class: 'perm-wrap' }, h('table', { class: 'perm-table' }, h('thead', {}, head), body)),
       h('div', { class: 'role-info' }, Object.entries(ROLE_INFO).map(([r, t]) => h('div', { class: 'small' }, h('b', {}, cap(r) + ': '), h('span', { class: 'muted' }, t)))));
+  }
+
+  // ---------- Claude (MCP) and call notes: workspace switches ----------
+  async function claudeCard(me) {
+    let c;
+    try { c = await api.get('/api/admin/claude'); } catch (e) { fail(e); return null; }
+    const box = h('section', { class: 'card', style: { marginBottom: '18px' } }, h('h3', {}, icon('sparkle', 16), 'Claude and call notes'));
+    const owner = c.can_edit;
+    const toggle = (label, text, on, save) => {
+      const input = h('input', { type: 'checkbox', checked: on, disabled: !owner, 'aria-label': label });
+      input.addEventListener('change', async () => {
+        if (!input.checked && !(await confirmBox(`Turn off ${label.toLowerCase()}?`, text, 'Turn off', true))) { input.checked = true; return; }
+        try { await save(input.checked); toast(input.checked ? 'Turned on' : 'Turned off'); } catch (e) { fail(e); input.checked = !input.checked; }
+      });
+      return h('label', { class: 'person', style: { cursor: owner ? 'pointer' : 'default' } }, input, h('div', { class: 'grow' }, h('b', {}, label)));
+    };
+    box.append(
+      h('p', { class: 'muted small', style: { marginTop: 0 } }, `People bring their own Claude to this workspace from Connect Claude in their account menu. Claude can only see and do what that person can, and its changes to existing files wait as suggestions until someone accepts them. ${c.people} ${c.people === 1 ? 'person has' : 'people have'} Claude connected; ${c.suggestions_open} ${c.suggestions_open === 1 ? 'suggestion is' : 'suggestions are'} waiting in files.`),
+      toggle('Claude connections', 'Every Claude connection stops working right away. People keep their keys and can use them again when you turn this back on.', c.on, (on) => api.patch('/api/admin/claude', { on })),
+      c.call_notes === null ? null : toggle('Call notes', 'Notes in calls going on now stop, and nobody can turn them on. Notes already taken stay readable.', c.call_notes, (on) => api.patch('/api/admin/call-notes', { on })),
+      h('p', { class: 'muted small' }, 'Which roles may connect Claude or take call notes is set in Roles and permissions above.'),
+      owner ? h('button', { class: 'btn', onclick: async () => {
+        if (!(await confirmBox('Disconnect everyone\'s Claude?', 'Every key and connection in this workspace stops working for good. People can connect again.', 'Disconnect everyone', true))) return;
+        try { await api.patch('/api/admin/claude', { disconnect_all: true }); toast('Everyone is disconnected'); admin(); } catch (e) { fail(e); }
+      } }, 'Disconnect everyone') : h('p', { class: 'muted small' }, 'Only an owner can change these.'));
+    return box;
   }
 
   Nexa.admin = admin;

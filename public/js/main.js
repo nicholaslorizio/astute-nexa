@@ -31,6 +31,10 @@
       if (inviteTok) return Nexa.auth.invite(inviteTok);
       return Nexa.auth.login();
     }
+    // back to connecting Claude (server/mcp.js) after signing in for it
+    let next = null;
+    try { next = sessionStorage.getItem('nexa_next'); sessionStorage.removeItem('nexa_next'); } catch { /* storage blocked */ }
+    if (next && /^(\/w\/[A-Za-z0-9_-]+)?\/oauth\/authorize\?[^#]*$/.test(next)) { location.href = next; return; }
     if (joinTok || inviteTok || hash === '/login') location.hash = '#/home';
     try { Nexa.state.users = (await api.get('/api/users')).users; } catch { Nexa.state.users = [s.user]; }
     Nexa.rt.connect();
