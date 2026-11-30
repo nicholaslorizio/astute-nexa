@@ -1,17 +1,20 @@
 'use strict';
-// Claude in Nexa, through MCP (the Model Context Protocol).
+// AI assistants in Nexa, through MCP (the Model Context Protocol): Claude, ChatGPT and any other MCP client.
 //
-// Each workspace serves an MCP server at <workspace address>/mcp. People connect their own Claude to it:
+// Each workspace serves an MCP server at <workspace address>/mcp. People connect their own assistant to it:
 //  - claude.ai and Claude Desktop: Settings > Connectors > Add custom connector, paste the address, then
 //    sign in to Nexa and click Allow. That uses OAuth (the routes under /oauth and /.well-known below).
-//  - Claude Code and other MCP clients: a personal Claude key from Nexa, sent as "Authorization: Bearer <key>".
-// Claude acts as the person who connected it, with their role and file access, and never more:
+//  - ChatGPT: Settings > Apps & Connectors > Create (developer mode), paste the same address, choose OAuth,
+//    then sign in and click Allow. Same OAuth routes: dynamic client registration, PKCE (S256), the RFC 8707
+//    resource parameter, and the RFC 9207 iss parameter on every authorization response.
+//  - Claude Code and other MCP clients: a personal key from Nexa, sent as "Authorization: Bearer <key>".
+// The assistant acts as the person who connected it, with their role and file access, and never more:
 //  - It reads what they can open, makes new files, saves mail drafts, comments, and reads chat and calendar.
 //  - It never changes an existing document, sheet or deck by itself. It suggests the change, and a person
 //    who can edit the file sees it, with what changes, and accepts or rejects it.
 //  - It can't send mail, post in chat, delete, or change sharing.
 // Owners turn it on or off for the whole workspace, and pick which roles may use it, in the admin console.
-// Nexa pays nothing for AI here: people bring their own Claude.
+// Nexa pays nothing for AI here: people bring their own assistant.
 const crypto = require('node:crypto');
 const http = require('node:http');
 const net = require('node:net');
@@ -26,8 +29,17 @@ const ACCESS_TTL = 3600 * 1000;
 const REFRESH_TTL = 90 * 86400 * 1000;
 const CODE_TTL = 5 * 60 * 1000;
 const MAX_TEXT = 120000;
+// Browser-based assistants that may call /mcp from their own pages: claude.ai and ChatGPT
+const ASSISTANT_ORIGIN = /^https:\/\/([a-z0-9-]+\.)*(claude\.ai|chatgpt\.com|openai\.com)$/;
 
 const sha = A.sha256;
+/** What to call an assistant in comments, suggestions and lists, from its connection or key name. */
+function assistantLabel(name) {
+  const n = String(name || '');
+  if (/chat\s*gpt|openai/i.test(n)) return 'ChatGPT';
+  if (/claude/i.test(n)) return 'Claude';
+  return 'AI assistant';
+}
 const rand = (n = 32) => crypto.randomBytes(n).toString('base64url');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const clip = (s, n = MAX_TEXT) => (String(s).length > n ? String(s).slice(0, n) + `\n…(cut at ${n} characters)` : String(s));
@@ -189,7 +201,7 @@ function makeInject(app) {
       const req = new http.IncomingMessage(socket);
       req.method = method; req.url = url; req.httpVersion = '1.1';
       const data = body === undefined ? null : Buffer.from(JSON.stringify(body));
-      req.headers = { host: 'nexa.internal', 'x-nexa-csrf': '1', 'user-agent': 'Claude (MCP)', ...(data ? { 'content-type': 'application/json', 'content-length': String(data.length) } : {}) };
+      req.headers = { host: 'nexa.internal', 'x-nexa-csrf': '1', 'user-agent': 'AI assistant (MCP)', ...(data ? { 'content-type': 'application/json', 'content-length': String(data.length) } : {}) };
       req.nexaAs = userId;
       if (data) req.push(data);
       req.push(null);
@@ -291,23 +303,25 @@ function attachMcp({ store, auth, audit, HttpError, app, plan, filePerm, huddle,
   function userFromBearer(req) {
     const m = /^Bearer\s+(\S+)$/i.exec(req.get('authorization') || '');
     if (!m) return null;
-    const row = one(`SELECT t.id AS tid, t.expires_at, t.last_used, u.id, u.email, u.name, u.role, u.status, u.title FROM ai_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ?`, sha(m[1]));
+    const row = one(`SELECT t.id AS tid, t.name AS tname, t.expires_at, t.last_used, u.id, u.email, u.name, u.role, u.status, u.title FROM ai_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ?`, sha(m[1]));
     if (!row || row.status !== 'active' || (row.expires_at && row.expires_at < Date.now())) return null;
     if (!row.last_used || Date.now() - row.last_used > 60000) run('UPDATE ai_tokens SET last_used = ? WHERE id = ?', Date.now(), row.tid);
-    return { id: row.id, email: row.email, name: row.name, role: row.role, title: row.title };
+    return { id: row.id, email: row.email, name: row.name, role: row.role, title: row.title, via: assistantLabel(row.tname) };
   }
   const challenge = (req, res, status, error) => {
     res.set('WWW-Authenticate', `Bearer resource_metadata="${base(req)}/.well-known/oauth-protected-resource"${error ? `, error="${error}"` : ''}`);
-    return res.status(status).json({ error: status === 401 ? 'Connect Claude to Nexa first: sign in and click Allow, or use a Claude key from Nexa.' : error });
+    return res.status(status).json({ error: status === 401 ? 'Connect your AI assistant to Nexa first: sign in and click Allow, or use a key from Nexa.' : error });
   };
 
-  // ---------- OAuth: so claude.ai and Claude Desktop can connect with a sign-in and an Allow button ----------
+  // ---------- OAuth: so Claude, ChatGPT and other MCP clients can connect with a sign-in and an Allow button ----------
   const resourceMeta = (req, res) => res.json({ resource: base(req) + '/mcp', authorization_servers: [base(req)], bearer_methods_supported: ['header'], scopes_supported: ['nexa'], resource_name: `Astute Nexa: ${workspaceName()}` });
   const serverMeta = (req, res) => {
     const b = base(req);
     res.json({ issuer: b, authorization_endpoint: b + '/oauth/authorize', token_endpoint: b + '/oauth/token', registration_endpoint: b + '/oauth/register',
       revocation_endpoint: b + '/oauth/revoke', response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'],
-      code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'], scopes_supported: ['nexa'] });
+      code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'], scopes_supported: ['nexa'],
+      // every authorization response carries iss (RFC 9207), so ChatGPT can use its stable redirect address
+      authorization_response_iss_parameter_supported: true });
   };
   app.get(['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp'], resourceMeta);
   app.get(['/.well-known/oauth-authorization-server', '/.well-known/openid-configuration'], serverMeta);
@@ -320,6 +334,17 @@ function attachMcp({ store, auth, audit, HttpError, app, plan, filePerm, huddle,
       return x.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(x.hostname);
     } catch { return false; }
   };
+  // RFC 8707: Claude and ChatGPT name the MCP server they want a token for. It must be this workspace's.
+  // Scheme is ignored, since a proxy in front may make Nexa see http for an https address.
+  const okResource = (req, r) => {
+    if (r === undefined || r === null || r === '') return true;
+    try {
+      const want = new URL(base(req)), got = new URL(String(r));
+      const path = (x) => x.replace(/\/+$/, '');
+      return got.host.toLowerCase() === want.host.toLowerCase() && !got.hash
+        && [path(want.pathname), path(want.pathname) + '/mcp'].includes(path(got.pathname));
+    } catch { return false; }
+  };
   app.post('/oauth/register', express.json({ limit: '32kb' }), (req, res) => {
     if (!oauthLimit('reg:' + req.ip)) return res.status(429).json({ error: 'slow_down' });
     const b = req.body || {};
@@ -329,7 +354,7 @@ function attachMcp({ store, auth, audit, HttpError, app, plan, filePerm, huddle,
     run('DELETE FROM oauth_clients WHERE created_at < ? AND client_id NOT IN (SELECT client_id FROM ai_tokens WHERE client_id IS NOT NULL)', Date.now() - 86400000);
     if (one('SELECT COUNT(*) AS n FROM oauth_clients').n > 2000) return res.status(429).json({ error: 'too_many_clients' });
     const id = 'nxc_' + rand(18);
-    const name = String(b.client_name || 'Claude').replace(/[<>]/g, '').slice(0, 80) || 'Claude';
+    const name = String(b.client_name || 'AI assistant').replace(/[<>]/g, '').slice(0, 80) || 'AI assistant';
     run('INSERT INTO oauth_clients (client_id, name, redirect_uris, created_at) VALUES (?,?,?,?)', id, name, JSON.stringify(uris), Date.now());
     res.status(201).json({ client_id: id, client_name: name, redirect_uris: uris, token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], client_id_issued_at: Math.floor(Date.now() / 1000) });
   });
@@ -346,23 +371,31 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
   }
   const consentNonces = new Map(); // nonce -> { user, params, exp }
 
-  function authorizeParams(q) {
+  function authorizeParams(q, req) {
     const p = {
       response_type: String(q.response_type || ''), client_id: String(q.client_id || ''), redirect_uri: String(q.redirect_uri || ''),
       code_challenge: String(q.code_challenge || ''), code_challenge_method: String(q.code_challenge_method || ''), state: q.state === undefined ? null : String(q.state),
+      iss: base(req), resource: q.resource === undefined ? null : String(q.resource),
     };
     const client = one('SELECT * FROM oauth_clients WHERE client_id = ?', p.client_id);
-    if (!client) return { err: 'Claude needs to start connecting again: this sign-in link is unknown or old.' };
+    if (!client) return { err: 'Your AI assistant needs to start connecting again: this sign-in link is unknown or old.' };
     if (!JSON.parse(client.redirect_uris).includes(p.redirect_uri)) return { err: 'This sign-in link points somewhere Nexa does not know, so it was stopped.' };
     if (p.response_type !== 'code' || p.code_challenge_method !== 'S256' || !/^[A-Za-z0-9_-]{43,128}$/.test(p.code_challenge)) return { err: 'This sign-in link is missing parts Nexa needs.', client, p, back: true };
+    if (!okResource(req, p.resource)) return { err: 'This sign-in link is for another server.', client, p, back: 'invalid_target' };
     return { client, p };
   }
-  const backWith = (p, params) => { const u = new URL(p.redirect_uri); for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v); if (p.state !== null) u.searchParams.set('state', p.state); return u.toString(); };
+  const backWith = (p, params) => {
+    const u = new URL(p.redirect_uri);
+    for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+    if (p.state !== null) u.searchParams.set('state', p.state);
+    u.searchParams.set('iss', p.iss); // RFC 9207, on every answer, errors included
+    return u.toString();
+  };
 
   app.get('/oauth/authorize', (req, res) => {
-    const { err, client, p, back } = authorizeParams(req.query);
-    if (err && back) return res.redirect(backWith(p, { error: 'invalid_request' }));
-    if (err) return page(res, 'Connect Claude', `<h1>Something's off</h1><p class="muted">${esc(err)}</p>`, 400);
+    const { err, client, p, back } = authorizeParams(req.query, req);
+    if (err && back) return res.redirect(backWith(p, { error: back === true ? 'invalid_request' : back }));
+    if (err) return page(res, 'Connect an AI assistant', `<h1>Something's off</h1><p class="muted">${esc(err)}</p>`, 400);
     const user = req.user;
     if (!user) {
       // Sign in with the normal page, then come back here.
@@ -371,22 +404,22 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
 <div class="row"><a class="btn primary" id="go" href="${esc(linkBase)}/#/login">Sign in</a></div>
 <script>try{sessionStorage.setItem('nexa_next',${JSON.stringify(next).replace(/</g, '\\u003c')})}catch(e){}</script>`);
     }
-    if (!mayUse(user)) return page(res, 'Connect Claude', `<h1>Claude is turned off here</h1><p class="muted">${turnedOn() ? 'Your role in this workspace is not allowed to connect Claude.' : 'An owner of this workspace has turned off Claude connections.'} Ask an owner to change it in the admin console.</p>
-<div class="row"><a class="btn" href="${esc(backWith(p, { error: 'access_denied' }))}">Back to Claude</a></div>`, 403);
+    if (!mayUse(user)) return page(res, 'Connect an AI assistant', `<h1>AI assistants are turned off here</h1><p class="muted">${turnedOn() ? 'Your role in this workspace is not allowed to connect an AI assistant.' : 'An owner of this workspace has turned off AI assistant connections.'} Ask an owner to change it in the admin console.</p>
+<div class="row"><a class="btn" href="${esc(backWith(p, { error: 'access_denied' }))}">Back to ${esc(client.name)}</a></div>`, 403);
     const nonce = rand(18);
     consentNonces.set(nonce, { uid: user.id, p, exp: Date.now() + 10 * 60000 });
     for (const [k, v] of consentNonces) if (v.exp < Date.now()) consentNonces.delete(k);
-    page(res, 'Connect Claude', `<h1>Let ${esc(client.name)} work in ${esc(workspaceName())}?</h1>
+    page(res, 'Connect an AI assistant', `<h1>Let ${esc(client.name)} work in ${esc(workspaceName())}?</h1>
 <p class="muted">It acts as you, ${esc(user.name)} (${esc(user.email)}), and only sees what you can see.</p>
 <ul><li>Read your files, mail, calendar and chat channels</li><li>Make new documents, sheets and decks for you</li><li>Suggest changes to existing files. A person who can edit the file accepts or rejects each one</li><li>Add comments and save mail drafts</li></ul>
-<p class="muted">It can't send mail, post in chat, delete anything or change sharing. Disconnect it any time from <b>Connect Claude</b> in your account menu.</p>
+<p class="muted">It can't send mail, post in chat, delete anything or change sharing. Disconnect it any time from <b>Connect an AI assistant</b> in your account menu.</p>
 <form method="post" action="${esc(linkBase)}/oauth/authorize"><input type="hidden" name="nonce" value="${nonce}">
 <div class="row"><button class="primary" name="decision" value="allow">Allow</button><button name="decision" value="deny">Cancel</button></div></form>`);
   });
   app.post('/oauth/authorize', express.urlencoded({ extended: false, limit: '8kb' }), (req, res) => {
     const n = consentNonces.get(String((req.body || {}).nonce || ''));
     consentNonces.delete(String((req.body || {}).nonce || ''));
-    if (!n || n.exp < Date.now() || !req.user || req.user.id !== n.uid) return page(res, 'Connect Claude', '<h1>That took too long</h1><p class="muted">Start connecting again from Claude.</p>', 400);
+    if (!n || n.exp < Date.now() || !req.user || req.user.id !== n.uid) return page(res, 'Connect an AI assistant', '<h1>That took too long</h1><p class="muted">Start connecting again from your AI assistant.</p>', 400);
     const { p } = n;
     if (req.body.decision !== 'allow') return res.redirect(backWith(p, { error: 'access_denied' }));
     if (!mayUse(req.user)) return res.redirect(backWith(p, { error: 'access_denied' }));
@@ -401,6 +434,7 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
     if (!oauthLimit('tok:' + req.ip)) return res.status(429).json({ error: 'slow_down' });
     const b = req.body || {};
     const fail = (error, d) => res.status(400).json({ error, error_description: d });
+    if (!okResource(req, b.resource)) return fail('invalid_target', 'This token is for another server.');
     if (b.grant_type === 'authorization_code') {
       const row = one('SELECT * FROM oauth_codes WHERE code_hash = ?', sha(String(b.code || '')));
       if (row) run('DELETE FROM oauth_codes WHERE code_hash = ?', row.code_hash); // one use only
@@ -409,17 +443,17 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
       const verifier = String(b.code_verifier || '');
       if (crypto.createHash('sha256').update(verifier).digest('base64url') !== row.challenge) return fail('invalid_grant', 'The code verifier does not match.');
       const user = auth.userById(row.user_id);
-      if (!mayUse(user)) return fail('invalid_grant', 'Claude is not allowed for this person any more.');
+      if (!mayUse(user)) return fail('invalid_grant', 'AI assistants are not allowed for this person any more.');
       const client = one('SELECT name FROM oauth_clients WHERE client_id = ?', row.client_id);
-      const t = issue(user, { kind: 'oauth', name: (client && client.name) || 'Claude', clientId: row.client_id });
+      const t = issue(user, { kind: 'oauth', name: (client && client.name) || 'AI assistant', clientId: row.client_id });
       return res.json({ access_token: t.access, token_type: 'Bearer', expires_in: ACCESS_TTL / 1000, refresh_token: t.refresh, scope: 'nexa' });
     }
     if (b.grant_type === 'refresh_token') {
       const row = one('SELECT * FROM ai_tokens WHERE refresh_hash = ?', sha(String(b.refresh_token || '')));
-      if (!row || row.refresh_expires_at < Date.now()) return fail('invalid_grant', 'Connect Claude again.');
+      if (!row || row.refresh_expires_at < Date.now()) return fail('invalid_grant', 'Connect your AI assistant again.');
       const user = auth.userById(row.user_id);
       run('DELETE FROM ai_tokens WHERE id = ?', row.id); // each refresh token works once
-      if (!mayUse(user)) return fail('invalid_grant', 'Claude is not allowed for this person any more.');
+      if (!mayUse(user)) return fail('invalid_grant', 'AI assistants are not allowed for this person any more.');
       const t = issue(user, { kind: 'oauth', name: row.name, clientId: row.client_id });
       return res.json({ access_token: t.access, token_type: 'Bearer', expires_in: ACCESS_TTL / 1000, refresh_token: t.refresh, scope: 'nexa' });
     }
@@ -431,7 +465,7 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
     res.json({});
   });
 
-  // ---------- the person's own Claude connections (in the app) ----------
+  // ---------- the person's own AI assistant connections (in the app) ----------
   app.get('/api/claude', auth.requireUser, (req, res) => {
     // on per-seat Pro, each connection is a seat, so the page says what one adds to the bill
     res.json({ on: turnedOn(), allowed: mayUse(req.user), url: base(req) + '/mcp', seat_price: seatPrice(),
@@ -440,9 +474,9 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
         .map(({ k, ...t }) => t) });
   });
   app.post('/api/claude/keys', auth.requireUser, (req, res) => {
-    if (!mayUse(req.user)) throw new HttpError(403, turnedOn() ? 'Your role is not allowed to connect Claude.' : 'Claude connections are turned off in this workspace.');
-    if (one("SELECT COUNT(*) AS n FROM ai_tokens WHERE user_id = ? AND kind = 'key'", req.user.id).n >= 10) throw bad('You have 10 Claude keys already. Remove one first.');
-    const name = String((req.body || {}).name || 'Claude Code').replace(/[<>]/g, '').trim().slice(0, 60) || 'Claude Code';
+    if (!mayUse(req.user)) throw new HttpError(403, turnedOn() ? 'Your role is not allowed to connect an AI assistant.' : 'AI assistant connections are turned off in this workspace.');
+    if (one("SELECT COUNT(*) AS n FROM ai_tokens WHERE user_id = ? AND kind = 'key'", req.user.id).n >= 10) throw bad('You have 10 keys already. Remove one first.');
+    const name = String((req.body || {}).name || 'MCP app').replace(/[<>]/g, '').trim().slice(0, 60) || 'MCP app';
     const t = issue(req.user, { kind: 'key', name });
     audit(req, 'claude.key_made', null, { name });
     res.status(201).json({ key: t.access, name, url: base(req) + '/mcp' });
@@ -498,7 +532,7 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
       } else if (req.params.decision === 'accept') {
         let applied;
         try { applied = applyOps(f.kind, JSON.parse(f.content || '{}'), JSON.parse(s.ops)); } catch (e) {
-          throw new HttpError(409, `The file changed since this was suggested, so it no longer fits: ${e.message} Reject it and ask Claude again.`);
+          throw new HttpError(409, `The file changed since this was suggested, so it no longer fits: ${e.message} Reject it and ask the assistant again.`);
         }
         const r = await inject(req.user.id, 'PUT', `/api/files/${f.id}`, { content: applied.content, baseVersion: f.version });
         if (r.status >= 400) throw new HttpError(r.status, (r.body && r.body.error) || 'Could not save the change.');
@@ -532,14 +566,18 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
     res.json({ ok: true });
   });
 
-  // ---------- the tools Claude sees ----------
+  // ---------- the tools the assistant sees ----------
   const KIND_NAME = { doc: 'document', sheet: 'sheet', deck: 'deck', folder: 'folder', upload: 'file' };
   const str = { type: 'string' };
   const TOOLS = [
     { name: 'list_files', title: 'List files', description: 'List files in Nexa Vault that the person can open. view: "recent" (default), "mine", "shared", "starred", or a folder id in folder_id. kind narrows to doc, sheet, deck, folder or upload.',
       inputSchema: { type: 'object', properties: { view: { type: 'string', enum: ['recent', 'mine', 'shared', 'starred'] }, folder_id: str, kind: { type: 'string', enum: ['doc', 'sheet', 'deck', 'folder', 'upload'] } } }, annotations: { readOnlyHint: true } },
-    { name: 'search', title: 'Search Nexa', description: 'Search file titles and contents (documents, sheets, decks) and chat messages the person can see.',
-      inputSchema: { type: 'object', properties: { query: str }, required: ['query'] }, annotations: { readOnlyHint: true } },
+    { name: 'search', title: 'Search Nexa', description: 'Search file titles and contents (documents, sheets, decks) and chat messages the person can see. Read any result with fetch, or with read_file and read_channel.',
+      inputSchema: { type: 'object', properties: { query: str }, required: ['query'] }, annotations: { readOnlyHint: true },
+      outputSchema: { type: 'object', properties: { results: { type: 'array', items: { type: 'object', properties: { id: str, title: str, url: str }, required: ['id', 'title', 'url'] } } }, required: ['results'] } },
+    { name: 'fetch', title: 'Fetch a search result', description: 'Read the full text of a search result by its id: a file id, or "channel:<channel id>" for a chat channel. Used by ChatGPT deep research and company knowledge.',
+      inputSchema: { type: 'object', properties: { id: str }, required: ['id'] }, annotations: { readOnlyHint: true },
+      outputSchema: { type: 'object', properties: { id: str, title: str, text: str, url: str, metadata: { type: 'object' } }, required: ['id', 'title', 'text', 'url'] } },
     { name: 'read_file', title: 'Read a file', description: 'Read a document (as text, plus HTML when format is "html"), a sheet (every filled cell with its formula and value), or a deck (slides, text box ids and notes). Use the ids and exact text it shows when you suggest edits.',
       inputSchema: { type: 'object', properties: { file_id: str, format: { type: 'string', enum: ['text', 'html'] } }, required: ['file_id'] }, annotations: { readOnlyHint: true } },
     { name: 'create_file', title: 'Create a file', description: 'Make a new file owned by the person. doc: content is Markdown or HTML; in Markdown, :shortcodes: like :rocket: become emoji. sheet: rows is a list of rows (each a list of values or =formulas) starting at A1, or cells is {"A1": "value"}. deck: slides is a list of {title, body (text or a list of bullet points), notes}. folder_id puts it in a folder.',
@@ -552,13 +590,13 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
       inputSchema: { type: 'object', properties: { file_id: str, summary: str, changes: { type: 'array', items: { type: 'object' } } }, required: ['file_id', 'summary', 'changes'] } },
     { name: 'list_suggestions', title: 'List suggestions', description: 'See open suggested edits and comments on a file, and whether people accepted or rejected earlier suggestions.',
       inputSchema: { type: 'object', properties: { file_id: str }, required: ['file_id'] }, annotations: { readOnlyHint: true } },
-    { name: 'add_comment', title: 'Comment on a file', description: 'Add a comment to a file, shown to everyone who can open it, marked as from Claude for this person. quote is the text it is about. Emoji work, typed as they are or as :shortcodes: like :tada:.',
+    { name: 'add_comment', title: 'Comment on a file', description: 'Add a comment to a file, shown to everyone who can open it, marked as from this person\'s AI assistant. quote is the text it is about. Emoji work, typed as they are or as :shortcodes: like :tada:.',
       inputSchema: { type: 'object', properties: { file_id: str, body: str, quote: str }, required: ['file_id', 'body'] } },
     { name: 'list_mail', title: 'List mail', description: 'List mail in a Relay folder: inbox (default), sent, drafts, archive, starred.',
       inputSchema: { type: 'object', properties: { folder: { type: 'string', enum: ['inbox', 'sent', 'drafts', 'archive', 'starred'] }, query: str } }, annotations: { readOnlyHint: true } },
     { name: 'read_mail', title: 'Read a mail thread', description: 'Read every message in a mail thread, by the thread id from list_mail.',
       inputSchema: { type: 'object', properties: { thread_id: str }, required: ['thread_id'] }, annotations: { readOnlyHint: true } },
-    { name: 'draft_mail', title: 'Save a mail draft', description: 'Save a draft in the person\'s Relay drafts for them to check and send. It is never sent by Claude. body is Markdown or plain text, and can hold emoji, typed as they are or as :shortcodes: like :tada: or :white_check_mark:. reply_to is a message id to answer.',
+    { name: 'draft_mail', title: 'Save a mail draft', description: 'Save a draft in the person\'s Relay drafts for them to check and send. It is never sent by the assistant. body is Markdown or plain text, and can hold emoji, typed as they are or as :shortcodes: like :tada: or :white_check_mark:. reply_to is a message id to answer.',
       inputSchema: { type: 'object', properties: { to: { type: 'array', items: str }, cc: { type: 'array', items: str }, subject: str, body: str, reply_to: str }, required: ['subject', 'body'] } },
     { name: 'list_events', title: 'List calendar events', description: 'List Cadence events from start to end (ISO dates). Defaults to the next 14 days.',
       inputSchema: { type: 'object', properties: { start: str, end: str } }, annotations: { readOnlyHint: true } },
@@ -572,7 +610,9 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
     { name: 'read_channel', title: 'Read a chat channel', description: 'Read the latest messages in a Huddle channel the person is in.',
       inputSchema: { type: 'object', properties: { channel_id: str, limit: { type: 'number', description: 'How many of the latest messages, up to 60.' } }, required: ['channel_id'] }, annotations: { readOnlyHint: true } },
   ];
-  for (const t of TOOLS) if (!t.annotations) t.annotations = { readOnlyHint: false, destructiveHint: false };
+  // Hints for clients that ask before acting (ChatGPT asks before tools that aren't read-only). Nothing here
+  // deletes, and nothing reaches outside the workspace: mail is only ever saved as a draft.
+  for (const t of TOOLS) t.annotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false, ...(t.annotations || {}) };
 
   const call = async (user, method, url, body) => {
     const r = await inject(user.id, method, url, body);
@@ -580,6 +620,9 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
     return r.body;
   };
   const fileLine = (f) => `- ${f.title} (${KIND_NAME[f.kind] || f.kind}, id ${f.id}${f.owner_name ? ', owner ' + f.owner_name : ''}, updated ${new Date(f.updated_at).toISOString().slice(0, 16).replace('T', ' ')} UTC${f.perm ? ', you can ' + (f.perm === 'view' ? 'view' : 'edit') : ''})`;
+  // A link a person can open in Nexa (ChatGPT cites search results by url)
+  const ROUTE = { doc: 'write', sheet: 'grid', deck: 'deck', folder: 'vault', upload: 'vault' };
+  const linkFor = (ctx, kind, id) => `${(ctx && ctx.base) || ''}/#/${kind === 'channel' ? 'huddle' : ROUTE[kind] || 'vault'}/${encodeURIComponent(id)}`;
   const isoOr = (v, d) => { const t = Date.parse(v); return Number.isFinite(t) ? t : d; };
 
   const HANDLERS = {
@@ -588,11 +631,30 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
       const r = await call(user, 'GET', `/api/files?${q}${a.kind ? '&kind=' + encodeURIComponent(a.kind) : ''}`);
       return r.files.length ? r.files.slice(0, 100).map(fileLine).join('\n') : 'No files here.';
     },
-    async search(user, a) {
+    async search(user, a, ctx) {
       const r = await call(user, 'GET', '/api/search?q=' + encodeURIComponent(String(a.query || '')));
       const lines = r.files.map((f) => `- ${f.title} (${KIND_NAME[f.kind]}, id ${f.id})${f.snippet ? ': ' + f.snippet : ''}`)
         .concat(r.messages.map((m) => `- #${m.channel} (channel id ${m.channel_id}), ${m.user_name || 'Nexa'}: ${m.body.slice(0, 300)}`));
-      return lines.length ? lines.join('\n') : 'Nothing found.';
+      // the same results as data, in the shape ChatGPT deep research reads; one per channel
+      const results = r.files.map((f) => ({ id: f.id, title: f.title, url: linkFor(ctx, f.kind, f.id) }));
+      for (const m of r.messages) if (!results.some((x) => x.id === 'channel:' + m.channel_id)) results.push({ id: 'channel:' + m.channel_id, title: '#' + m.channel, url: linkFor(ctx, 'channel', m.channel_id) });
+      return { text: lines.length ? lines.join('\n') : 'Nothing found.', structured: { results } };
+    },
+    async fetch(user, a, ctx) {
+      const id = String(a.id || '').trim();
+      if (!id) throw new Error('Give the id of a search result.');
+      let out;
+      if (id.startsWith('channel:')) {
+        const cid = id.slice(8);
+        const ch = ((await call(user, 'GET', '/api/channels')).channels || []).find((c) => c.id === cid);
+        if (!ch) throw new Error('Channel not found.');
+        const title = ch.kind === 'dm' ? 'Direct message with ' + ((ch.people || []).map((p) => p.name).join(', ') || 'someone') : '#' + ch.name;
+        out = { id, title, text: await HANDLERS.read_channel(user, { channel_id: cid, limit: 60 }), url: linkFor(ctx, 'channel', cid), metadata: { kind: 'channel' } };
+      } else {
+        const f = (await call(user, 'GET', '/api/files/' + encodeURIComponent(id))).file;
+        out = { id, title: f.title, text: await HANDLERS.read_file(user, { file_id: id }), url: linkFor(ctx, f.kind, id), metadata: { kind: KIND_NAME[f.kind] || f.kind } };
+      }
+      return { text: JSON.stringify(out), structured: out };
     },
     async read_file(user, a) {
       const r = await call(user, 'GET', '/api/files/' + encodeURIComponent(a.file_id));
@@ -633,9 +695,9 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
       const { preview } = applyOps(f.kind, JSON.parse(f.content || '{}'), a.changes); // checks every change fits now
       const id = A.id('sg');
       run('INSERT INTO file_suggestions (id, file_id, user_id, via, summary, ops, preview, base_version, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
-        id, f.id, user.id, 'claude', summary, JSON.stringify(a.changes), JSON.stringify(preview.slice(0, 200).map((p) => ({ what: p.what, before: String(p.before).slice(0, 2000), after: String(p.after).slice(0, 2000) }))), f.version, Date.now());
+        id, f.id, user.id, user.via || 'AI assistant', summary, JSON.stringify(a.changes), JSON.stringify(preview.slice(0, 200).map((p) => ({ what: p.what, before: String(p.before).slice(0, 2000), after: String(p.after).slice(0, 2000) }))), f.version, Date.now());
       huddle.notifyFile(f.id, { t: 'file.review', id: f.id });
-      return `Suggested ${preview.length} change${preview.length > 1 ? 's' : ''} to "${f.title}". Nothing changed yet: anyone who can edit it sees "Claude suggested a change" in Nexa and accepts or rejects it. Suggestion id ${id}.`;
+      return `Suggested ${preview.length} change${preview.length > 1 ? 's' : ''} to "${f.title}". Nothing changed yet: anyone who can edit it sees the suggested change in Nexa and accepts or rejects it. Suggestion id ${id}.`;
     },
     async list_suggestions(user, a) {
       const r = await call(user, 'GET', `/api/files/${encodeURIComponent(a.file_id)}/review`);
@@ -650,7 +712,7 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
     async add_comment(user, a) {
       const f = one('SELECT * FROM files WHERE id = ?', String(a.file_id || ''));
       if (!f || filePerm(user, f) === 'none') throw new Error('File not found.');
-      addComment(user, f, { ...a, body: NexaEmoji.shortcodes(a.body) }, 'Claude');
+      addComment(user, f, { ...a, body: NexaEmoji.shortcodes(a.body) }, user.via || 'AI assistant');
       return `Comment added to "${f.title}".`;
     },
     async list_mail(user, a) {
@@ -706,7 +768,7 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
 
   // ---------- the MCP endpoint (Streamable HTTP, JSON responses) ----------
   const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
-  async function handleRpc(user, msg) {
+  async function handleRpc(user, msg, ctx = {}) {
     if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return rpcError(msg && msg.id, -32600, 'Invalid request');
     const isNote = msg.id === undefined || msg.id === null;
     const ok = (result) => (isNote ? null : { jsonrpc: '2.0', id: msg.id, result });
@@ -724,11 +786,12 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
         const h = HANDLERS[name];
         if (!h) return rpcError(msg.id, -32602, `Unknown tool: ${name}`);
         try {
-          const text = await h(user, (msg.params && msg.params.arguments) || {});
+          const got = await h(user, (msg.params && msg.params.arguments) || {}, ctx);
+          const text = got && typeof got === 'object' ? got.text : got;
           if (!(TOOLS.find((t) => t.name === name).annotations || {}).readOnlyHint) {
             audit({ user, ip: null }, 'claude.' + name, msg.params.arguments && msg.params.arguments.file_id ? String(msg.params.arguments.file_id) : null);
           }
-          return ok({ content: [{ type: 'text', text: String(text) }], isError: false });
+          return ok({ content: [{ type: 'text', text: String(text) }], ...(got && got.structured ? { structuredContent: got.structured } : {}), isError: false });
         } catch (e) {
           return ok({ content: [{ type: 'text', text: e.message || 'That did not work.' }], isError: true });
         }
@@ -741,17 +804,17 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
   app.post('/mcp', express.json({ limit: '4mb' }), async (req, res, next) => {
     try {
       const origin = req.get('origin');
-      if (origin) { try { if (new URL(origin).host !== req.get('host') && !/^https:\/\/([a-z0-9-]+\.)*claude\.ai$/.test(origin)) return res.status(403).json({ error: 'Origin not allowed.' }); } catch { return res.status(403).json({ error: 'Bad origin.' }); } }
+      if (origin) { try { if (new URL(origin).host !== req.get('host') && !ASSISTANT_ORIGIN.test(origin)) return res.status(403).json({ error: 'Origin not allowed.' }); } catch { return res.status(403).json({ error: 'Bad origin.' }); } }
       const user = userFromBearer(req);
       if (!user) return challenge(req, res, 401);
-      if (!mayUse(user)) return challenge(req, res, 403, 'Claude is turned off for this person in this workspace.');
+      if (!mayUse(user)) return challenge(req, res, 403, 'AI assistants are turned off for this person in this workspace.');
       if (!mcpLimit(user.id)) return res.status(429).json({ error: 'Too many requests. Wait a minute.' });
       const body = req.body;
       if (Array.isArray(body)) {
-        const out = (await Promise.all(body.slice(0, 20).map((m) => handleRpc(user, m)))).filter(Boolean);
+        const out = (await Promise.all(body.slice(0, 20).map((m) => handleRpc(user, m, { base: base(req) })))).filter(Boolean);
         return out.length ? res.json(out) : res.status(202).end();
       }
-      const out = await handleRpc(user, body);
+      const out = await handleRpc(user, body, { base: base(req) });
       return out ? res.json(out) : res.status(202).end();
     } catch (e) { next(e); }
   });

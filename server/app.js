@@ -85,7 +85,7 @@ function createServer(opts = {}) {
   app.use('/api/import', express.raw({ type: () => true, limit: MAX_CONTENT }));
   app.use('/api/upload', express.raw({ type: () => true, limit: maxUpload }));
   app.use('/api', express.json({ limit: MAX_CONTENT }));
-  // Per-seat Pro: after anything that may add or remove a person or a Claude connection, keep Stripe's seat count in step.
+  // Per-seat Pro: after anything that may add or remove a person or an AI assistant connection, keep Stripe's seat count in step.
   // It is a quick count; Stripe is called only when the count moved (server/seats.js).
   let seats = null;
   app.use((req, res, next) => {
@@ -662,7 +662,7 @@ function createServer(opts = {}) {
       features: plan.features(), policies: plan.policies(), brand: plan.isPro() ? { logo: getMeta('brand_logo') || null, color: getMeta('brand_color') || null } : null,
       users: one("SELECT COUNT(*) AS n FROM users WHERE status = 'active'").n,
       billing: { ...B.publicInfo(billing), status: getMeta('billing_status') || null, can_manage: !!getMeta('stripe_customer'),
-        // per_seat: this workspace pays for each person and Claude connection. Free workspaces see the count they would pay for.
+        // per_seat: this workspace pays for each person and AI assistant connection. Free workspaces see the count they would pay for.
         per_seat: seats.perSeat(), seats: seats.counts(), billed: +getMeta('seats_billed') || null } });
   });
   app.patch('/api/settings', auth.requireRole('owner'), (req, res) => {

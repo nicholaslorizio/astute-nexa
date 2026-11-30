@@ -111,7 +111,7 @@ Both have Google and Apple sign-in ready to switch on.
 
 ### Take card payments (Pro plan)
 
-Nexa can sell a **Pro** plan to each workspace, paid by card through Stripe Checkout, at $10 a month per seat: each person and each Claude connection is a seat, and guests are free. The bill follows the count as people and connections come and go. It stays off until you add two Stripe keys. Steps, including where to paste the keys in Render and how to test with Stripe's test card first: [deploy/STRIPE.md](deploy/STRIPE.md).
+Nexa can sell a **Pro** plan to each workspace, paid by card through Stripe Checkout, at $10 a month per seat: each person and each AI assistant connection (Claude, ChatGPT or any other) is a seat, and guests are free. The bill follows the count as people and connections come and go. It stays off until you add two Stripe keys. Steps, including where to paste the keys in Render and how to test with Stripe's test card first: [deploy/STRIPE.md](deploy/STRIPE.md).
 
 Pro adds 100 GB of storage, 16-person calls with no time limit and recording, a searchable activity log with CSV export, named versions, your logo and colors, more fonts, stock images, Claude, email on your own domain (`name@yourcompany.com`), and single sign-on and directory sync with your company's identity provider. Free stays free, with 8-person calls of up to 60 minutes. What each perk does and the settings for it: [deploy/PRO.md](deploy/PRO.md).
 
@@ -148,24 +148,34 @@ Relay can send to and receive from any email address, on Free and Pro, with free
 
 Sharing works the same everywhere: a file is private until you share it, people get **view** or **edit**, and folders pass access on to what's inside.
 
-## Use your own Claude in Nexa
+## Use your own AI assistant in Nexa
 
-Nexa has a built-in MCP server, so anyone in a workspace can connect their own Claude (claude.ai, the Claude desktop app or Claude Code) and ask it to work with their files, mail, calendar, chat and call notes. Nexa adds no AI charges: each person uses their own Claude plan. It works on the free plan.
+Nexa has a built-in MCP server, so anyone in a workspace can connect their own AI assistant (Claude, ChatGPT, or any other app that takes a remote MCP server) and ask it to work with their files, mail, calendar, chat and call notes. Nexa adds no AI charges: each person uses their own assistant's plan. It works on the free plan.
 
-**Connect it in claude.ai or the Claude desktop app**
+In Nexa, open your account menu and choose **Connect an AI assistant**. Copy the address it shows. On the online version it looks like `https://astute-nexa.onrender.com/w/<your-workspace>/mcp`. Every assistant uses this same address.
 
-1. In Nexa, open your account menu and choose **Connect Claude**. Copy the address it shows. On the online version it looks like `https://astute-nexa.onrender.com/w/<your-workspace>/mcp`.
-2. In Claude, open **Settings**, then **Connectors**, and choose **Add custom connector**. Name it Astute Nexa and paste the address.
-3. Click **Connect**, sign in to Nexa if asked, and click **Allow**.
-4. In a chat, turn on Astute Nexa from the tools menu and ask, for example, "Make a doc with notes from my last call."
+**Claude (claude.ai or the Claude desktop app)**
 
-**Connect it in Claude Code:** on the Connect Claude page, click **Make a Claude key** and run the command it shows, which looks like `claude mcp add --transport http astute-nexa <address> --header "Authorization: Bearer <key>"`.
+1. In Claude, open **Settings**, then **Connectors**, and choose **Add custom connector**. Name it Astute Nexa and paste the address.
+2. Click **Connect**, sign in to Nexa if asked, and click **Allow**.
+3. In a chat, turn on Astute Nexa from the tools menu and ask, for example, "Make a doc with notes from my last call."
 
-**What Claude can do:** find and read documents, sheets, decks, mail, calendar events, chat channels and call notes; make new documents, sheets and decks; save mail drafts; add comments; and write call notes as a document. Claude can use emoji, typed as they are or as `:shortcodes:` like `:tada:`. Claude only sees what the person who connected it can open.
+**ChatGPT**
 
-**What stays with people:** Claude's changes to existing files are suggestions. Someone who can edit the file accepts or rejects each one from the **Review** button in Write, Grid and Deck. Claude can't send mail, post in chat, delete anything or change sharing.
+1. In ChatGPT on the web, open **Settings**, then **Apps & Connectors**. Under **Advanced settings**, turn on **Developer mode**.
+2. Choose **Create**. Name it Astute Nexa, paste the address, and set **Authentication** to **OAuth**.
+3. Click **Create**, sign in to Nexa if asked, and click **Allow**.
+4. In a chat, choose **Developer mode** from the **+** menu, turn on Astute Nexa, and ask, for example, "Summarize my unread mail." ChatGPT asks before it uses a tool that makes something, like a new file or a mail draft.
 
-**For admins:** in the admin console, owners can turn Claude connections and call notes off for the whole workspace, and disconnect everyone. Roles and permissions say which roles may connect Claude and take call notes. Every change Claude makes is written to the activity log. Details are in [deploy/CLAUDE.md](deploy/CLAUDE.md).
+On ChatGPT Business, Enterprise or Edu, a workspace admin may need to allow custom connectors first. Nexa also has the read-only `search` and `fetch` tools that ChatGPT deep research looks for.
+
+**Claude Code and other MCP apps:** apps that sign in with OAuth use the address above. For apps that take a key, click **Make a key** on the same page. For Claude Code it shows a command like `claude mcp add --transport http astute-nexa <address> --header "Authorization: Bearer <key>"`.
+
+**What an assistant can do:** find and read documents, sheets, decks, mail, calendar events, chat channels and call notes; make new documents, sheets and decks; save mail drafts; add comments; and write call notes as a document. It can use emoji, typed as they are or as `:shortcodes:` like `:tada:`. It only sees what the person who connected it can open, and its comments and suggestions say which assistant made them.
+
+**What stays with people:** an assistant's changes to existing files are suggestions. Someone who can edit the file accepts or rejects each one from the **Review** button in Write, Grid and Deck. No assistant can send mail, post in chat, delete anything or change sharing.
+
+**For admins:** in the admin console, owners can turn AI assistant connections and call notes off for the whole workspace, and disconnect everyone. Roles and permissions say which roles may connect an assistant and take call notes. Every change an assistant makes is written to the activity log. Details are in [deploy/CLAUDE.md](deploy/CLAUDE.md).
 
 ### Call notes
 

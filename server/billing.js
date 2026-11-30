@@ -66,7 +66,7 @@ const stripeGet = (cfg, path) => stripeCall(cfg, 'GET', path);
 
 /**
  * Starts a Stripe Checkout page for the Pro plan. Returns { id, url }.
- * seats is how many people and Claude connections the workspace has: the price is per seat, so it is the quantity.
+ * seats is how many people and AI assistant connections the workspace has: the price is per seat, so it is the quantity.
  */
 async function createCheckout(cfg, { workspace, email, customer, successUrl, cancelUrl, seats = 1 }) {
   const quantity = Math.max(1, Math.floor(+seats) || 1);
