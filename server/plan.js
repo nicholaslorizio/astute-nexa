@@ -44,7 +44,7 @@ const PERMISSIONS = [
   { key: 'public_links', label: 'Make public file links', help: 'Share a Vault file with anyone who has the link.', defaults: { admin: true, member: true, guest: true } },
   { key: 'call_links', label: 'Make guest call links', help: 'Invite people without an account into a call.', defaults: { admin: true, member: true, guest: true } },
   { key: 'call_notes', label: 'Take call notes', help: 'Turn on written notes in a call. Everyone in the call sees that notes are on.', defaults: { admin: true, member: true, guest: false } },
-  { key: 'claude', label: 'Connect Claude', help: 'Let their own Claude read and draft in Nexa as them. Edits to existing files wait for a person to accept.', defaults: { admin: true, member: true, guest: false } },
+  { key: 'claude', label: 'Connect an AI assistant', help: 'Let their own AI assistant (Claude, ChatGPT or another MCP app) read and draft in Nexa as them. Edits to existing files wait for a person to accept.', defaults: { admin: true, member: true, guest: false } },
 ];
 const PERM_KEYS = PERMISSIONS.map((p) => p.key);
 const defaultMatrix = () => Object.fromEntries(PERMISSIONS.map((p) => [p.key, { ...p.defaults }]));

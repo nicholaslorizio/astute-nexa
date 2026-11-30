@@ -50,14 +50,14 @@
     });
     Nexa.rt.watch(id);
 
-    // Suggested changes (from Claude, server/mcp.js) wait here for a person who can edit, plus comments.
+    // Suggested changes (from an AI assistant, server/mcp.js) wait here for a person who can edit, plus comments.
     const reviewB = h('button', { class: 'btn ghost sm', title: 'Suggested changes and comments', onclick: () => review() }, icon('sparkle', 16), h('span', {}, 'Review'));
     async function refreshReview() {
       let r;
       try { r = await api.get(`/api/files/${id}/review`); } catch { return null; }
       const n = r.suggestions.length, c = r.comments.filter((x) => !x.resolved).length;
       reviewB.lastChild.textContent = n + c ? `Review (${n + c})` : 'Review';
-      if (n && r.can_decide && banner.classList.contains('hidden')) showBanner(`Claude suggested ${n === 1 ? 'a change' : n + ' changes'} to this file. Nothing changes until you accept.`, [{ label: 'Review', kind: 'primary', onClick: () => review() }]);
+      if (n && r.can_decide && banner.classList.contains('hidden')) showBanner(`An AI assistant suggested ${n === 1 ? 'a change' : n + ' changes'} to this file. Nothing changes until you accept.`, [{ label: 'Review', kind: 'primary', onClick: () => review() }]);
       return r;
     }
     const offReview = Nexa.rt.on('file.review', (m) => { if (m.id === id) refreshReview(); });
@@ -76,11 +76,11 @@
       const box = h('div', { class: 'review' });
       const m = modal({ title: 'Review', wide: true, body: box, actions: [{ label: 'Close' }] });
       box.append(h('h4', {}, 'Suggested changes'));
-      if (!r.suggestions.length) box.append(h('p', { class: 'muted small' }, 'No suggestions are waiting. When Claude suggests a change to this file, it shows here for someone who can edit to accept or reject.'));
+      if (!r.suggestions.length) box.append(h('p', { class: 'muted small' }, 'No suggestions are waiting. When an AI assistant suggests a change to this file, it shows here for someone who can edit to accept or reject.'));
       for (const s of r.suggestions) {
         box.append(h('div', { class: 'card review-item' },
           h('div', { class: 'row', style: { gap: '8px', flexWrap: 'wrap' } }, h('b', { class: 'grow' }, s.summary),
-            h('span', { class: 'muted small' }, `${s.by || 'Someone'}${s.via === 'claude' ? ' via Claude' : ''} · ${timeAgo(s.created_at)}`)),
+            h('span', { class: 'muted small' }, `${s.by || 'Someone'}${s.via ? ' via ' + (s.via === 'claude' ? 'Claude' : s.via) : ''} · ${timeAgo(s.created_at)}`)),
           s.changes.slice(0, 50).map((c) => h('div', { class: 'review-change' }, h('div', { class: 'muted small' }, c.what),
             c.before ? h('div', { class: 'del' }, c.before) : null, c.after ? h('div', { class: 'ins' }, c.after) : null)),
           s.changes.length > 50 ? h('p', { class: 'muted small' }, `And ${s.changes.length - 50} more changes.`) : null,

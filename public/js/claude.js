@@ -1,4 +1,4 @@
-/* Connect Claude: people bring their own Claude to Nexa through MCP (server/mcp.js), and find their call notes
+/* Connect an AI assistant: people bring their own Claude, ChatGPT or other MCP app to Nexa (server/mcp.js), and find their call notes
    (server/callnotes.js). */
 'use strict';
 (function () {
@@ -13,7 +13,7 @@
 
   async function page() {
     const view = Nexa.shell(null);
-    document.title = 'Connect Claude · Astute Nexa';
+    document.title = 'Connect an AI assistant · Astute Nexa';
     const wrap = h('div', { class: 'people' });
     view.append(wrap);
     const notesFirst = /[?&]notes/.test(location.hash);
@@ -23,49 +23,57 @@
     try { notes = await api.get('/api/calls/notes'); } catch (e) { fail(e); }
     const parts = [info ? connectCard(info) : null, info ? connectionsCard(info) : null, notes ? notesCard(notes) : null].filter(Boolean);
     if (notesFirst) parts.reverse();
-    wrap.append(h('div', { class: 'hello' }, h('h1', {}, notesFirst ? 'Call notes' : 'Connect Claude')), ...parts);
+    wrap.append(h('div', { class: 'hello' }, h('h1', {}, notesFirst ? 'Call notes' : 'Connect an AI assistant')), ...parts);
   }
 
   function connectCard(info) {
-    const box = h('section', { class: 'card', style: { marginBottom: '18px' } }, h('h3', {}, icon('sparkle', 16), 'Use your own Claude in Nexa'));
+    const box = h('section', { class: 'card', style: { marginBottom: '18px' } }, h('h3', {}, icon('sparkle', 16), 'Use your own AI assistant in Nexa'));
     if (!info.allowed) {
-      box.append(h('p', { class: 'muted' }, info.on ? 'Your role in this workspace is not allowed to connect Claude. An owner can change that in the admin console.' : 'An owner of this workspace has turned Claude connections off.'));
+      box.append(h('p', { class: 'muted' }, info.on ? 'Your role in this workspace is not allowed to connect an AI assistant. An owner can change that in the admin console.' : 'An owner of this workspace has turned AI assistant connections off.'));
       return box;
     }
     box.append(
-      h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Claude reads what you can open, makes new documents, sheets and decks, saves mail drafts, and turns call notes into a document. It suggests changes to existing files, and someone who can edit the file accepts or rejects each one in the Review panel. It can\'t send mail, post in chat, delete anything or change sharing. Nexa adds no AI charges: you use your own Claude plan.'),
-      h('h4', {}, 'Your Nexa address for Claude'), copyRow(info.url, 'Nexa address for Claude'),
-      h('h4', {}, 'In claude.ai or the Claude desktop app'),
+      h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Your assistant reads what you can open, makes new documents, sheets and decks, saves mail drafts, and turns call notes into a document. It suggests changes to existing files, and someone who can edit the file accepts or rejects each one in the Review panel. It can\'t send mail, post in chat, delete anything or change sharing. Nexa adds no AI charges: you use your own assistant\'s plan.'),
+      h('h4', {}, 'Your Nexa address'), copyRow(info.url, 'Nexa address for your AI assistant'),
+      h('p', { class: 'muted small' }, 'Claude, ChatGPT and any other assistant that takes a remote MCP server use this same address.'),
+      h('h4', {}, 'Claude: claude.ai or the Claude desktop app'),
       h('ol', { class: 'steps small' },
         h('li', {}, 'Open Settings, then Connectors.'),
         h('li', {}, 'Choose Add custom connector. Name it Astute Nexa and paste the address above.'),
         h('li', {}, 'Click Connect, sign in to Nexa if asked, and click Allow.'),
         h('li', {}, 'In a chat, turn on Astute Nexa from the tools menu and ask, for example: "Make a doc with notes from my last call."')),
       h('p', { class: 'muted small' }, 'On a Team or Enterprise plan, an owner of your Claude organization may need to add the connector first.'),
-      h('h4', {}, 'In Claude Code or another MCP app'),
-      h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Make a key, then add Nexa with the command it shows. Treat the key like a password.'),
-      h('button', { class: 'btn', onclick: () => makeKey(info) }, icon('plus', 16), 'Make a Claude key'),
+      h('h4', {}, 'ChatGPT'),
+      h('ol', { class: 'steps small' },
+        h('li', {}, 'In ChatGPT on the web, open Settings, then Apps & Connectors. Under Advanced settings, turn on Developer mode.'),
+        h('li', {}, 'Choose Create. Name it Astute Nexa, paste the address above, and set Authentication to OAuth.'),
+        h('li', {}, 'Click Create, sign in to Nexa if asked, and click Allow.'),
+        h('li', {}, 'In a chat, choose Developer mode from the + menu, turn on Astute Nexa, and ask, for example: "Summarize my unread mail."')),
+      h('p', { class: 'muted small' }, 'On a Business, Enterprise or Edu plan, an admin of your ChatGPT workspace may need to allow custom connectors first. ChatGPT asks before it uses a tool that makes something, like a new file or a mail draft.'),
+      h('h4', {}, 'Claude Code or another MCP app'),
+      h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Apps that sign in with OAuth use the address above, like Claude and ChatGPT. For apps that take a key instead, make one here and send it as "Authorization: Bearer <key>". Treat the key like a password.'),
+      h('button', { class: 'btn', onclick: () => makeKey(info) }, icon('plus', 16), 'Make a key'),
       info.seat_price ? h('p', { class: 'muted small' }, seatLine(info.seat_price)) : null);
     return box;
   }
 
-  // on per-seat Pro, a Claude connection is billed like a person
+  // on per-seat Pro, an AI assistant connection is billed like a person
   function seatLine(p) {
     const cost = p.cents ? ', ' + '$' + (p.cents / 100).toFixed(p.cents % 100 ? 2 : 0) + ' a ' + p.interval : '';
-    return `This workspace's Pro plan counts each Claude connection as a seat${cost}, the same as a person. Disconnecting one gives the seat back.`;
+    return `This workspace's Pro plan counts each AI assistant connection, Claude, ChatGPT or any other, as a seat${cost}, the same as a person. Disconnecting one gives the seat back.`;
   }
   async function makeKey(info) {
     let r;
-    try { r = await api.post('/api/claude/keys', { name: 'Claude Code' }); } catch (e) { return fail(e); }
+    try { r = await api.post('/api/claude/keys', { name: 'Claude Code' }); } catch (e) { return fail(e); } // the name says which app; Claude Code is the usual one
     const cmd = `claude mcp add --transport http astute-nexa ${r.url} --header "Authorization: Bearer ${r.key}"`;
-    modal({ title: 'Your Claude key', wide: true, body: [
+    modal({ title: 'Your key', wide: true, body: [
       h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Copy it now: Nexa shows it only once. Anyone with this key can use Nexa as you, so keep it private. Remove it below when you stop using it.'),
-      h('h4', {}, 'Key'), copyRow(r.key, 'Claude key'),
+      h('h4', {}, 'Key'), copyRow(r.key, 'Key'),
       h('h4', {}, 'Command for Claude Code'), copyRow(cmd, 'Command for Claude Code')], actions: [{ label: 'Done', kind: 'primary', onClick: () => page() }] });
   }
 
   function connectionsCard(info) {
-    const box = h('section', { class: 'card', style: { marginBottom: '18px' } }, h('h3', {}, icon('link', 16), 'Your Claude connections'));
+    const box = h('section', { class: 'card', style: { marginBottom: '18px' } }, h('h3', {}, icon('link', 16), 'Your AI assistant connections'));
     if (!info.connections.length) { box.append(h('p', { class: 'muted small', style: { margin: 0 } }, 'Nothing is connected yet.')); return box; }
     for (const c of info.connections) {
       box.append(h('div', { class: 'person' }, h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, c.name),
@@ -81,7 +89,7 @@
   function notesCard(r) {
     const box = h('section', { class: 'card', style: { marginBottom: '18px' } }, h('h3', {}, icon('edit', 16), 'Call notes'),
       h('p', { class: 'muted small', style: { marginTop: 0 } }, r.on
-        ? 'In a call, click Notes to write down what people say. Everyone in the call sees that notes are on. Here you can save the words as a document, or ask your Claude to write notes with a summary, decisions and action items.'
+        ? 'In a call, click Notes to write down what people say. Everyone in the call sees that notes are on. Here you can save the words as a document, or ask your AI assistant to write notes with a summary, decisions and action items.'
         : 'An owner of this workspace has turned call notes off.'));
     if (!r.notes.length) { box.append(h('p', { class: 'muted small', style: { margin: 0 } }, 'No calls with notes yet.')); return box; }
     for (const n of r.notes) {

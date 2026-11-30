@@ -1,5 +1,5 @@
 'use strict';
-// Per-seat Pro billing: each person (owner, admin or member) and each Claude connection is one seat.
+// Per-seat Pro billing: each person (owner, admin or member) and each AI assistant connection (Claude, ChatGPT or any other) is one seat.
 // Guests are free, and a person's mailbox comes with them. Only subscriptions started with per-seat
 // checkout are counted; a workspace that subscribed at the old flat price keeps it.
 // The Stripe subscription's quantity follows the count, with Stripe prorating each change.

@@ -85,8 +85,8 @@ as Stripe does for any subscription.
 ## Per-seat billing
 
 Pro is billed per seat. Each person in the workspace (owner, admins and members) is one seat, and
-each Claude connection is one more. Guests are free, and each person's mailbox comes with their seat.
-So a workspace with 3 people and 1 Claude connection pays 4 x $10 = $40 a month.
+each AI assistant connection (Claude, ChatGPT or any other) is one more. Guests are free, and each person's mailbox comes with their seat.
+So a workspace with 3 people and 1 AI assistant connection pays 4 x $10 = $40 a month.
 
 - **At checkout**, the quantity is the workspace's seat count at that moment.
 - **After that**, Nexa keeps the subscription's quantity in step. Inviting a member, connecting
@@ -104,5 +104,5 @@ So a workspace with 3 people and 1 Claude connection pays 4 x $10 = $40 a month.
   subscriptions alone. They move to per-seat only if they cancel and subscribe again.
 
 Nothing extra is needed in Stripe for this: the same keys, price and webhook events work.
-A Claude connection made with **Allow** stops counting once it can no longer be refreshed, which Nexa
+An AI assistant connection made with **Allow** stops counting once it can no longer be refreshed, which Nexa
 notices at the next change in the workspace.

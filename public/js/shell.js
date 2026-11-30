@@ -80,7 +80,7 @@
       { label: 'Profile and password', icon: 'settings', onClick: profile },
       { label: 'People', icon: 'people', onClick: () => Nexa.router.go('#/people') },
       ['owner', 'admin'].includes(u.role) && { label: 'Admin console', icon: 'shield', onClick: () => Nexa.router.go('#/admin') },
-      u.role !== 'guest' && { label: 'Connect Claude', icon: 'sparkle', onClick: () => Nexa.router.go('#/claude') },
+      u.role !== 'guest' && { label: 'Connect an AI assistant', icon: 'sparkle', onClick: () => Nexa.router.go('#/claude') },
       { label: 'Call notes', icon: 'edit', onClick: () => Nexa.router.go('#/claude?notes') },
       '-',
       { label: 'Light theme', icon: 'sun', onClick: () => applyTheme('light') },
@@ -379,10 +379,10 @@
       sessionStorageSet('nexa_billing_seen_' + back[1], '1');
       toast(back[1] === 'done' ? (pro ? 'Payment received. This workspace is on Pro.' : 'Payment received. Pro turns on as soon as Stripe confirms it.') : 'Checkout cancelled. Nothing was charged.');
     }
-    // per seat: each person (not guests) and each Claude connection
+    // per seat: each person (not guests) and each AI assistant connection
     const n = b.seats || { people: 0, claude: 0, total: 0 };
-    const counted = `${n.people} ${n.people === 1 ? 'person' : 'people'}${n.claude ? ` and ${n.claude} Claude connection${n.claude === 1 ? '' : 's'}` : ''}`;
-    const each = b.priceCents ? `${money(b.priceCents)} a ${b.interval} for each person and Claude connection. Guests are free` : `Billed every ${b.interval} for each person and Claude connection. Guests are free`;
+    const counted = `${n.people} ${n.people === 1 ? 'person' : 'people'}${n.claude ? ` and ${n.claude} AI assistant connection${n.claude === 1 ? '' : 's'}` : ''}`;
+    const each = b.priceCents ? `${money(b.priceCents)} a ${b.interval} for each person and AI assistant connection. Guests are free` : `Billed every ${b.interval} for each person and AI assistant connection. Guests are free`;
     const total = b.priceCents ? `, so ${money(b.priceCents * n.total)} a ${b.interval}` : '';
     const button = (label, kind, path, ico) => {
       const x = h('button', { class: 'btn' + (kind ? ' ' + kind : '') }, ico ? icon(ico, 16) : null, label);

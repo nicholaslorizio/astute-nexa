@@ -130,7 +130,7 @@ test('Claude through MCP', async (t) => {
     assert.equal(bad.isError, true);
     const rv = await owner.get(`/api/files/${docId}/review`);
     assert.equal(rv.body.suggestions.length, 1);
-    assert.equal(rv.body.suggestions[0].via, 'claude');
+    assert.equal(rv.body.suggestions[0].via, 'Claude');
     assert.deepEqual(rv.body.suggestions[0].changes[0], { what: 'Replace', before: 'Friday', after: 'Monday' });
     const ok = await owner.post(`/api/files/${docId}/suggestions/${rv.body.suggestions[0].id}/accept`, {});
     assert.equal(ok.status, 200, JSON.stringify(ok.body));
@@ -163,7 +163,7 @@ test('Claude through MCP', async (t) => {
     assert.equal((await m.tool('add_comment', { file_id: docId, body: 'Looks good', quote: 'Plan' })).isError, false);
     const c = (await owner.get(`/api/files/${docId}/review`)).body.comments;
     assert.equal(c[0].by, 'Max Member');
-    assert.equal(c[0].via, 'Claude');
+    assert.equal(c[0].via, 'AI assistant', 'a key with no name is marked as an AI assistant');
   });
 
   await t.test('mail is only saved as a draft', async () => {
@@ -242,6 +242,84 @@ test('Claude through MCP', async (t) => {
     const n4 = deny.buf.toString().match(/name="nonce" value="([^"]+)"/)[1];
     const d = await owner.req('POST', '/oauth/authorize', `nonce=${n4}&decision=deny`, { 'content-type': 'application/x-www-form-urlencoded' });
     assert.equal(new URL(d.headers.get('location')).searchParams.get('error'), 'access_denied');
+  });
+});
+
+test('ChatGPT and other MCP clients connect the same way', async (t) => {
+  const srv = await startServer({ requirePlan: true });
+  t.after(() => srv.stop());
+  const owner = await setupOwner(srv);
+  const CB = 'https://chatgpt.com/connector_platform_oauth_redirect';
+  const resource = srv.base + '/mcp';
+  const form = { 'content-type': 'application/x-www-form-urlencoded' };
+  let token;
+
+  await t.test('discovery says what ChatGPT checks for', async () => {
+    const prm = await (await fetch(srv.base + '/.well-known/oauth-protected-resource')).json();
+    const as = await (await fetch(srv.base + '/.well-known/oauth-authorization-server')).json();
+    assert.equal(prm.authorization_servers[0], as.issuer, 'issuer matches exactly');
+    assert.ok(as.code_challenge_methods_supported.includes('S256'));
+    assert.equal(as.authorization_response_iss_parameter_supported, true);
+    assert.ok(as.registration_endpoint);
+  });
+
+  await t.test('sign-in with dynamic registration, resource and iss', async () => {
+    const reg = await (await fetch(srv.base + '/oauth/register', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ client_name: 'ChatGPT', redirect_uris: [CB], token_endpoint_auth_method: 'client_secret_post' }) })).json();
+    assert.equal(reg.token_endpoint_auth_method, 'none', 'Nexa makes it a public client with PKCE');
+    const verifier = crypto.randomBytes(32).toString('base64url');
+    const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+    const params = { response_type: 'code', client_id: reg.client_id, redirect_uri: CB, code_challenge: challenge, code_challenge_method: 'S256', state: 'gpt', scope: 'nexa' };
+    // a token for another server is refused, back at ChatGPT with iss
+    const other = await owner.get('/oauth/authorize?' + new URLSearchParams({ ...params, resource: 'https://evil.example/mcp' }));
+    assert.equal(other.status, 302);
+    const wrong = new URL(other.headers.get('location'));
+    assert.equal(wrong.searchParams.get('error'), 'invalid_target');
+    assert.equal(wrong.searchParams.get('iss'), srv.base);
+    const page = await owner.get('/oauth/authorize?' + new URLSearchParams({ ...params, resource }));
+    assert.match(page.buf.toString(), /Let ChatGPT work in Test Co\?/);
+    const nonce = page.buf.toString().match(/name="nonce" value="([^"]+)"/)[1];
+    const allow = await owner.req('POST', '/oauth/authorize', `nonce=${nonce}&decision=allow`, form);
+    const back = new URL(allow.headers.get('location'));
+    assert.equal(back.origin + back.pathname, CB);
+    assert.equal(back.searchParams.get('iss'), srv.base, 'RFC 9207 iss on the answer');
+    assert.equal(back.searchParams.get('state'), 'gpt');
+    const tok = (body) => fetch(srv.base + '/oauth/token', { method: 'POST', headers: form, body: new URLSearchParams(body) });
+    const code = back.searchParams.get('code');
+    assert.equal((await tok({ grant_type: 'authorization_code', code, redirect_uri: CB, code_verifier: verifier, client_id: reg.client_id, resource: 'https://evil.example/mcp' })).status, 400);
+    // the refused try did not use the code up
+    const t1 = await (await tok({ grant_type: 'authorization_code', code, redirect_uri: CB, code_verifier: verifier, client_id: reg.client_id, resource })).json();
+    assert.match(t1.access_token, /^nxa_/);
+    const t2 = await (await tok({ grant_type: 'refresh_token', refresh_token: t1.refresh_token, client_id: reg.client_id, resource })).json();
+    token = t2.access_token;
+    assert.match(token, /^nxa_/);
+    const conns = (await owner.get('/api/claude')).body.connections;
+    assert.equal(conns[0].name, 'ChatGPT');
+  });
+
+  await t.test('tools: search and fetch for deep research, and work marked as from ChatGPT', async () => {
+    const mcp = mcpClient(srv, token);
+    const tools = (await mcp.rpc('tools/list')).result.tools;
+    for (const x of tools) assert.equal(typeof x.annotations.readOnlyHint, 'boolean', x.name);
+    assert.ok(tools.every((x) => x.annotations.destructiveHint === false), 'nothing destroys');
+    assert.equal(tools.find((x) => x.name === 'fetch').annotations.readOnlyHint, true);
+    const made = await mcp.tool('create_file', { kind: 'doc', title: 'Roadmap', content: 'Launch in March.' });
+    const id = made.text.match(/id (f_[\w-]+)/)[1];
+    const found = (await mcp.rpc('tools/call', { name: 'search', arguments: { query: 'march' } })).result;
+    assert.match(found.content[0].text, /Roadmap/, 'Claude still gets the same text');
+    assert.deepEqual(found.structuredContent.results[0], { id, title: 'Roadmap', url: `${srv.base}/#/write/${id}` });
+    const got = (await mcp.rpc('tools/call', { name: 'fetch', arguments: { id } })).result;
+    assert.equal(got.structuredContent.title, 'Roadmap');
+    assert.match(got.structuredContent.text, /Launch in March/);
+    assert.equal(JSON.parse(got.content[0].text).id, id);
+    assert.equal((await mcp.tool('fetch', { id: 'f_nope' })).isError, true);
+    await mcp.tool('suggest_edit', { file_id: id, summary: 'Move date', changes: [{ op: 'replace', find: 'March', text: 'April' }] });
+    assert.equal((await owner.get(`/api/files/${id}/review`)).body.suggestions[0].via, 'ChatGPT');
+    await mcp.tool('add_comment', { file_id: id, body: 'Check the date' });
+    assert.equal((await owner.get(`/api/files/${id}/review`)).body.comments[0].via, 'ChatGPT');
+    // ChatGPT's own pages may call Nexa; other sites may not
+    assert.equal((await mcp.raw({ jsonrpc: '2.0', id: 1, method: 'ping' }, { origin: 'https://chatgpt.com' })).status, 200);
+    assert.equal((await mcp.raw({ jsonrpc: '2.0', id: 1, method: 'ping' }, { origin: 'https://evil.example' })).status, 403);
   });
 });
 
