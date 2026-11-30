@@ -130,7 +130,8 @@ test('Claude through MCP', async (t) => {
     assert.equal(bad.isError, true);
     const rv = await owner.get(`/api/files/${docId}/review`);
     assert.equal(rv.body.suggestions.length, 1);
-    assert.equal(rv.body.suggestions[0].via, 'Claude');
+    assert.equal(rv.body.suggestions[0].via, 'Claude Code for Olive');
+    assert.equal(rv.body.suggestions[0].agent.name, 'Claude Code for Olive', 'the suggestion is the agent\'s');
     assert.deepEqual(rv.body.suggestions[0].changes[0], { what: 'Replace', before: 'Friday', after: 'Monday' });
     const ok = await owner.post(`/api/files/${docId}/suggestions/${rv.body.suggestions[0].id}/accept`, {});
     assert.equal(ok.status, 200, JSON.stringify(ok.body));
@@ -163,7 +164,8 @@ test('Claude through MCP', async (t) => {
     assert.equal((await m.tool('add_comment', { file_id: docId, body: 'Looks good', quote: 'Plan' })).isError, false);
     const c = (await owner.get(`/api/files/${docId}/review`)).body.comments;
     assert.equal(c[0].by, 'Max Member');
-    assert.equal(c[0].via, 'AI assistant', 'a key with no name is marked as an AI assistant');
+    assert.equal(c[0].via, 'MCP app for Max', 'a key with no name works as an MCP app agent');
+    assert.equal(c[0].agent.name, 'MCP app for Max');
   });
 
   await t.test('mail is only saved as a draft', async () => {
@@ -294,7 +296,7 @@ test('ChatGPT and other MCP clients connect the same way', async (t) => {
     token = t2.access_token;
     assert.match(token, /^nxa_/);
     const conns = (await owner.get('/api/claude')).body.connections;
-    assert.equal(conns[0].name, 'ChatGPT');
+    assert.deepEqual(conns.map((c) => [c.app, c.name]), [['ChatGPT', 'ChatGPT for Olive']], 'one agent account, kept across a refresh');
   });
 
   await t.test('tools: search and fetch for deep research, and work marked as from ChatGPT', async () => {
@@ -314,9 +316,10 @@ test('ChatGPT and other MCP clients connect the same way', async (t) => {
     assert.equal(JSON.parse(got.content[0].text).id, id);
     assert.equal((await mcp.tool('fetch', { id: 'f_nope' })).isError, true);
     await mcp.tool('suggest_edit', { file_id: id, summary: 'Move date', changes: [{ op: 'replace', find: 'March', text: 'April' }] });
-    assert.equal((await owner.get(`/api/files/${id}/review`)).body.suggestions[0].via, 'ChatGPT');
+    assert.equal((await owner.get(`/api/files/${id}/review`)).body.suggestions[0].via, 'ChatGPT for Olive');
     await mcp.tool('add_comment', { file_id: id, body: 'Check the date' });
-    assert.equal((await owner.get(`/api/files/${id}/review`)).body.comments[0].via, 'ChatGPT');
+    assert.equal((await owner.get(`/api/files/${id}/review`)).body.comments[0].agent.name, 'ChatGPT for Olive');
+    assert.equal((await owner.get('/api/files/' + id)).body.file.made_by_agent, 'ChatGPT for Olive', 'a file the agent made is marked as its');
     // ChatGPT's own pages may call Nexa; other sites may not
     assert.equal((await mcp.raw({ jsonrpc: '2.0', id: 1, method: 'ping' }, { origin: 'https://chatgpt.com' })).status, 200);
     assert.equal((await mcp.raw({ jsonrpc: '2.0', id: 1, method: 'ping' }, { origin: 'https://evil.example' })).status, 403);

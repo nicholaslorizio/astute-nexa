@@ -37,6 +37,8 @@ function attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkB
         'DELETE FROM reactions WHERE user_id = ?', 'DELETE FROM mail_boxes WHERE user_id = ?', 'DELETE FROM events WHERE owner_id = ?',
         'DELETE FROM event_attendees WHERE user_id = ?', 'DELETE FROM password_resets WHERE user_id = ?',
         'DELETE FROM app_passwords WHERE user_id = ?', 'DELETE FROM share_links WHERE created_by = ?',
+        // their AI agent accounts go with them (their keys and sign-ins too), and so does their photo
+        'DELETE FROM agents WHERE user_id = ?', 'DELETE FROM user_photos WHERE user_id = ?',
       ]) run(sql, uid);
       run("UPDATE mail_messages SET from_user = NULL, from_name = 'Former member' WHERE from_user = ?", uid);
       run("UPDATE users SET email = ?, name = 'Former member', title = '', pass_hash = ?, status = 'disabled', role = 'member', email_checked = 0 WHERE id = ?",

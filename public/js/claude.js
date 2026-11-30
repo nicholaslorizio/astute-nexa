@@ -60,7 +60,7 @@
   // on per-seat Pro, an AI assistant connection is billed like a person
   function seatLine(p) {
     const cost = p.cents ? ', ' + '$' + (p.cents / 100).toFixed(p.cents % 100 ? 2 : 0) + ' a ' + p.interval : '';
-    return `This workspace's Pro plan counts each AI assistant connection, Claude, ChatGPT or any other, as a seat${cost}, the same as a person. Disconnecting one gives the seat back.`;
+    return `Each AI assistant you connect, Claude, ChatGPT or any other, works as its own AI agent account, and this workspace's Pro plan counts each agent as a seat${cost}, the same as a person. Pausing or removing one gives the seat back.`;
   }
   async function makeKey(info) {
     let r;
@@ -73,14 +73,16 @@
   }
 
   function connectionsCard(info) {
-    const box = h('section', { class: 'card', style: { marginBottom: '18px' } }, h('h3', {}, icon('link', 16), 'Your AI assistant connections'));
-    if (!info.connections.length) { box.append(h('p', { class: 'muted small', style: { margin: 0 } }, 'Nothing is connected yet.')); return box; }
+    // each connection is an AI agent account, also listed on the People page, where its photo is set
+    const box = h('section', { class: 'card', style: { marginBottom: '18px' } }, h('h3', {}, icon('link', 16), 'Your AI agents'));
+    if (!info.connections.length) { box.append(h('p', { class: 'muted small', style: { margin: 0 } }, 'Nothing is connected yet. Each assistant you connect shows up here and on the People page as its own AI agent, with your name next to it.')); return box; }
     for (const c of info.connections) {
-      box.append(h('div', { class: 'person' }, h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, c.name),
-        h('div', { class: 'muted small' }, `${c.kind === 'key' ? 'Key' : 'Signed in with Allow'} · made ${timeAgo(c.created_at)} · ${c.last_used ? 'last used ' + timeAgo(c.last_used) : 'not used yet'}`)),
+      box.append(h('div', { class: 'person' }, Nexa.avatar({ ...c, agent: true }), h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, c.name),
+        h('div', { class: 'muted small' }, `${c.kind === 'key' ? 'Key' : 'Signed in with Allow'} · made ${timeAgo(c.created_at)} · ${c.last_used ? 'last used ' + timeAgo(c.last_used) : 'not used yet'}${c.status === 'paused' ? ' · paused' : ''}`)),
+      h('a', { class: 'btn sm', href: '#/people' }, 'Photo and pause'),
       h('button', { class: 'btn sm', onclick: async () => {
-        if (!(await confirmBox(`Disconnect ${c.name}?`, 'It stops working right away. You can connect it again later.', 'Disconnect', true))) return;
-        try { await api.del('/api/claude/connections/' + c.id); toast('Disconnected'); page(); } catch (e) { fail(e); }
+        if (!(await confirmBox(`Disconnect ${c.name}?`, 'It stops working right away, and its agent account is removed. You can connect it again later.', 'Disconnect', true))) return;
+        try { await api.del('/api/agents/' + c.id); toast('Disconnected'); page(); } catch (e) { fail(e); }
       } }, 'Disconnect')));
     }
     return box;

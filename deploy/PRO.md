@@ -2,7 +2,7 @@
 
 Every workspace starts on **Free**. A workspace moves to **Pro** when its owner pays through
 Stripe (see [STRIPE.md](STRIPE.md)). Pro is $10 a month per seat: each person (owner, admins and
-members) and each AI assistant connection is a seat, and guests are free
+members) and each AI agent account (an AI assistant someone connected) is a seat, and guests and paused agents are free
 ([how seats are counted](STRIPE.md#per-seat-billing)). The server checks the plan on every Pro action, so the screens
 can't be used to get around it.
 

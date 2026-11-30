@@ -187,6 +187,28 @@ CREATE TABLE IF NOT EXISTS event_attendees (
   response TEXT NOT NULL DEFAULT 'pending' CHECK (response IN ('pending','accepted','declined','tentative')),
   PRIMARY KEY (event_id, addr)
 );
+-- a person's profile photo, shrunk to 256px by the browser; v changes with each new photo so browsers fetch it again
+CREATE TABLE IF NOT EXISTS user_photos (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  data BLOB NOT NULL,
+  v INTEGER NOT NULL
+);
+-- AI agent accounts: each AI assistant a person connects (ChatGPT, Claude, an app with a key) works as its own
+-- account, linked to that person. It never sees more than the person can, and stops when they are turned off or removed.
+CREATE TABLE IF NOT EXISTS agents (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('key','oauth')),
+  app TEXT NOT NULL,
+  name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','paused')),
+  paused_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  photo BLOB,
+  photo_v INTEGER,
+  created_at INTEGER NOT NULL,
+  last_used INTEGER
+);
+CREATE INDEX IF NOT EXISTS agents_user ON agents(user_id);
 `;
 
 function openDb(file) {

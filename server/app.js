@@ -15,6 +15,7 @@ const { attachHuddle } = require('./huddle');
 const { attachRelayCadence } = require('./relay-cadence');
 const { attachVault } = require('./vault');
 const { attachAccount, isRemoved } = require('./account');
+const { parsePhoto, sendPhoto } = require('./photos');
 const seed = require('./seed');
 const B = require('./billing');
 const { createSeats } = require('./seats');
@@ -96,7 +97,8 @@ function createServer(opts = {}) {
   const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
   const userCount = () => one('SELECT COUNT(*) AS n FROM users').n;
   const workspaceName = () => (one("SELECT v FROM meta WHERE k = 'workspace'") || {}).v || 'Astute Nexa';
-  const publicUser = (u) => u && ({ id: u.id, email: u.email, name: u.name, role: u.role, title: u.title || '' });
+  const photoV = (uid) => (one('SELECT v FROM user_photos WHERE user_id = ?', uid) || {}).v || null;
+  const publicUser = (u) => u && ({ id: u.id, email: u.email, name: u.name, role: u.role, title: u.title || '', photo_v: photoV(u.id) });
 
   // ---------- session & setup ----------
   app.get('/api/state', (req, res) => {
@@ -171,12 +173,26 @@ function createServer(opts = {}) {
     }
     res.json({ user: publicUser(one('SELECT * FROM users WHERE id = ?', req.user.id)) });
   }));
+  // a profile photo is optional; without one, people show their initials
+  app.put('/api/me/photo', auth.requireUser, (req, res) => {
+    let p;
+    try { p = parsePhoto((req.body || {}).photo); } catch (e) { throw bad(e.message); }
+    run('INSERT INTO user_photos (user_id, data, v) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, v = excluded.v', req.user.id, p.data, Date.now());
+    audit(req, 'profile.photo_set', req.user.id);
+    res.json({ user: publicUser(req.user) });
+  });
+  app.delete('/api/me/photo', auth.requireUser, (req, res) => {
+    run('DELETE FROM user_photos WHERE user_id = ?', req.user.id);
+    audit(req, 'profile.photo_removed', req.user.id);
+    res.json({ user: publicUser(req.user) });
+  });
+  app.get('/api/photos/u/:id', auth.requireUser, (req, res) => sendPhoto(res, one('SELECT data FROM user_photos WHERE user_id = ?', req.params.id)));
 
   // ---------- people & admin ----------
   app.get('/api/users', auth.requireUser, (req, res) => {
-    const rows = all('SELECT id, email, name, role, title, status, last_login, created_at FROM users ORDER BY name COLLATE NOCASE').filter((u) => !isRemoved(u));
+    const rows = all('SELECT u.id, u.email, u.name, u.role, u.title, u.status, u.last_login, u.created_at, p.v AS photo_v FROM users u LEFT JOIN user_photos p ON p.user_id = u.id ORDER BY u.name COLLATE NOCASE').filter((u) => !isRemoved(u));
     const admin = A.RANK[req.user.role] >= A.RANK.admin;
-    res.json({ users: rows.filter((u) => admin || u.status === 'active').map((u) => (admin ? u : { id: u.id, email: u.email, name: u.name, role: u.role, title: u.title })) });
+    res.json({ users: rows.filter((u) => admin || u.status === 'active').map((u) => (admin ? u : { id: u.id, email: u.email, name: u.name, role: u.role, title: u.title, photo_v: u.photo_v })) });
   });
 
   app.post('/api/invites', auth.requireUser, (req, res) => {
@@ -269,7 +285,7 @@ function createServer(opts = {}) {
       if (+q.from) { where.push('a.at >= ?'); args.push(+q.from); }
       if (+q.to) { where.push('a.at <= ?'); args.push(+q.to); }
     }
-    return all(`SELECT a.*, u.name AS user_name FROM audit a LEFT JOIN users u ON u.id = a.user_id
+    return all(`SELECT a.*, u.name AS user_name, CASE WHEN json_valid(a.detail) THEN json_extract(a.detail, '$.agent_name') END AS agent_name FROM audit a LEFT JOIN users u ON u.id = a.user_id
       WHERE ${where.join(' AND ')} ORDER BY a.at DESC LIMIT ${limit}`, ...args);
   }
   app.get('/api/audit', auth.requireRole('admin'), (req, res) => {
@@ -281,7 +297,7 @@ function createServer(opts = {}) {
     const cell = (v) => { let t = v === null || v === undefined ? '' : String(v); if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return /[",\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
     const rows = auditQuery(req.query, 50000);
     const lines = [['time (UTC)', 'person', 'action', 'target', 'detail', 'ip'].join(',')];
-    for (const r of rows) lines.push([new Date(r.at).toISOString(), r.user_name || '', r.action, r.target || '', r.detail || '', r.ip || ''].map(cell).join(','));
+    for (const r of rows) lines.push([new Date(r.at).toISOString(), r.agent_name ? `${r.agent_name} (agent of ${r.user_name || 'a former member'})` : r.user_name || '', r.action, r.target || '', r.detail || '', r.ip || ''].map(cell).join(','));
     audit(req, 'audit.exported', null, { rows: rows.length });
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="nexa-activity-log.csv"');
@@ -317,7 +333,8 @@ function createServer(opts = {}) {
   const meta = (f, perm, extra = {}) => ({
     id: f.id, kind: f.kind, title: f.title, owner_id: f.owner_id, owner_name: f.owner_name, parent_id: f.parent_id,
     mime: f.mime, size: f.size, version: f.version, starred: !!f.starred, trashed: !!f.trashed,
-    workspace_perm: f.workspace_perm, created_at: f.created_at, updated_at: f.updated_at, updated_by: f.updated_by, perm, ...extra,
+    workspace_perm: f.workspace_perm, created_at: f.created_at, updated_at: f.updated_at, updated_by: f.updated_by, perm,
+    made_by_agent: f.agent_id ? (one('SELECT name FROM agents WHERE id = ?', f.agent_id) || {}).name || null : null, ...extra,
   });
   function cleanContent(kind, content) {
     if (kind === 'doc') {

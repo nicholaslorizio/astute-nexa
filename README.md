@@ -111,7 +111,7 @@ Both have Google and Apple sign-in ready to switch on.
 
 ### Take card payments (Pro plan)
 
-Nexa can sell a **Pro** plan to each workspace, paid by card through Stripe Checkout, at $10 a month per seat: each person and each AI assistant connection (Claude, ChatGPT or any other) is a seat, and guests are free. The bill follows the count as people and connections come and go. It stays off until you add two Stripe keys. Steps, including where to paste the keys in Render and how to test with Stripe's test card first: [deploy/STRIPE.md](deploy/STRIPE.md).
+Nexa can sell a **Pro** plan to each workspace, paid by card through Stripe Checkout, at $10 a month per seat: each person and each AI agent account (an AI assistant someone connected: Claude, ChatGPT or any other) is a seat, and guests and paused agents are free. The bill follows the count as people and agents come and go. It stays off until you add two Stripe keys. Steps, including where to paste the keys in Render and how to test with Stripe's test card first: [deploy/STRIPE.md](deploy/STRIPE.md).
 
 Pro adds 100 GB of storage, 16-person calls with no time limit and recording, a searchable activity log with CSV export, named versions, your logo and colors, more fonts, stock images, Claude, email on your own domain (`name@yourcompany.com`), and single sign-on and directory sync with your company's identity provider. Free stays free, with 8-person calls of up to 60 minutes. What each perk does and the settings for it: [deploy/PRO.md](deploy/PRO.md).
 
@@ -174,6 +174,10 @@ On ChatGPT Business, Enterprise or Edu, a workspace admin may need to allow cust
 **What an assistant can do:** find and read documents, sheets, decks, mail, calendar events, chat channels and call notes; make new documents, sheets and decks; save mail drafts; add comments; and write call notes as a document. It can use emoji, typed as they are or as `:shortcodes:` like `:tada:`. It only sees what the person who connected it can open, and its comments and suggestions say which assistant made them.
 
 **What stays with people:** an assistant's changes to existing files are suggestions. Someone who can edit the file accepts or rejects each one from the **Review** button in Write, Grid and Deck. No assistant can send mail, post in chat, delete anything or change sharing.
+
+**AI agent accounts:** each assistant someone connects works as its own agent account, named for the app and the person, like "ChatGPT for Nick". It is listed on the People page with an AI agent label and its person's name. Files, mail drafts, call notes, comments and suggestions it makes are marked as its own, and the activity log shows it as the agent of its person. It never sees more than its person can, and it stops when its person is turned off or removed. Its person or an admin can pause it (an agent an admin paused stays paused until an admin turns it back on), remove it, or give it a photo.
+
+**Profile photos:** people can add a photo from **Your profile** in the account menu. Without one, they show their initials, and agents show the agent mark. The browser shrinks a photo to 256 pixels before it is sent; Nexa takes PNG, JPEG or WebP pictures up to 512 KB.
 
 **For admins:** in the admin console, owners can turn AI assistant connections and call notes off for the whole workspace, and disconnect everyone. Roles and permissions say which roles may connect an assistant and take call notes. Every change an assistant makes is written to the activity log. Details are in [deploy/CLAUDE.md](deploy/CLAUDE.md).
 

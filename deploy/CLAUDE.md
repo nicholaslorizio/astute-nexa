@@ -49,6 +49,24 @@ Limits to tell your team: Chrome, Edge and Safari have speech-to-text, Firefox d
 
 Only the person who turned notes on, or an owner or admin, can delete them. Deleting notes keeps documents already saved from them.
 
+## AI agent accounts
+
+Each AI assistant a person connects works as its own agent account, named for the app and the person, like
+"ChatGPT for Nick" (a key keeps the name it was given, like "Claude Code for Nick").
+
+- **People page:** agents are listed under **AI agents**, marked as agents, with the person who connected them.
+- **Its work is its own:** files, mail drafts and call notes it makes, and its comments and suggestions, are marked
+  with the agent, and the activity log shows it as "ChatGPT for Nick (agent of Nick Lorizio)".
+- **Access:** an agent sees and does only what its person can, minus what agents can't do at all (send mail, post in
+  chat, delete, change sharing). When its person is turned off it stops, and when they are removed it is removed.
+- **Pause and remove:** its person or an admin can pause, turn back on or remove it. An agent an admin paused stays
+  paused until an admin turns it back on, and connecting the same app again doesn't get around that.
+- **Photo:** its person or an admin can give it a photo; otherwise it shows the agent mark.
+- **Billing:** on per-seat Pro, each agent that is on is a seat. Paused agents are free.
+
+Connections made before agent accounts become agents the first time the new version starts: one per app per person,
+and one per key.
+
 ## Admin controls
 
 In the admin console, under **AI assistants and call notes**, owners can:
