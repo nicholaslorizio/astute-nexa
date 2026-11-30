@@ -1,9 +1,11 @@
 'use strict';
 // Shared test helpers: a throwaway server with an in-memory database, and a tiny client that keeps its own cookie.
 const { createServer } = require('../server/app');
+// With NEXA_ADDON set, the same tests run with that add-on loaded; tests that need one skip without it.
+const addon = require('../server/addon').loadAddon(process.env);
 
 async function startServer(opts = {}) {
-  const s = createServer({ dbPath: ':memory:', quiet: true, ...opts });
+  const s = createServer({ dbPath: ':memory:', quiet: true, addon, ...opts });
   await new Promise((r) => s.server.listen(0, '127.0.0.1', r));
   const base = 'http://127.0.0.1:' + s.server.address().port;
   return { ...s, base, client: () => client(base), stop: () => new Promise((r) => { s.close(); r(); }) };
@@ -43,4 +45,4 @@ async function addUser(srv, owner, email, role = 'member', name = 'Max Member') 
   if (r.status >= 300) throw new Error('accept failed ' + JSON.stringify(r.body));
   return u;
 }
-module.exports = { startServer, client, setupOwner, addUser, PW };
+module.exports = { addon, startServer, client, setupOwner, addUser, PW };

@@ -1,0 +1,66 @@
+'use strict';
+// Optional add-ons. Astute Nexa is the free suite; an add-on is a separate package that adds paid features
+// to the same app. Nexa loads one when NEXA_ADDON names its folder, or when a folder named "addon" sits next
+// to the app. Without one, every workspace is on Free and none of the add-on's routes exist.
+//
+// An add-on folder holds an index.js that exports:
+//   name, version      what it is, for the startup log
+//   api                the add-on interface it was written for (ADDON_API below)
+//   init(link)         called first, with link.core(name) to load one of Nexa's server modules and
+//                      link.pkg(name) to load a package Nexa installed, so both run on the same code
+//   fromEnv(env)       its settings from the environment, passed to every workspace server as options
+//   attach(ctx)        called once per workspace server; returns the hooks below
+//   cloud(ctx)         optional: requests the cloud host passes it before any workspace is picked
+//   publicDir          optional: a folder of browser files, served at /addon/ (addon.js is loaded on every page)
+//
+// Hooks (each optional; Nexa works the same without it):
+//   attachApps(ctx)            more routes, once Huddle, Vault and accounts exist
+//   afterChange()              after any request that may have changed people or AI agents
+//   seatConfirm(change)        a 409 answer when a role or status change needs a confirm first, else null
+//   settings()                 more fields for GET /api/settings
+//   workspaceQuotaBytes()      storage for the whole workspace, or 0 for the server's own limit
+//   ssoRequired(email, role), ssoLabel(), ssoPublicInfo()   a workspace that signs in through its own provider
+//   mailDomains                sending and receiving as name@theirdomain (see server/relay-cadence.js)
+//   seats                      { price(), sync(), perSeat(), counts(), committed() } for the seat confirms
+//   guard                      { on(), before(user, tool, args), after(user, tool, args, result) } around AI tools
+//   applyBilling(change)       a plan change for this workspace; true when something changed
+//   enterpriseReady()          true once a larger plan's limits should apply
+// and, on the add-on itself, limitsFromEnv() for its { pro, enterprise } limits and proFeatures, for server/plan.js
+//   close()                    when the server stops
+const fs = require('node:fs');
+const path = require('node:path');
+
+const ADDON_API = 1;
+let cached;
+
+/** The add-on folder to load: NEXA_ADDON, or ./addon next to the app. null when there is none. */
+function addonDir(env = process.env) {
+  const named = String(env.NEXA_ADDON || '').trim();
+  if (named === 'off') return null;
+  if (named) return path.resolve(named);
+  const local = path.join(__dirname, '..', 'addon');
+  return fs.existsSync(path.join(local, 'index.js')) ? local : null;
+}
+
+/** Loads the add-on once. Throws when NEXA_ADDON names a folder that isn't a usable add-on. */
+function loadAddon(env = process.env, { dir = addonDir(env), log = null } = {}) {
+  if (cached !== undefined && dir === (cached && cached.dir)) return cached;
+  if (!dir) return (cached = null);
+  if (!fs.existsSync(path.join(dir, 'index.js'))) throw new Error(`NEXA_ADDON is set to ${dir}, which has no index.js.`);
+  const mod = require(dir);
+  if (mod.api !== ADDON_API) throw new Error(`The add-on in ${dir} is for add-on interface ${mod.api}, and this Nexa runs ${ADDON_API}.`);
+  if (typeof mod.attach !== 'function') throw new Error(`The add-on in ${dir} has no attach function.`);
+  if (typeof mod.init === 'function') mod.init({ core: (name) => require(path.join(__dirname, name)), pkg: (name) => require(name), version: require('../package.json').version });
+  cached = Object.assign(Object.create(mod), { dir });
+  if (log) log(`Add-on: ${mod.name || path.basename(dir)}${mod.version ? ' ' + mod.version : ''} is on.`);
+  return cached;
+}
+
+/** The browser half: /addon/<file> from the add-on's publicDir, and an empty /addon/addon.js without one. */
+function serveAddon(app, express, addon) {
+  const dir = addon && addon.publicDir;
+  if (dir) app.use('/addon', express.static(dir, { maxAge: 0, index: false }));
+  app.get('/addon/addon.js', (req, res) => res.type('application/javascript').set('Cache-Control', 'no-cache').send('/* no add-on */\n'));
+}
+
+module.exports = { loadAddon, addonDir, serveAddon, ADDON_API };

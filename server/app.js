@@ -17,18 +17,12 @@ const { attachVault } = require('./vault');
 const { attachAccount, isRemoved } = require('./account');
 const { parsePhoto, sendPhoto } = require('./photos');
 const seed = require('./seed');
-const B = require('./billing');
-const { createSeats } = require('./seats');
 const { createPlan, limitsFromEnv, needsPro } = require('./plan');
-const { attachPro } = require('./pro');
 const { attachAdmin } = require('./admin');
 const { attachMcp } = require('./mcp');
 const { attachProposals } = require('./proposals');
 const { attachCallNotes } = require('./callnotes');
-const { attachMailDomains } = require('./mail-domains');
-const { attachDirectory } = require('./directory');
-const { createEnterpriseAlerts, isReadyHere } = require('./enterprise');
-const { enterpriseStorageBytes } = require('./plan');
+const { serveAddon } = require('./addon');
 
 const KINDS = ['doc', 'sheet', 'deck', 'folder', 'upload'];
 const MAX_CONTENT = 25 * 1024 * 1024; // 25 MB per file
@@ -40,9 +34,11 @@ const bad = (msg) => new HttpError(400, msg);
 
 function createServer(opts = {}) {
   let vault = null;
-  let directory = null; // directory sync and single sign-on (server/directory.js), attached further down
-  const ssoRequired = (email, role) => !!(directory && directory.ssoRequired(email, role));
-  const ssoOnly = () => new HttpError(403, `This workspace signs in with ${directory.ssoLabel()}. Use the Sign in with ${directory.ssoLabel()} button.`);
+  // An optional add-on (server/addon.js) adds paid features. Its hooks start empty and fill in when it attaches below.
+  const addon = opts.addon || null;
+  const hooks = {};
+  const ssoRequired = (email, role) => !!(hooks.ssoRequired && hooks.ssoRequired(email, role));
+  const ssoOnly = () => new HttpError(403, `This workspace signs in with ${hooks.ssoLabel()}. Use the Sign in with ${hooks.ssoLabel()} button.`);
   let plan = null; // set once the meta helpers exist, below
   let brand = () => null;
   const maxUpload = opts.maxUpload || 100 * 1024 * 1024; // uploads to Vault, 100 MB unless set
@@ -89,11 +85,11 @@ function createServer(opts = {}) {
   app.use('/api/import', express.raw({ type: () => true, limit: MAX_CONTENT }));
   app.use('/api/upload', express.raw({ type: () => true, limit: maxUpload }));
   app.use('/api', express.json({ limit: MAX_CONTENT }));
-  // Per-seat Pro: after anything that may add or remove a person or an AI assistant connection, keep Stripe's seat count in step.
-  // It is a quick count; Stripe is called only when the count moved (server/seats.js).
-  let seats = null;
+  // After anything that may add or remove a person or an AI assistant connection, an add-on can follow the change.
   app.use((req, res, next) => {
-    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') res.on('finish', () => { if (seats) seats.sync().catch(() => {}); });
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') res.on('finish', () => {
+      if (hooks.afterChange) { try { hooks.afterChange(); } catch (e) { if (!opts.quiet) console.error('The add-on could not follow a change:', e.message); } }
+    });
     next();
   });
 
@@ -107,7 +103,7 @@ function createServer(opts = {}) {
   app.get('/api/state', (req, res) => {
     res.json({ setupNeeded: userCount() === 0, workspace: workspaceName(), user: publicUser(req.user), sourceUrl: SOURCE_URL, version: PKG.version,
       linkBase, sso: opts.ssoProviders || [], cloud: opts.cloud || null, onlineCalls: opts.onlineCalls || null,
-      plan: req.user ? plan.features() : null, brand: brand(), workspaceSso: directory ? directory.publicInfo() : null, update: require('./updater').publicStatus() });
+      plan: req.user ? plan.features() : null, brand: brand(), workspaceSso: hooks.ssoPublicInfo ? hooks.ssoPublicInfo() : null, update: require('./updater').publicStatus() });
   });
 
   app.post('/api/setup', wrap(async (req, res) => {
@@ -250,18 +246,12 @@ function createServer(opts = {}) {
     const { role, status, name, title } = req.body || {};
     const owners = one("SELECT COUNT(*) AS n FROM users WHERE role = 'owner' AND status = 'active'").n;
     if (target.role === 'owner' && req.user.role !== 'owner') throw new HttpError(403, 'Only an owner can change another owner.');
-    // On per-seat Pro, a change that adds a seat (a guest made a member, or an account turned back on) waits for the admin
-    // to confirm the new count and total. The screens show it and send confirm_seat; anything else gets the numbers back.
-    const counted = (r, s) => s === 'active' && r !== 'guest';
+    // An add-on that bills per person can ask for a confirm first when the change adds someone (a guest made a member,
+    // or an account turned back on). The screens show it and send confirm_seat; anything else gets the numbers back.
     const allowed = (role === undefined || (A.ROLES.includes(role) && (!['owner', 'admin'].includes(role) || req.user.role === 'owner')))
       && (status === undefined || ['active', 'disabled'].includes(status));
-    if (allowed && seats.perSeat() && !counted(target.role, target.status) && counted(role ?? target.role, status ?? target.status)
-      && seats.counts().total + 1 > seats.committed() && (req.body || {}).confirm_seat !== true) {
-      const p = seats.price() || {};
-      const n = seats.counts().total + 1;
-      return res.status(409).json({ error: 'This adds a Pro seat. Confirm the new total to go on.',
-        seat_confirm: { seats: n, cents: p.cents ?? null, total_cents: p.cents ? p.cents * n : null, interval: p.interval || 'month' } });
-    }
+    const held = allowed && hooks.seatConfirm ? hooks.seatConfirm({ target, role, status, confirmed: (req.body || {}).confirm_seat === true }) : null;
+    if (held) return res.status(409).json(held);
     if (role !== undefined) {
       if (!A.ROLES.includes(role)) throw bad('Unknown role.');
       if ((role === 'owner' || role === 'admin') && req.user.role !== 'owner') throw new HttpError(403, 'Only an owner can grant admin or owner.');
@@ -667,13 +657,12 @@ function createServer(opts = {}) {
   // ---------- team join link (fast sign-up) ----------
   const getMeta = (k) => (one('SELECT v FROM meta WHERE k = ?', k) || {}).v;
   const setMeta = (k, v) => run('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)', k, v);
-  // Free or Pro. Plans only differ where they are enforced: on the cloud host, or when Stripe is set up.
-  // Enterprise (server/enterprise.js): a paid Enterprise workspace is "setting_up" until this server's
-  // NEXA_ENTERPRISE_READY names it, and only then gets the Enterprise limits
-  const enterpriseReady = isReadyHere(opts.enterpriseReady, opts.cloud && opts.cloud.name);
-  const enterpriseStatus = () => (getMeta('plan') === 'pro' && getMeta('enterprise') === '1' ? (enterpriseReady ? 'ready' : 'setting_up') : null);
-  plan = createPlan({ getMeta, setMeta, enforced: opts.requirePlan ?? !!(opts.cloud || opts.billing), limits: opts.planLimits || limitsFromEnv(),
-    aiReady: !!(opts.ai && (opts.ai.apiKey || opts.ai.client)), enterprise: () => enterpriseStatus() === 'ready' });
+  // Free or Pro. Without an add-on every workspace is on Free. With one, plans only differ where they are enforced:
+  // on the cloud host, or when the add-on takes payments (opts.billing).
+  plan = createPlan({ getMeta, setMeta, enforced: opts.requirePlan ?? (addon ? !!(opts.cloud || opts.billing) : true),
+    limits: { ...limitsFromEnv(), ...(addon && addon.limitsFromEnv ? addon.limitsFromEnv() : {}), ...(opts.planLimits || {}) },
+    proFeatures: (addon && addon.proFeatures) || [],
+    aiReady: !!(opts.ai && (opts.ai.apiKey || opts.ai.client)), enterprise: () => !!(hooks.enterpriseReady && hooks.enterpriseReady()) });
   brand = () => {
     if (!plan.isPro()) return null;
     const logo = getMeta('brand_logo') || null, color = getMeta('brand_color') || null;
@@ -689,10 +678,8 @@ function createServer(opts = {}) {
       join_domain: getMeta('join_domain') || '', plan: getMeta('plan') || 'free', external_mail: !!(opts.smtpUrl || opts.mailTransport),
       features: plan.features(), policies: plan.policies(), brand: plan.isPro() ? { logo: getMeta('brand_logo') || null, color: getMeta('brand_color') || null } : null,
       users: one("SELECT COUNT(*) AS n FROM users WHERE status = 'active'").n,
-      billing: { ...B.publicInfo(billing), status: getMeta('billing_status') || null, can_manage: !!getMeta('stripe_customer'),
-        // per_seat: this workspace pays for each person and AI assistant connection. Free workspaces see the count they would pay for.
-        per_seat: seats.perSeat(), seats: seats.counts(), billed: +getMeta('seats_billed') || null },
-      enterprise: enterpriseInfo() });
+      // an add-on adds its own fields, such as billing
+      ...(hooks.settings ? hooks.settings() : {}) });
   });
   app.patch('/api/settings', auth.requireRole('owner'), (req, res) => {
     const b = req.body || {};
@@ -737,131 +724,40 @@ function createServer(opts = {}) {
     res.status(201).json({ ok: true });
   }));
 
-  // ---------- Pro plan: card payments through Stripe Checkout (server/billing.js) ----------
-  // Off unless STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET are set. Only an owner can start or manage it.
-  const billing = opts.billing || null;
-  // The name Stripe sends back with each payment, so the webhook knows which workspace paid.
+  // ---------- add-on (server/addon.js) ----------
+  const siteUrl = (req) => (opts.billing && opts.billing.publicUrl) || `${req.protocol}://${req.get('host')}`;
+  // the name a payment provider sends back, so a payment finds its workspace
   const billingRef = () => {
     if (opts.cloud && opts.cloud.name) return opts.cloud.name;
     let r = getMeta('billing_ref');
     if (!r) { r = 'nexa-' + require('node:crypto').randomBytes(9).toString('base64url'); setMeta('billing_ref', r); }
     return r;
   };
-  const siteUrl = (req) => (billing && billing.publicUrl) || `${req.protocol}://${req.get('host')}`;
-  const enterpriseStorage = () => (billing && billing.enterpriseWorkspaceBytes) || opts.enterpriseWorkspaceBytes || enterpriseStorageBytes();
-  const needBilling = () => { if (!billing) throw new HttpError(404, 'Card payments are not switched on for this server.'); };
-  seats = createSeats({ one, getMeta, setMeta, billing: () => billing, B, audit, quiet: opts.quiet });
-  app.post('/api/billing/checkout', auth.requireRole('owner'), wrap(async (req, res) => {
-    needBilling();
-    if (getMeta('plan') === 'pro' && getMeta('stripe_subscription')) throw new HttpError(409, 'This workspace is already on Pro.');
-    const back = siteUrl(req) + linkBase + '/#/people?billing=';
-    const s = await B.createCheckout(billing, { workspace: billingRef(), email: req.user.email, customer: getMeta('stripe_customer') || null,
-      successUrl: back + 'done', cancelUrl: back + 'cancelled', seats: seats.counts().total });
-    audit(req, 'billing.checkout_started', null, { session: s.id });
-    res.json({ url: s.url });
-  }));
-  const alerts = createEnterpriseAlerts({ salesEmail: opts.salesEmail, smtpUrl: opts.smtpUrl, smtpFrom: opts.smtpFrom, transport: opts.mailTransport, quiet: opts.quiet });
-  // Offered only with card payments on and an address for the setup alert
-  const enterpriseOffered = () => !!(billing && alerts.contact);
-  function enterpriseInfo() {
-    const info = B.publicInfo(billing).enterprise || null;
-    return { offered: enterpriseOffered(), contact: alerts.contact || null, status: enterpriseStatus(), seats: seats.committed() || null,
-      ...(info ? { name: info.name, minSeats: Math.max(info.minSeats, seats.counts().total), priceCents: info.priceCents,
-        storageBytes: enterpriseStatus() === 'ready' ? enterpriseStorage() : info.storageBytes } : {}) };
-  }
-  app.post('/api/billing/enterprise-checkout', auth.requireRole('owner'), wrap(async (req, res) => {
-    // paying speaks for the company, so an AI agent acting for its person can't start it
-    if (req.nexaAs) throw new HttpError(403, 'Only a person can start a checkout.');
-    needBilling();
-    if (!enterpriseOffered()) throw new HttpError(404, 'Enterprise is not offered on this server.');
-    if (getMeta('plan') === 'pro' && getMeta('stripe_subscription')) throw new HttpError(409, 'This workspace already has a paid plan. To move it to Enterprise, contact us.');
-    const min = Math.max(billing.enterpriseMinSeats || 25, seats.counts().total);
-    const n = +(req.body || {}).seats;
-    if (!Number.isInteger(n) || n < min) throw bad(`Enterprise starts at ${min} seats.`);
-    if (n > 100000) throw bad('For more than 100,000 seats, contact us.');
-    const back = siteUrl(req) + linkBase + '/#/people?billing=';
-    const s = await B.createCheckout(billing, { workspace: billingRef(), email: req.user.email, customer: getMeta('stripe_customer') || null,
-      successUrl: back + 'done&enterprise=1', cancelUrl: back + 'cancelled', seats: n, enterprise: true });
-    audit(req, 'billing.enterprise_checkout_started', null, { session: s.id, seats: n });
-    res.json({ url: s.url });
-  }));
-  app.post('/api/billing/portal', auth.requireRole('owner'), wrap(async (req, res) => {
-    needBilling();
-    const customer = getMeta('stripe_customer');
-    if (!customer) throw new HttpError(409, 'This workspace has no billing account yet.');
-    const s = await B.createPortal(billing, { customer, returnUrl: siteUrl(req) + linkBase + '/#/people' });
-    res.json({ url: s.url });
-  }));
-  /** Applies a plan change from a Stripe event (see billing.planChange). Returns true when something changed. */
-  function applyBilling(c) {
-    if (!c || c.workspace !== billingRef()) return false;
-    const current = getMeta('stripe_subscription');
-    // A note about an older subscription must not undo a newer one.
-    if (c.plan === 'free' && current && current !== c.subscription) return false;
-    tx(() => {
-      setMeta('plan', c.plan);
-      setMeta('billing_status', c.status || c.plan);
-      if (c.customer) setMeta('stripe_customer', c.customer);
-      if (c.subscription && (c.plan === 'pro' || !current)) setMeta('stripe_subscription', c.subscription);
-      if (c.plan === 'pro') {
-        // per-seat subscriptions follow the seat count; one bought at the old flat price stays as it is
-        setMeta('billing_mode', c.perSeat ? 'seat' : 'flat');
-        if (c.quantity) setMeta('seats_billed', String(c.quantity));
-        setMeta('enterprise', c.enterprise ? '1' : '');
-        if (c.enterprise && c.committed) setMeta('enterprise_seats', String(c.committed));
-      } else {
-        setMeta('billing_mode', '');
-        setMeta('seats_billed', '');
-        setMeta('enterprise', '');
-      }
-    });
-    // A newly paid Enterprise workspace: tell the person who runs the server to upgrade hosting first, once per subscription
-    if (c.plan === 'pro' && c.enterprise && c.subscription && getMeta('enterprise_alerted') !== c.subscription) {
-      setMeta('enterprise_alerted', c.subscription);
-      const owner = one("SELECT name, email FROM users WHERE role = 'owner' AND status = 'active' ORDER BY created_at LIMIT 1") || {};
-      audit({ user: null, ip: null }, 'billing.enterprise_paid', null, { seats: c.committed || c.quantity || null });
-      alerts.alert({ workspace: workspaceName(), ref: billingRef(), seats: c.committed || c.quantity || seats.counts().total, ownerName: owner.name || 'unknown',
-        ownerEmail: owner.email || '', testMode: !!billing.testMode })
-        .then((r) => { if (!r.sent) audit({ user: null, ip: null }, 'billing.enterprise_alert_not_emailed', null, r.error ? { error: r.error } : null); })
-        .catch(() => {});
-    }
-    audit({ user: null, ip: null }, 'billing.plan_changed', null, { plan: c.plan, status: c.status, per_seat: !!c.perSeat });
-    if (c.plan === 'pro') seats.sync().catch(() => {});
-    return true;
-  }
-  // Stripe calls this after a payment, a renewal or a cancellation. It needs the raw body to check the signature.
-  app.post('/billing/stripe-webhook', express.raw({ type: () => true, limit: '1mb' }), (req, res) => {
-    if (!billing) return res.status(404).json({ error: 'Not found.' });
-    let event;
-    try { event = B.verifyWebhook(billing, req.body, req.get('stripe-signature')); } catch (e) { return res.status(400).json({ error: e.message }); }
-    applyBilling(B.planChange(event));
-    res.json({ received: true });
-  });
+  const ctx = { opts, store, one, all, run, tx, auth, audit, HttpError, bad, app, wrap, plan, getMeta, setMeta, linkBase, siteUrl, billingRef, workspaceName, userCount, plainText, isRemoved };
+  if (addon) Object.assign(hooks, addon.attach(ctx) || {});
 
   // ---------- Huddle REST ----------
   const callNotes = attachCallNotes({ store, auth, audit, HttpError, app, plan, getMeta, setMeta, insertFile });
   const huddle = attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app, wrap, ice: opts.ice, linkBase, callLinks: opts.callLinks, plan, brand, callNotes });
-  // Pro: sending and receiving as name@yourdomain.com (see server/mail-domains.js)
-  const mailDomains = attachMailDomains({ store, auth, audit, HttpError, app, wrap, plan, provider: opts.mailDomainApi || null, inbound: opts.inbound || null,
-    mailbox: opts.cloud ? opts.cloud.name : null, ...(opts.dnsResolver ? { resolver: opts.dnsResolver } : {}) });
   const relay = attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, smtpUrl: opts.smtpUrl, smtpFrom: opts.smtpFrom, transport: opts.mailTransport,
-    inbound: opts.inbound || null, mailbox: opts.cloud ? opts.cloud.name : null, plan, insertFile, vaultRef: () => vault, maxUpload, domains: mailDomains, siteUrl, linkBase });
-  const proStorage = () => (enterpriseStatus() === 'ready' ? enterpriseStorage() : billing && billing.proWorkspaceBytes ? billing.proWorkspaceBytes : opts.proWorkspaceBytes || 0);
+    inbound: opts.inbound || null, mailbox: opts.cloud ? opts.cloud.name : null, plan, insertFile, vaultRef: () => vault, maxUpload, domains: hooks.mailDomains || null, siteUrl, linkBase });
   vault = attachVault({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, maxUpload, quotaBytes: opts.quotaBytes || 0, cleanContent, insertFile, meta, linkBase, plan,
-    workspaceQuotaBytes: () => (plan.enforced && plan.isPro() && proStorage() ? proStorage() : opts.workspaceQuotaBytes || 0) });
+    workspaceQuotaBytes: () => (hooks.workspaceQuotaBytes && hooks.workspaceQuotaBytes()) || opts.workspaceQuotaBytes || 0 });
   attachAdmin({ store, auth, audit, HttpError, app, plan, isRemoved });
   // approve-first admin: agents and Nexa's red-flag checks propose people changes, an owner or admin approves them
-  const proposals = attachProposals({ store, auth, audit, HttpError, app, wrap, plan, seats: () => seats, isRemoved, plainText, getMeta, setMeta });
+  const proposals = attachProposals({ store, auth, audit, HttpError, app, wrap, plan, seats: () => hooks.seats || null, isRemoved, plainText, getMeta, setMeta });
+  // the add-on's own apps; directory sync reaches accounts through these, as account.js is attached just below
+  let account = null;
+  if (hooks.attachApps) hooks.attachApps({ ...ctx, huddle, vault, callNotes, insertFile, maxUpload,
+    removePerson: (...a) => account.removePerson(...a), accountRemoved: (...a) => account.isRemoved(...a) });
+  // an add-on's guard checks an AI agent's tool calls before and after they run
+  const guard = { on: () => !!(hooks.guard && hooks.guard.on()), before: async (...a) => { if (hooks.guard) await hooks.guard.before(...a); },
+    after: (u, n, a, got) => (hooks.guard ? hooks.guard.after(u, n, a, got) : got) };
   attachMcp({ store, auth, audit, HttpError, app, plan, filePerm, huddle, linkBase, workspaceName, getMeta, setMeta, callNotes,
-    seatPrice: () => seats.price(), proposals });
-  attachPro({ store, auth, audit, HttpError, app, wrap, plan, getMeta, setMeta, huddle, vault, plainText, insertFile, maxUpload, ai: opts.ai || null, stock: opts.stock || {} });
-  const account = attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkBase, workspaceName, loginLimit,
+    seatPrice: () => (hooks.seats ? hooks.seats.price() : null), proposals, guard });
+  account = attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkBase, workspaceName, loginLimit,
     deleteWorkspace: opts.deleteWorkspace || null, cloudName: opts.cloud ? opts.cloud.name : null,
     onPaidPlan: () => getMeta('plan') === 'pro' && !!getMeta('stripe_customer') });
-  // Pro: directory sync (SCIM) and single sign-on (OpenID Connect) with any identity provider
-  directory = attachDirectory({ store, auth, audit, HttpError, app, wrap, plan, getMeta, setMeta, huddle, plainText, linkBase,
-    removePerson: account.removePerson, isRemoved: account.isRemoved, publicUrl: opts.publicUrl || null, secureCookies: !!opts.secureCookies,
-    secretKey: opts.secretKey || null, fetch: opts.oidcFetch || null, insecure: !!opts.oidcInsecure });
 
   // ---------- Google or Apple sign-in ----------
   // The cloud host checks the provider's answer, then calls this with a verified email.
@@ -933,6 +829,7 @@ function createServer(opts = {}) {
   }
 
   // ---------- static ----------
+  serveAddon(app, express, addon);
   app.get('/shared/:file', (req, res, next) => {
     if (!/^[a-z]+\.js$/.test(req.params.file)) return next();
     res.sendFile(path.join(__dirname, '..', 'shared', req.params.file));
@@ -951,7 +848,9 @@ function createServer(opts = {}) {
 
   const server = http.createServer(app);
   huddle.attachSockets(server);
-  return { app, server, store, ssoSignIn, applyBilling, syncSeats: () => seats.sync(), receiveMail: relay.receiveMail, close: () => { huddle.close(); server.close(); store.db.close(); } };
+  return { app, server, store, ssoSignIn, receiveMail: relay.receiveMail,
+    applyBilling: (c) => !!(hooks.applyBilling && hooks.applyBilling(c)), syncSeats: () => (hooks.seats ? hooks.seats.sync() : Promise.resolve()),
+    close: () => { huddle.close(); if (hooks.close) hooks.close(); server.close(); store.db.close(); } };
 }
 
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);

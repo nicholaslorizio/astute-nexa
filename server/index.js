@@ -41,7 +41,7 @@ function settingWarnings(env = process.env) {
   return out;
 }
 
-/** Mail, Claude AI and stock image settings, from the environment. See deploy/MAIL.md and deploy/PRO.md. */
+/** Mail, Claude AI and stock image settings, from the environment. See deploy/MAIL.md. */
 function servicesFromEnv(env = process.env) {
   const inbound = env.NEXA_INBOUND_ADDRESS && env.NEXA_INBOUND_SECRET
     ? { address: env.NEXA_INBOUND_ADDRESS.trim(), secret: env.NEXA_INBOUND_SECRET.trim(), perDay: +env.NEXA_INBOUND_PER_DAY || 500,
@@ -54,14 +54,8 @@ function servicesFromEnv(env = process.env) {
     mailTransport: out.transport,
     mailVia: out.via,
     inbound,
-    // Pro: your own email domain, added to Brevo with the same key that sends mail (deploy/MAIL.md)
-    mailDomainApi: String(env.NEXA_BREVO_API_KEY || '').trim() ? require('./mail-domains').createBrevoDomains(String(env.NEXA_BREVO_API_KEY).trim()) : null,
     ai: env.ANTHROPIC_API_KEY ? { apiKey: env.ANTHROPIC_API_KEY.trim(), model: env.NEXA_AI_MODEL || 'claude-opus-5-5' } : null,
     stock: { pexelsKey: env.NEXA_PEXELS_API_KEY || '' },
-    // Enterprise (server/enterprise.js): the setup alert and "Contact us" go to NEXA_SALES_EMAIL, and unset keeps
-    // Enterprise off; NEXA_ENTERPRISE_READY names the workspaces whose hosting is upgraded, so their limits go up
-    salesEmail: String(env.NEXA_SALES_EMAIL || '').trim() || null,
-    enterpriseReady: require('./enterprise').readyListFrom(env.NEXA_ENTERPRISE_READY),
   };
 }
 
@@ -89,17 +83,16 @@ function start({ open = false } = {}) {
   const port = +(process.env.PORT || 4580);
   const host = process.env.HOST || '0.0.0.0';
   const dataDir = process.env.NEXA_DATA || path.join(os.homedir(), '.astute-nexa');
-  const billing = require('./billing').billingFromEnv(process.env);
-  if (billing) console.log(`Card payments through Stripe are on${billing.testMode ? ' in test mode' : ''}.`);
+  // an optional add-on (server/addon.js), and its own settings from the environment
+  let addon = null;
+  try { addon = require('./addon').loadAddon(process.env, { log: console.log }); } catch (e) { console.error('Astute Nexa could not start: ' + e.message); process.exit(1); }
+  const addonOptions = addon && addon.fromEnv ? addon.fromEnv(process.env, { log: console.log }) || {} : {};
   const svc = servicesFromEnv();
   console.log(`Outside email: sending ${svc.mailVia ? `on (${svc.mailVia === 'brevo' ? 'Brevo' : 'SMTP'})` : 'off'}, receiving ${svc.inbound ? 'on' : 'off'}. Claude AI ${svc.ai ? 'on' : 'off'}.`);
   for (const w of settingWarnings()) console.log(w);
-  if (svc.salesEmail && !require('./enterprise').salesEmailFrom(svc.salesEmail)) console.log('Enterprise: NEXA_SALES_EMAIL should be one email address, so Enterprise stays off.');
-  else if (svc.salesEmail && !billing) console.log('Enterprise: NEXA_SALES_EMAIL is set, but card payments are off, so Enterprise stays off.');
-  else if (svc.salesEmail && !svc.mailVia) console.log('Enterprise: outside email is off, so setup alerts go to this log instead of NEXA_SALES_EMAIL.');
   if (svc.mailVia === 'brevo' && !svc.smtpFrom) console.log('Outside email: set NEXA_MAIL_FROM to the sender address you verified in Brevo, or Brevo will refuse the mail.');
   if (svc.mailVia === 'smtp' && process.env.RENDER && !process.env.NEXA_SMTP_OK) console.log("Outside email: Render's free plan blocks mail ports, so SMTP may time out there. Use NEXA_BREVO_API_KEY instead (see deploy/MAIL.md).");
-  if (process.env.NEXA_CLOUD === '1') return startCloud({ port, host, dataDir, billing });
+  if (process.env.NEXA_CLOUD === '1') return startCloud({ port, host, dataDir, addon, addonOptions });
   const { server } = createServer({
     dbPath: path.join(dataDir, 'nexa.db'),
     secureCookies: process.env.NEXA_SECURE_COOKIES === '1',
@@ -108,7 +101,8 @@ function start({ open = false } = {}) {
     maxUpload: (+process.env.NEXA_MAX_UPLOAD_MB || 100) * 1024 * 1024,
     quotaBytes: (+process.env.NEXA_QUOTA_GB || 0) * 1024 ** 3,
     onlineCalls: onlineCallsUrl(host),
-    billing,
+    addon,
+    ...addonOptions,
     publicUrl: process.env.NEXA_PUBLIC_URL || '',
     secretKey: secretKeyFor(dataDir),
   });
@@ -150,7 +144,7 @@ function onlineCallsUrl(host, env = process.env) {
 
 // Many workspaces on one server, for the online version. See deploy/README.md.
 // With NEXA_GITHUB_REPO set, data is kept in a private GitHub repo (see deploy/RENDER.md).
-function startCloud({ port, host, dataDir, billing }) {
+function startCloud({ port, host, dataDir, addon, addonOptions }) {
   const { createCloud, providersFromEnv } = require('./cloud');
   const store = require('./github-store').githubStoreFromEnv(process.env, dataDir);
   // Keep trying while GitHub can't be reached, instead of giving up. The host keeps the old copy
@@ -165,7 +159,7 @@ function startCloud({ port, host, dataDir, billing }) {
     }
   };
   const ready = store ? restore() : Promise.resolve();
-  if (!String(process.env.NEXA_SECRET_KEY || '').trim()) console.log('Single sign-on: set NEXA_SECRET_KEY so workspaces can save their sign-in settings (see deploy/DIRECTORY.md).');
+  if (!String(process.env.NEXA_SECRET_KEY || '').trim()) console.log('Set NEXA_SECRET_KEY so workspaces can save their sign-in settings.');
   return ready.then(() => {
     const cloud = createCloud({
       dataDir,
@@ -177,7 +171,8 @@ function startCloud({ port, host, dataDir, billing }) {
       maxUpload: (+process.env.NEXA_MAX_UPLOAD_MB || 25) * 1024 * 1024,
       ...(process.env.NEXA_MIN_FREE_MB ? { minFreeBytes: +process.env.NEXA_MIN_FREE_MB * 1024 * 1024 } : {}),
       providers: providersFromEnv(),
-      billing,
+      addon,
+      addonOptions,
       // locks single sign-on client secrets; the cloud backs workspaces up to GitHub, so the key lives only in the environment
       secretKey: process.env.NEXA_SECRET_KEY || null,
       ...servicesFromEnv(),
