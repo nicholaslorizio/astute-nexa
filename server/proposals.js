@@ -343,7 +343,8 @@ function attachProposals({ store, auth, audit, HttpError, app, wrap, plan, seats
     }
     const confirmed = (req.body || {}).confirm_seat === true;
     const S = seats();
-    if (addsSeat && S && S.perSeat() && !confirmed) {
+    // seats up to an Enterprise workspace's bought count cost nothing more, so they need no confirm
+    if (addsSeat && S && S.perSeat() && !confirmed && S.counts().total + 1 > (S.committed ? S.committed() : 0)) {
       const p = S.price() || {};
       const n = S.counts().total + 1;
       return res.status(409).json({ error: 'This adds a Pro seat. Confirm the new total to go on.',
