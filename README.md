@@ -38,7 +38,16 @@ On macOS 14 or older, Control-click the app, choose **Open**, then **Open** agai
 
 Nexa opens in its own window when Chrome, Chromium, Edge or Brave is installed. Your files stay in `~/.astute-nexa`.
 
-The Windows app runs on your PC only, so you can try every app on your own. For chat and calls between users, use the free online version at [astute-nexa.onrender.com/cloud](https://astute-nexa.onrender.com/cloud), or run Nexa on your own server as shown below.
+### Video calls from the downloaded app
+
+The downloaded app keeps everything on your computer, so nobody else can reach it. Its call buttons go through the free online version instead:
+
+1. Make a free online workspace at [astute-nexa.onrender.com/cloud](https://astute-nexa.onrender.com/cloud) if you don't have one.
+2. In the app, open **Huddle**, pick a conversation and click **Video call**.
+3. Type your online workspace's name once and click **Open for calls**. It opens in a new window and the app remembers it.
+4. Call anyone in that workspace, or click **Call link** there to text a link that someone can join from their phone with no account. Got a call link from someone else? Paste it in the same box and click **Join**.
+
+To chat with other people too, use the online version, or run Nexa on your own server as shown below.
 
 ---
 
@@ -159,6 +168,7 @@ Set these as environment variables before you start Nexa. All are optional.
 | `NEXA_PRO_PRICE_ID` | none | Use a price made in Stripe (`price_...`) instead of the three settings above. |
 | `NEXA_PRO_WORKSPACE_GB` | none | With `NEXA_CLOUD`, storage for a Pro workspace in place of `NEXA_WORKSPACE_GB`. |
 | `NEXA_ICE_POLICY` | `all` | Set to `relay` to send every call through TURN, to check the relay works. |
+| `NEXA_ONLINE_URL` | `https://astute-nexa.onrender.com` | Where a Nexa that only its own computer can reach (the downloaded app, or `HOST=127.0.0.1`) sends people to make calls. Set to `off` to keep its own call buttons. |
 
 ## Security
 

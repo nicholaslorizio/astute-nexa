@@ -81,7 +81,7 @@ function createServer(opts = {}) {
   // ---------- session & setup ----------
   app.get('/api/state', (req, res) => {
     res.json({ setupNeeded: userCount() === 0, workspace: workspaceName(), user: publicUser(req.user), sourceUrl: SOURCE_URL, version: PKG.version,
-      linkBase, sso: opts.ssoProviders || [], cloud: opts.cloud || null });
+      linkBase, sso: opts.ssoProviders || [], cloud: opts.cloud || null, onlineCalls: opts.onlineCalls || null });
   });
 
   app.post('/api/setup', wrap(async (req, res) => {
@@ -740,7 +740,8 @@ function createServer(opts = {}) {
     if (!/^[a-z]+\.js$/.test(req.params.file)) return next();
     res.sendFile(path.join(__dirname, '..', 'shared', req.params.file));
   });
-  app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html', maxAge: opts.dev ? 0 : '1h' }));
+  // revalidate every time (a quick 304 when nothing changed), so an update reaches phones at once instead of up to an hour later
+  app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html', maxAge: 0 }));
 
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
   // eslint-disable-next-line no-unused-vars

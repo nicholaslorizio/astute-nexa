@@ -20,6 +20,7 @@ function start({ open = false } = {}) {
     smtpFrom: process.env.NEXA_SMTP_FROM || null,
     maxUpload: (+process.env.NEXA_MAX_UPLOAD_MB || 100) * 1024 * 1024,
     quotaBytes: (+process.env.NEXA_QUOTA_GB || 0) * 1024 ** 3,
+    onlineCalls: onlineCallsUrl(host),
     billing,
   });
   server.listen(port, host, () => {
@@ -28,6 +29,16 @@ function start({ open = false } = {}) {
     if (open) openBrowser(url);
   });
   return server;
+}
+
+// Nexa that only this computer can reach (the desktop app, or HOST=127.0.0.1) can't call anyone else,
+// so its call buttons open the free online version instead. NEXA_ONLINE_URL=off turns that off.
+const DEFAULT_ONLINE = 'https://astute-nexa.onrender.com';
+function onlineCallsUrl(host, env = process.env) {
+  const v = env.NEXA_ONLINE_URL;
+  if (v === 'off' || v === '0') return null;
+  if (!['127.0.0.1', 'localhost', '::1'].includes(host)) return null;
+  try { const u = new URL(v || DEFAULT_ONLINE); return u.protocol === 'https:' ? u.origin : null; } catch { return null; }
 }
 
 // Many workspaces on one server, for the online version. See deploy/README.md.
@@ -85,4 +96,4 @@ function openBrowser(url) {
 }
 
 if (require.main === module) start({ open: process.env.NEXA_OPEN === '1' });
-module.exports = { start };
+module.exports = { onlineCallsUrl, start };
