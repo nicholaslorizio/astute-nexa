@@ -16,6 +16,37 @@
       const block = h('select', { title: 'Text style', onchange: () => { exec('formatBlock', block.value); page.focus(); changed(); } },
         h('option', { value: 'P' }, 'Normal text'), h('option', { value: 'H1' }, 'Title'), h('option', { value: 'H2' }, 'Heading'), h('option', { value: 'H3' }, 'Subheading'), h('option', { value: 'BLOCKQUOTE' }, 'Quote'), h('option', { value: 'PRE' }, 'Code block'));
       const font = h('select', { title: 'Font', onchange: () => { page.classList.toggle('sans', font.value === 'sans'); } }, h('option', { value: 'serif' }, 'Serif'), h('option', { value: 'sans' }, 'Sans'));
+      // a font for the selected text (Pro); Serif and Sans above set the whole page
+      let saved = null;
+      const keep = () => { const sl = getSelection(); saved = sl.rangeCount && page.contains(sl.anchorNode) ? sl.getRangeAt(0).cloneRange() : saved; };
+      const restore = () => { page.focus(); if (saved) { const sl = getSelection(); sl.removeAllRanges(); sl.addRange(saved); } };
+      const textFont = Nexa.pro.fontSelect((css) => {
+        restore();
+        exec('styleWithCSS', true);
+        if (css) exec('fontName', css);
+        textFont.value = ''; changed();
+      });
+      textFont.addEventListener('mousedown', keep); textFont.addEventListener('focus', keep);
+      const selectedText = () => { const sl = getSelection(); const t = sl.rangeCount && page.contains(sl.anchorNode) ? sl.toString() : ''; return t || page.innerText; };
+      async function stock() {
+        keep();
+        const img = await Nexa.pro.stockPicker();
+        if (!img) return;
+        restore();
+        const esc = Nexa.escapeHtml;
+        exec('insertHTML', `<p><img src="${esc(img.data_url)}" alt="${esc((img.credit && img.credit.title) || '')}"></p><p><em>${esc(Nexa.pro.creditText(img.credit))}</em></p><p><br></p>`);
+        changed();
+      }
+      function claude() {
+        keep();
+        Nexa.pro.aiPanel({ getText: selectedText, onInsert: (text, replace) => {
+          restore();
+          const sl = getSelection();
+          if (!replace && sl.rangeCount) sl.collapseToEnd();
+          const html = text.split(/\n{2,}/).map((para) => '<p>' + Nexa.escapeHtml(para).replace(/\n/g, '<br>') + '</p>').join('');
+          exec('insertHTML', html); changed();
+        } });
+      }
       const color = h('input', { type: 'color', value: '#1B2037', title: 'Text color', oninput: () => { exec('foreColor', color.value); changed(); } });
       const mark = h('input', { type: 'color', value: '#FFF3A3', title: 'Highlight', oninput: () => { exec('hiliteColor', mark.value); changed(); } });
       const toolbar = canEdit ? h('div', { class: 'toolbar', role: 'toolbar' },
@@ -25,8 +56,9 @@
         color, mark, h('span', { class: 'sep' }),
         tb('Bullets', 'list', () => exec('insertUnorderedList')), tb('Numbers', 'olist', () => exec('insertOrderedList')), tb('Checklist', 'checklist', checklist),
         tb('Left', 'alignL', () => exec('justifyLeft')), tb('Center', 'alignC', () => exec('justifyCenter')), tb('Right', 'alignR', () => exec('justifyRight')), h('span', { class: 'sep' }),
-        tb('Link', 'link', link), tb('Image', 'image', image), tb('Table', 'table', table), tb('Divider', null, () => exec('insertHorizontalRule'), 'Divider line'),
-        tb('Clear formatting', null, () => exec('removeFormat'), 'Clear formatting'), h('span', { class: 'grow' }), words) : null;
+        tb('Link', 'link', link), tb('Image', 'image', image), tb('Stock image', 'image', stock, 'Stock images (Pro)'), tb('Table', 'table', table), tb('Divider', null, () => exec('insertHorizontalRule'), 'Divider line'),
+        tb('Clear formatting', null, () => exec('removeFormat'), 'Clear formatting'), h('span', { class: 'sep' }), textFont,
+        tb('Claude', 'sparkle', claude, 'Write with Claude (Pro)'), h('span', { class: 'grow' }), words) : null;
       if (toolbar) $$('button', toolbar).filter((b) => b.textContent === 'Divider').forEach((b) => { b.textContent = '―'; });
       body.append(toolbar || h('div', {}), h('div', { class: 'write-body' }, outline, h('div', { class: 'write-scroll' }, page)));
 

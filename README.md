@@ -95,6 +95,12 @@ Both have Google and Apple sign-in ready to switch on.
 
 Nexa can sell a **Pro** plan to each workspace, paid by card through Stripe Checkout. It stays off until you add two Stripe keys. Steps, including where to paste the keys in Render and how to test with Stripe's test card first: [deploy/STRIPE.md](deploy/STRIPE.md).
 
+Pro adds 100 GB of storage, 16-person calls with no time limit and recording, policies for who can do what, a searchable activity log with CSV export, named versions, your logo and colors, more fonts, stock images and Claude. Free stays free, with 8-person calls of up to 60 minutes. What each perk does and the settings for it: [deploy/PRO.md](deploy/PRO.md).
+
+### Email to outside addresses
+
+Relay can send to and receive from any email address, on Free and Pro, with free services and no domain of your own: Gmail or Brevo to send, Postmark to receive. Steps: [deploy/MAIL.md](deploy/MAIL.md).
+
 ## Sign up
 
 1. Open Nexa. The first person to arrive sets up the workspace: your name, email and a password. That makes you the owner.
@@ -112,11 +118,11 @@ Nexa can sell a **Pro** plan to each workspace, paid by card through Stripe Chec
 
 | App | What it does |
 |---|---|
-| **Write** | Documents with headings, lists, tables, images, links and version history. Opens and saves `.docx`. |
+| **Write** | Documents with headings, lists, tables, images, links and version history. Opens and saves `.docx`. On Pro: more fonts, stock images, Claude and named versions. |
 | **Grid** | Spreadsheets with 73 built-in functions, several sheets, cross-sheet references, formatting and charts. Opens and saves `.xlsx` and `.csv`. |
-| **Deck** | Slide decks with five themes, text, shapes and images, and a full-screen presenter. Opens and saves `.pptx`. |
-| **Huddle** | Team channels, direct messages, threads, reactions, file sharing, and voice and video calls with screen sharing. |
-| **Relay** | Mail for your team, with threads, drafts, attachments and search. Sends to outside addresses when you add an SMTP server. |
+| **Deck** | Slide decks with five themes, text, shapes and images, and a full-screen presenter. Opens and saves `.pptx`. On Pro: more fonts, stock images and Claude. |
+| **Huddle** | Team channels, direct messages, threads, reactions, file sharing, and voice and video calls with screen sharing. On Pro: 16-person calls with no time limit, and recording. |
+| **Relay** | Mail for your team, with threads, drafts, attachments and search. Sends to and receives from outside addresses once mail is set up ([deploy/MAIL.md](deploy/MAIL.md)). |
 | **Cadence** | Calendars with invites, RSVPs, free/busy, repeating events, and `.ics` import and export. |
 | **Vault** | All your files in one place: uploads of any kind, folders, version history, share links, Trash, and sync to Windows, Mac, Linux and phones. |
 
@@ -148,8 +154,11 @@ Set these as environment variables before you start Nexa. All are optional.
 | `NEXA_SECURE_COOKIES` | off | Set to `1` when Nexa is served over HTTPS. |
 | `NEXA_TRUST_PROXY` | off | Set to `1` behind a reverse proxy or load balancer. On Render it counts two proxies (Cloudflare, then Render's own) by itself. |
 | `NEXA_PROXY_HOPS` | none | How many proxies sit in front of Nexa, if `NEXA_TRUST_PROXY` guesses wrong. Visit `/cloud/ip` to check the address Nexa sees for you. |
-| `NEXA_SMTP_URL` | none | An SMTP server, such as `smtps://user:pass@smtp.example.com`, so Relay can send mail outside your team. |
+| `NEXA_SMTP_URL` | none | An SMTP server, such as `smtps://user:pass@smtp.example.com`, so Relay can send mail outside your team. See [deploy/MAIL.md](deploy/MAIL.md). |
 | `NEXA_SMTP_FROM` | none | The From address for outside mail. |
+| `NEXA_INBOUND_ADDRESS`, `NEXA_INBOUND_SECRET` | none | Postmark's inbound address and a secret of your own, so Relay receives outside mail. See [deploy/MAIL.md](deploy/MAIL.md). |
+| `NEXA_INBOUND_PER_DAY`, `NEXA_INBOUND_SPAM_SCORE` | `500`, `5` | Outside messages each workspace takes a day, and the Postmark spam score that gets dropped. |
+| `NEXA_MAIL_PER_DAY_FREE`, `NEXA_MAIL_PER_DAY_PRO` | `25`, `300` | Outside addresses a workspace can email each day, on Free and Pro. |
 | `NEXA_MAX_UPLOAD_MB` | `100` | Largest file one person can upload. |
 | `NEXA_QUOTA_GB` | none | Storage limit for each person. |
 | `NEXA_SOURCE_URL` | this repo | The source code link shown in the app, which the AGPL asks you to offer. Point it at your copy if you change the code. |
@@ -166,7 +175,11 @@ Set these as environment variables before you start Nexa. All are optional.
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | none | Turn on card payments for the Pro plan. Use test keys (`sk_test_...`) first. See [deploy/STRIPE.md](deploy/STRIPE.md). |
 | `NEXA_PRO_PRICE_USD`, `NEXA_PRO_INTERVAL`, `NEXA_PRO_NAME` | `10`, `month`, `Astute Nexa Pro` | Price, billing period and name of the Pro plan, for each workspace. |
 | `NEXA_PRO_PRICE_ID` | none | Use a price made in Stripe (`price_...`) instead of the three settings above. |
-| `NEXA_PRO_WORKSPACE_GB` | none | With `NEXA_CLOUD`, storage for a Pro workspace in place of `NEXA_WORKSPACE_GB`. |
+| `NEXA_PRO_WORKSPACE_GB` | `100` | Storage for a Pro workspace in place of `NEXA_WORKSPACE_GB`. |
+| `NEXA_FREE_CALL_PEOPLE`, `NEXA_FREE_CALL_MINUTES`, `NEXA_PRO_CALL_PEOPLE` | `8`, `60`, `16` | Call size and length on Free, and call size on Pro. `0` minutes means no limit. |
+| `ANTHROPIC_API_KEY` | none | Turns on Claude for Pro workspaces. Anthropic bills per use. See [deploy/PRO.md](deploy/PRO.md). |
+| `NEXA_AI_MODEL`, `NEXA_AI_DAILY_LIMIT` | `claude-opus-5-5`, `100` | Which Claude model, and Claude requests per Pro workspace per day. |
+| `NEXA_PEXELS_API_KEY` | none | Adds Pexels to stock image search. Openverse works without a key. |
 | `NEXA_ICE_POLICY` | `all` | Set to `relay` to send every call through TURN, to check the relay works. |
 | `NEXA_ONLINE_URL` | `https://astute-nexa.onrender.com` | Where a Nexa that only its own computer can reach (the downloaded app, or `HOST=127.0.0.1`) sends people to make calls. Set to `off` to keep its own call buttons. |
 

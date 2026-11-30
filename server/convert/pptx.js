@@ -1,4 +1,5 @@
 'use strict';
+const NexaFonts = require('../../shared/fonts');
 // Deck presentations <-> .pptx
 // Canvas is 960 x 540 px (16:9). PowerPoint 16:9 is 10in x 5.625in = 9144000 x 5143500 EMU.
 const PptxGenJS = require('pptxgenjs');
@@ -28,7 +29,7 @@ async function deckToPptx(content, { title } = {}) {
       if (el.type === 'text') {
         slide.addText(String(el.text || ''), {
           ...pos,
-          fontFace: st.font === 'mono' ? 'Consolas' : theme.fontPptx,
+          fontFace: st.font === 'mono' ? 'Consolas' : (NexaFonts.byName(st.font) ? NexaFonts.byName(st.font).name : theme.fontPptx),
           fontSize: Math.max(6, Math.round((st.size || 24) * 0.75)),
           color: strip(st.color || theme.text),
           bold: !!st.bold, italic: !!st.italic, underline: st.underline ? { style: 'sng' } : undefined,

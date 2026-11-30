@@ -331,7 +331,10 @@
       C.el = h('div', { class: 'call' }, h('div', { class: 'row', style: { color: '#fff', padding: '10px 16px' } }, h('b', {}, label), h('span', { class: 'muted small', 'data-count': '' }), h('span', { class: 'grow' }),
         h('button', { class: 'btn ghost sm', style: { color: '#fff' }, onclick: () => C.el.classList.toggle('mini') }, 'Minimize')), grid,
         h('div', { class: 'call-bar' }, micB, camB, navigator.mediaDevices.getDisplayMedia ? shareB : null, btn('hand', 'Raise hand', () => { C.hand = !C.hand; this.state(); toast(C.hand ? 'Hand raised' : 'Hand lowered'); }),
+          window.MediaRecorder && navigator.mediaDevices.getDisplayMedia ? (C.recB = h('button', { class: 'btn', title: Nexa.pro.isPro() ? 'Record this call' : 'Recording calls is part of Pro', 'aria-label': 'Record', onclick: () => this.toggleRecord() }, icon('play', 18), 'Record')) : null,
           h('button', { class: 'btn invite', title: 'Invite someone to this call', onclick: () => this.invite(cid) }, icon('link', 18), 'Invite'), h('button', { class: 'btn leave', onclick: () => this.leave() }, icon('phone', 18), 'Leave')));
+      C.el.querySelector('.row').insertBefore(C.clockEl = h('span', { class: 'muted small', style: { marginLeft: '8px' } }), C.el.querySelector('.row .grow'));
+      C.el.querySelector('.row').insertBefore(C.recEl = h('span', { class: 'pill', hidden: true, style: { marginLeft: '8px', background: '#e5484d', color: '#fff' } }), C.el.querySelector('.row .grow'));
       Object.assign(C, { grid, micB, camB, shareB });
       document.body.append(C.el);
       this.tile('me', 'You', stream, true);
@@ -339,7 +342,8 @@
       C.offs.push(
         Nexa.rt.on('call.joined', (m) => {
           if (!C || m.channel_id !== cid) return;
-          C.live = true; this.count(m.participants);
+          C.live = true; C.max = m.max || C.max; this.count(m.participants);
+          this.clock(m.endsAt); this.recBadge(m.recording || []);
           // anyone we still hold who left while we were offline is gone
           for (const pid of [...C.peers.keys()]) if (!m.peers.includes(pid)) this.drop(pid);
           // (re)connect to everyone in the call: after a dropped connection both sides start fresh
@@ -347,7 +351,11 @@
         }),
         Nexa.rt.on('call.peer', (m) => { if (!C || m.channel_id !== cid) return; this.count(m.participants); this.reset(m.user_id, m.name); }),
         Nexa.rt.on('call.left', (m) => { if (!C || m.channel_id !== cid) return; this.count(m.participants); this.drop(m.user_id); }),
-        Nexa.rt.on('call.full', (m) => { if (C && m.channel_id === cid) { toast('This call is full (8 people).', 'bad'); this.leave(); } }),
+        Nexa.rt.on('call.full', (m) => { if (C && m.channel_id === cid) { toast(`This call is full (${m.max || 8} people).${m.pro === false ? ' Pro calls hold up to 16.' : ''}`, 'bad'); this.leave(); } }),
+        Nexa.rt.on('call.ending', (m) => { if (C && m.channel_id === cid) { this.clock(m.endsAt); toast('This call ends in 5 minutes. Calls on Pro have no time limit.'); } }),
+        Nexa.rt.on('call.timeup', (m) => { if (C && m.channel_id === cid) { toast(`This call reached the ${m.minutes}-minute limit on Free, so it ended. You can start a new call.`, 'bad'); this.leave(); } }),
+        Nexa.rt.on('call.recording', (m) => { if (C && m.channel_id === cid) this.recBadge(m.recording || []); }),
+        Nexa.rt.on('call.error', (m) => { if (C && m.channel_id === cid) { toast(m.error, 'bad'); if (C.rec) this.stopRecord(true); } }),
         Nexa.rt.on('call.signal', (m) => { if (C && m.channel_id === cid) this.signal(m); }),
         Nexa.rt.on('call.state', (m) => { if (!C || m.channel_id !== cid) return; const t = C.grid.querySelector(`[data-peer="${m.user_id}"] .name`); if (t) t.textContent = `${t.dataset.n}${m.muted ? ' 🔇' : ''}${m.hand ? ' ✋' : ''}`; }),
         Nexa.rt.on('disconnected', () => { if (!C) return; C.live = false; const c = C.el.querySelector('[data-count]'); if (c) c.textContent = ' · reconnecting…'; }),
@@ -355,6 +363,75 @@
       );
       Nexa.rt.send({ t: 'call.join', channel_id: cid });
       if (C.ac && C.ac.state === 'suspended') C.ac.resume().catch(() => {});
+    },
+    // Free calls have a time limit: show what is left
+    clock(endsAt) {
+      if (!C) return;
+      clearInterval(C.clockT);
+      if (!endsAt) { C.clockEl.textContent = ''; return; }
+      const tick = () => {
+        const left = Math.max(0, endsAt - Date.now()), m = Math.floor(left / 60000), s = Math.floor((left % 60000) / 1000);
+        C.clockEl.textContent = ` · ${m}:${String(s).padStart(2, '0')} left`;
+      };
+      tick(); C.clockT = setInterval(tick, 1000);
+    },
+    recBadge(names) {
+      if (!C || !C.recEl) return;
+      C.recEl.hidden = !names.length;
+      C.recEl.textContent = names.length ? `● Recording (${names.join(', ')})` : '';
+    },
+    // Pro: record what you see of the call (the tab or window you pick) with everyone's sound, then save it to Vault.
+    async toggleRecord() {
+      if (!C) return;
+      if (C.rec) return this.stopRecord();
+      if (!Nexa.pro.isPro()) return toast('Recording calls is part of Nexa Pro.', 'bad');
+      let disp;
+      try { disp = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false, preferCurrentTab: true }); } catch { return; }
+      if (!C) { disp.getTracks().forEach((t) => t.stop()); return; }
+      const ac = new (window.AudioContext || window.webkitAudioContext)();
+      const dest = ac.createMediaStreamDestination();
+      const mixed = new Set();
+      const mix = (s) => {
+        if (!s) return;
+        for (const t of s.getAudioTracks()) {
+          if (mixed.has(t.id)) continue;
+          mixed.add(t.id);
+          try { ac.createMediaStreamSource(new MediaStream([t])).connect(dest); } catch { /* a track without sound */ }
+        }
+      };
+      mix(C.stream);
+      for (const p of C.peers.values()) mix(p.remote);
+      C.recMix = mix;
+      const out = new MediaStream([...disp.getVideoTracks(), ...dest.stream.getAudioTracks()]);
+      const type = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t)) || '';
+      const rec = new MediaRecorder(out, type ? { mimeType: type } : undefined);
+      const chunks = [];
+      rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+      const cid = C.cid;
+      rec.onstop = async () => {
+        disp.getTracks().forEach((t) => t.stop()); ac.close().catch(() => {});
+        if (rec.discard || !chunks.length) return;
+        const blob = new Blob(chunks, { type: 'video/webm' });
+        toast('Saving the recording to Vault…');
+        try {
+          const r = await api(`/api/calls/${cid}/recording`, { method: 'POST', raw: blob, headers: { 'content-type': 'video/webm' } });
+          toast(`Recording saved to Vault as "${r.file.title}"`);
+        } catch (e) { fail(e); }
+      };
+      disp.getVideoTracks()[0].addEventListener('ended', () => this.stopRecord());
+      rec.start(1000);
+      C.rec = rec;
+      C.recB.classList.add('on'); C.recB.lastChild.textContent = 'Stop';
+      Nexa.rt.send({ t: 'call.recording', channel_id: cid, on: true });
+      toast('Recording. Everyone in the call sees that you are recording.');
+    },
+    stopRecord(discard) {
+      if (!C || !C.rec) return;
+      const rec = C.rec; C.rec = null; C.recMix = null;
+      rec.discard = !!discard;
+      if (rec.state !== 'inactive') rec.stop();
+      C.recB.classList.remove('on'); C.recB.lastChild.textContent = 'Record';
+      Nexa.rt.send({ t: 'call.recording', channel_id: C.cid, on: false });
     },
     count(list) {
       const c = C && C.el.querySelector('[data-count]'); if (c) c.textContent = ` · ${list.length} in call`;
@@ -488,6 +565,7 @@
         let s = e.streams && e.streams[0];
         if (!s) { s = p.remote || new MediaStream(); s.addTrack(e.track); }
         p.remote = s;
+        if (C && C.recMix) C.recMix(s);
         this.tile(pid, p.name, s, false);
       };
       pc.onnegotiationneeded = async () => {
@@ -598,6 +676,8 @@
     },
     async leave() {
       if (!C) return;
+      if (C.rec) this.stopRecord(); // the recording so far is still saved
+      clearInterval(C.clockT);
       Nexa.rt.send({ t: 'call.leave', channel_id: C.cid });
       for (const pid of [...C.peers.keys()]) this.drop(pid);
       C.stream.getTracks().forEach((t) => t.stop());

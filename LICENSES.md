@@ -27,6 +27,7 @@ No package uses the GPL, LGPL, MPL, EPL or SSPL as its only license.
 | htmlparser2, domutils | MIT, BSD-2-Clause | Reading documents |
 | sanitize-html | MIT | Cleaning documents and mail |
 | nodemailer | MIT-0 | Sending outside mail |
+| @anthropic-ai/sdk | MIT | Claude, for Pro workspaces |
 
 ## Counts by license
 
@@ -312,3 +313,20 @@ No package uses the GPL, LGPL, MPL, EPL or SSPL as its only license.
 | zip-stream@4.1.1 | MIT |
 
 </details>
+
+## Fonts
+
+Nexa ships these fonts in `public/fonts/` and serves them itself. All are under the
+[SIL Open Font License 1.1](https://openfontlicense.org), which allows bundling them with software.
+Each font's copyright and license text is in `public/fonts/licenses/`.
+
+Inter, Open Sans, Lato, Montserrat, Oswald, Lora, Merriweather, Playfair Display, Source Serif 4,
+JetBrains Mono and Caveat.
+
+## Stock images
+
+Stock image search (Pro) uses the [Openverse API](https://api.openverse.org), which lists openly
+licensed images (Creative Commons and public domain), and, when a key is set, the
+[Pexels API](https://www.pexels.com/api/), whose photos are free to use under the Pexels license.
+Nexa adds a credit line with the title, creator, license and source under each image it inserts,
+as Creative Commons licenses ask and as Pexels requests.

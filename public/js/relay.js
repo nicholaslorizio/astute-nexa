@@ -28,13 +28,19 @@
     clear(R.folders).append(h('button', { class: 'btn primary', style: { margin: '0 4px 12px' }, onclick: () => compose() }, icon('edit', 16), h('span', { class: 'lbl' }, 'Compose')));
     for (const f of FOLDERS) R.folders.append(h('button', { class: 'h-item' + (R.folder === f.id ? ' on' : ''), style: { border: 0, background: R.folder === f.id ? '' : 'none', width: '100%', textAlign: 'left' },
       onclick: () => { R.folder = f.id; R.open = null; drawFolders(unread); load(); } }, icon(f.icon, 16), h('span', { class: 'lbl grow' }, f.name), f.id === 'inbox' && unread ? h('span', { class: 'badge' }, unread) : null));
-    R.folders.append(h('div', { class: 'muted small lbl', style: { padding: '14px 10px 0', lineHeight: 1.5 } }, `Your address is ${Nexa.state.user.email}. Mail to teammates arrives instantly.`));
+    const info = R.info || {};
+    R.folders.append(h('div', { class: 'muted small lbl', style: { padding: '14px 10px 0', lineHeight: 1.5 } },
+      `Your address is ${Nexa.state.user.email}. Mail to teammates arrives instantly.`,
+      info.my_address ? h('div', { style: { marginTop: '8px' } }, 'People outside can write to you at ', h('b', { style: { wordBreak: 'break-all' } }, info.my_address), '. ',
+        h('a', { href: '#', onclick: (e) => { e.preventDefault(); Nexa.copyText(info.my_address); } }, 'Copy')) : null,
+      info.external && typeof info.outside_left === 'number' ? h('div', { style: { marginTop: '6px' } }, `${info.outside_left} outside addresses left today.`) : null));
   }
 
   async function load() {
     let r;
     try { r = await api.get(`/api/mail?folder=${R.folder}&q=${encodeURIComponent(R.q)}`); } catch (e) { return fail(e); }
     if (!R) return;
+    R.info = { my_address: r.my_address || null, outside_left: r.outside_left, external: !!r.external };
     drawFolders(r.unread);
     const search = h('input', { class: 'input', placeholder: 'Search mail', value: R.q, 'aria-label': 'Search mail' });
     search.addEventListener('input', Nexa.debounce(() => { R.q = search.value; load(); }, 300));
@@ -172,7 +178,11 @@
         { label: 'Close' },
         { label: 'Send', kind: 'primary', onClick: async () => {
           if (!to.value().length && !cc.value().length && !bcc.value().length) { toast('Add at least one recipient.', 'bad'); return false; }
-          try { autosave.cancel(); await api.post('/api/mail', payload(false)); sent = true; toast('Sent'); if (R) load(); } catch (e) { fail(e); return false; }
+          try {
+            autosave.cancel(); const r = await api.post('/api/mail', payload(false)); sent = true;
+            toast(r && r.not_attached && r.not_attached.length ? `Sent. Outside people got it without ${r.not_attached.join(', ')}, since only Vault uploads up to 10 MB go along.` : 'Sent');
+            if (R) load();
+          } catch (e) { fail(e); return false; }
         } },
       ].filter(Boolean) });
     setTimeout(() => (to.value().length ? body : to.input).focus(), 50);
