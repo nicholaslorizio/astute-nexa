@@ -7,6 +7,8 @@
     { id: 'drafts', name: 'Drafts', icon: 'draft' }, { id: 'archive', name: 'Archive', icon: 'archive' }, { id: 'trash', name: 'Trash', icon: 'trash' },
   ];
   let R = null;
+  // a built-in folder, or a custom one (label:Name) brought in from an imported mailbox or a connected account
+  const folderOf = (id) => FOLDERS.find((f) => f.id === id) || { id, name: String(id).replace(/^label:/, ''), icon: 'folder' };
 
   const when = (t) => { const d = new Date(t), n = new Date(); return d.toDateString() === n.toDateString() ? fmtTime(t) : fmtDate(t); };
 
@@ -27,30 +29,38 @@
 
   function drawFolders(unread) {
     clear(R.folders).append(h('button', { class: 'btn primary', style: { margin: '0 4px 12px' }, onclick: () => compose() }, icon('edit', 16), h('span', { class: 'lbl' }, 'Compose')));
-    for (const f of FOLDERS) R.folders.append(h('button', { class: 'h-item' + (R.folder === f.id ? ' on' : ''), style: { border: 0, background: R.folder === f.id ? '' : 'none', width: '100%', textAlign: 'left' },
-      onclick: () => { R.folder = f.id; R.open = null; drawFolders(unread); load(); } }, icon(f.icon, 16), h('span', { class: 'lbl grow' }, f.name), f.id === 'inbox' && unread ? h('span', { class: 'badge' }, unread) : null));
     const info = R.info || {};
+    const labels = (info.labels || []).map((l) => ({ id: 'label:' + l.label, name: l.label, icon: 'folder', unread: l.unread }));
+    for (const f of [...FOLDERS, ...labels]) R.folders.append(h('button', { class: 'h-item' + (R.folder === f.id ? ' on' : ''), style: { border: 0, background: R.folder === f.id ? '' : 'none', width: '100%', textAlign: 'left' },
+      onclick: () => { R.folder = f.id; R.open = null; drawFolders(unread); load(); } }, icon(f.icon, 16), h('span', { class: 'lbl grow ellipsis' }, f.name),
+      f.id === 'inbox' && unread ? h('span', { class: 'badge' }, unread) : f.unread ? h('span', { class: 'muted small' }, f.unread) : null));
     R.folders.append(h('div', { class: 'muted small lbl', style: { padding: '14px 10px 0', lineHeight: 1.5 } },
       `Your address is ${Nexa.state.user.email}. Mail to teammates arrives instantly.`,
-      info.my_address ? h('div', { style: { marginTop: '8px' } }, 'People outside can write to you at ', h('b', { style: { wordBreak: 'break-all' } }, info.my_address), '. ',
+      info.connected ? h('div', { style: { marginTop: '8px' } }, 'Outside mail goes from ', h('b', { style: { wordBreak: 'break-all' } }, info.connected.address), ` through ${info.connected.label}.`)
+      : info.my_address ? h('div', { style: { marginTop: '8px' } }, 'People outside can write to you at ', h('b', { style: { wordBreak: 'break-all' } }, info.my_address), '. ',
         h('a', { href: '#', onclick: (e) => { e.preventDefault(); Nexa.copyText(info.my_address); } }, 'Copy')) : null,
-      info.external && typeof info.outside_left === 'number' ? h('div', { style: { marginTop: '6px' } }, `${info.outside_left} outside addresses left today.`) : null,
+      info.external && !info.connected && typeof info.outside_left === 'number' ? h('div', { style: { marginTop: '6px' } }, `${info.outside_left} outside addresses left today.`) : null,
       // The desktop app runs on this computer only, so outside mail goes through the online version.
       Nexa.state.onlineCalls && !info.external && Nexa.apps.huddle && Nexa.apps.huddle.online ? h('div', { style: { marginTop: '10px' } }, 'To email anyone outside this computer, use your online workspace. ',
         h('a', { href: '#', onclick: (e) => { e.preventDefault(); Nexa.apps.huddle.online({ mail: true }); } }, 'Open my online mail'),
         ' · ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); Nexa.apps.huddle.online({ mail: true, ask: true }); } }, 'Change')) : null));
+    // an add-on can offer to connect the person's own mail account here; made once, so it isn't asked again on every refresh
+    if (Nexa.pro.accountsPanel && R.accounts === undefined) {
+      R.accounts = null;
+      Promise.resolve(Nexa.pro.accountsPanel({ app: 'relay', reload: () => R && load() })).then((n) => { if (R) { R.accounts = n || null; if (n) R.folders.append(n); } }).catch(() => {});
+    } else if (R.accounts) R.folders.append(R.accounts);
   }
 
   async function load() {
     let r;
     try { r = await api.get(`/api/mail?folder=${R.folder}&q=${encodeURIComponent(R.q)}`); } catch (e) { return fail(e); }
     if (!R) return;
-    R.info = { my_address: r.my_address || null, outside_left: r.outside_left, external: !!r.external };
+    R.info = { my_address: r.my_address || null, outside_left: r.outside_left, external: !!r.external, labels: r.labels || [], connected: r.connected || null };
     drawFolders(r.unread);
     const search = h('input', { class: 'input', placeholder: 'Search mail', value: R.q, 'aria-label': 'Search mail' });
     search.addEventListener('input', Nexa.debounce(() => { R.q = search.value; load(); }, 300));
     clear(R.list).append(h('div', { style: { padding: '12px', borderBottom: '1px solid var(--line)', position: 'sticky', top: 0, background: 'var(--bg-2)', zIndex: 1 } }, search));
-    if (!r.threads.length) R.list.append(h('div', { class: 'empty' }, icon(FOLDERS.find((f) => f.id === R.folder).icon, 34), R.q ? 'Nothing matches that search.' : `Nothing in ${FOLDERS.find((f) => f.id === R.folder).name.toLowerCase()}.`));
+    if (!r.threads.length) R.list.append(h('div', { class: 'empty' }, icon(folderOf(R.folder).icon, 34), R.q ? 'Nothing matches that search.' : `Nothing in ${R.folder.startsWith('label:') ? folderOf(R.folder).name : folderOf(R.folder).name.toLowerCase()}.`));
     for (const t of r.threads) {
       const who = R.folder === 'sent' || R.folder === 'drafts' ? 'To: ' + (t.to.join(', ') || '(no one yet)') : t.from_name;
       R.list.append(h('div', { class: 'item' + (t.is_read ? '' : ' unread') + (R.open === t.thread_id ? ' on' : ''), tabindex: 0, 'data-thread': t.thread_id,
@@ -84,7 +94,9 @@
         act('reply', 'Reply', () => reply(last, false)), act('reply', 'Reply all', () => reply(last, true)), act('send', 'Forward', () => forward(last)),
         h('span', { class: 'grow' }),
         act('star', last.starred ? 'Unstar' : 'Star', async () => { await api.patch('/api/mail/' + last.id, { starred: !last.starred }).catch(fail); openThread(tid); load(); }),
-        R.folder !== 'archive' ? act('archive', 'Archive', () => move(last, 'archive')) : act('inbox', 'Move to inbox', () => move(last, 'inbox')),
+        R.folder !== 'archive' && !R.folder.startsWith('label:') ? act('archive', 'Archive', () => move(last, 'archive')) : act('inbox', 'Move to inbox', () => move(last, 'inbox')),
+        (R.info && R.info.labels && R.info.labels.length) ? act('folder', 'Move to', (e) => menu(e.currentTarget, R.info.labels.filter((l) => 'label:' + l.label !== R.folder)
+          .map((l) => ({ label: l.label, icon: 'folder', onClick: () => moveTo(last, l.label) })))) : null,
         R.folder !== 'trash' ? act('trash', 'Delete', () => move(last, 'trash')) : act('trash', 'Delete forever', async () => { if (await confirmBox('Delete forever?', 'This removes the conversation from your mailbox for good.', 'Delete', true)) { await api.del('/api/mail/' + last.id).catch(fail); R.open = null; load(); } }),
         act('inbox', 'Mark unread', async () => { await api.patch('/api/mail/' + last.id, { is_read: false, whole_thread: true }).catch(fail); R.open = null; load(); })),
       extra,
@@ -117,6 +129,7 @@
       h('button', { class: 'btn ghost sm', type: 'button', onclick: () => { box.querySelectorAll('img[data-src]').forEach((img) => { if (/^https:\/\//i.test(img.dataset.src)) img.src = img.dataset.src; }); bar.remove(); } }, 'Show pictures'));
     return h('div', {}, bar, box);
   }
+  async function moveTo(m, label) { try { await api.patch('/api/mail/' + m.id, { label, whole_thread: true }); toast('Moved to ' + label); R.open = null; load(); } catch (e) { fail(e); } }
   async function move(m, folder) { try { await api.patch('/api/mail/' + m.id, { folder, whole_thread: true }); toast(folder === 'trash' ? 'Moved to Trash' : folder === 'archive' ? 'Archived' : 'Moved to Inbox'); R.open = null; load(); } catch (e) { fail(e); } }
 
   const quote = (m) => `<p><br></p><p>On ${escapeHtml(new Date(m.created_at).toLocaleString())}, ${escapeHtml(m.from_name)} wrote:</p><blockquote>${m.body_html}</blockquote>`;

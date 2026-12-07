@@ -756,7 +756,13 @@ function createServer(opts = {}) {
   const callNotes = attachCallNotes({ store, auth, audit, HttpError, app, plan, getMeta, setMeta, insertFile });
   const huddle = attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app, wrap, ice: opts.ice, linkBase, callLinks: opts.callLinks, plan, brand, callNotes });
   const relay = attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, smtpUrl: opts.smtpUrl, smtpFrom: opts.smtpFrom, transport: opts.mailTransport,
-    inbound: opts.inbound || null, mailbox: opts.cloud ? opts.cloud.name : null, plan, insertFile, vaultRef: () => vault, maxUpload, domains: hooks.mailDomains || null, siteUrl, linkBase });
+    inbound: opts.inbound || null, mailbox: opts.cloud ? opts.cloud.name : null, plan, insertFile, vaultRef: () => vault, maxUpload, domains: hooks.mailDomains || null, siteUrl, linkBase,
+    // a connected mail and calendar account (the add-on's sync), looked up when used: the add-on sets it up in attachApps below
+    accounts: {
+      sender: (u) => (hooks.mailAccounts && hooks.mailAccounts.sender ? hooks.mailAccounts.sender(u) : null),
+      sendsInvites: (uid) => (hooks.mailAccounts && hooks.mailAccounts.sendsInvites ? hooks.mailAccounts.sendsInvites(uid) : null),
+      changed: (u, c) => { if (hooks.mailAccounts && hooks.mailAccounts.changed) hooks.mailAccounts.changed(u, c); },
+    } });
   vault = attachVault({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, maxUpload, quotaBytes: opts.quotaBytes || 0, cleanContent, insertFile, meta, linkBase, plan,
     workspaceQuotaBytes: () => (hooks.workspaceQuotaBytes && hooks.workspaceQuotaBytes()) || opts.workspaceQuotaBytes || 0 });
   attachAdmin({ store, auth, audit, HttpError, app, plan, isRemoved });
@@ -764,7 +770,7 @@ function createServer(opts = {}) {
   const proposals = attachProposals({ store, auth, audit, HttpError, app, wrap, plan, seats: () => hooks.seats || null, isRemoved, plainText, getMeta, setMeta });
   // the add-on's own apps; directory sync reaches accounts through these, as account.js is attached just below
   let account = null;
-  if (hooks.attachApps) hooks.attachApps({ ...ctx, huddle, vault, callNotes, insertFile, maxUpload,
+  if (hooks.attachApps) hooks.attachApps({ ...ctx, huddle, vault, callNotes, insertFile, maxUpload, relay: relay.syncApi,
     removePerson: (...a) => account.removePerson(...a), accountRemoved: (...a) => account.isRemoved(...a) });
   // Home: the add-on's own sections (what needs this person in its apps), checked so they are only words, counts and
   // links inside the app, and so an add-on that fails can't break the page people land on

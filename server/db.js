@@ -234,6 +234,13 @@ function openDb(file) {
   if (!cols('call_links').includes('reusable')) db.exec('ALTER TABLE call_links ADD COLUMN reusable INTEGER NOT NULL DEFAULT 0');
   // why an AI agent was paused, when an add-on's guard paused it (see server/addon.js), so only an owner or admin turns it back on
   if (cols('agents').length && !cols('agents').includes('paused_reason')) db.exec('ALTER TABLE agents ADD COLUMN paused_reason TEXT');
+  // Mail and calendars brought in from another service (a connected account, or an imported mailbox)
+  if (!cols('mail_boxes').includes('label')) db.exec('ALTER TABLE mail_boxes ADD COLUMN label TEXT');
+  if (!cols('mail_messages').includes('ext_thread')) db.exec('ALTER TABLE mail_messages ADD COLUMN ext_thread TEXT');
+  if (!cols('events').includes('ext_source')) db.exec('ALTER TABLE events ADD COLUMN ext_source TEXT');
+  if (!cols('events').includes('ext_readonly')) db.exec('ALTER TABLE events ADD COLUMN ext_readonly INTEGER NOT NULL DEFAULT 0');
+  if (!cols('events').includes('ext_response')) db.exec('ALTER TABLE events ADD COLUMN ext_response TEXT');
+  if (!cols('events').includes('ext_organizer')) db.exec('ALTER TABLE events ADD COLUMN ext_organizer TEXT');
   const tx = (fn) => {
     db.exec('BEGIN');
     try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
