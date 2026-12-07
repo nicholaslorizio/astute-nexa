@@ -307,6 +307,15 @@ function createServer(opts = {}) {
   // until the owner puts it back.
   function filePerm(user, file) {
     if (!file || !user) return 'none';
+    // an add-on can wall a person off from a folder and everything in it, whatever else they have there
+    if (hooks.walled) {
+      let w = file;
+      for (let depth = 0; w && depth < 32; depth++) {
+        if (hooks.walled(user, w.id)) return 'none';
+        const pid = w.parent_id !== undefined ? w.parent_id : (one('SELECT parent_id FROM files WHERE id = ?', w.id) || {}).parent_id;
+        w = pid ? one('SELECT id, parent_id FROM files WHERE id = ?', pid) : null;
+      }
+    }
     if (file.owner_id === user.id) return 'owner';
     let best = 'none';
     let cur = file;
