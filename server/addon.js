@@ -37,6 +37,8 @@
 //
 // In the browser, the add-on's addon.js can replace Nexa.pro (see public/js/pro.js). Relay calls
 // Nexa.pro.mailTools({ messages, last, reload }) when it exists, and shows the node it returns above a conversation.
+// Write, Grid and Deck call Nexa.pro.editorTools({ file, appId, canEdit, save, insert, showBanner, reload }) when it
+// exists, and show the node it returns in the editor's header; insert(html) puts HTML at the cursor (Write only).
 const fs = require('node:fs');
 const path = require('node:path');
 
