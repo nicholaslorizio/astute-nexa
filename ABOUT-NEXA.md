@@ -1,8 +1,8 @@
-# Astute Nexa and Microsoft 365: an honest comparison
+# Astute Nexa today: what it does and what it doesn't do yet
 
-Nexa v0.1 covers the everyday work of a team in one free, self-hosted app. Microsoft 365 is far larger and more mature. This page says plainly where each one stands, so you can decide.
+Nexa v0.1 covers the everyday work of a team in one free, self-hosted app. This page says plainly what it does well and what it doesn't do yet, so you can decide whether it fits.
 
-## Where Nexa is ahead
+## What Nexa does well
 
 - **Free and open.** No per-seat fee. The full source is public under AGPL-3.0.
 - **You own the data.** Everything lives in one folder on your own computer or server. No vendor account needed.
@@ -10,19 +10,19 @@ Nexa v0.1 covers the everyday work of a team in one free, self-hosted app. Micro
 - **Runs anywhere.** One command on Windows, Mac or Linux, a Docker image, or a one-click cloud blueprint. Installs as an app from the browser.
 - **Small and readable.** No build step and few dependencies, so a team can audit it and change it.
 
-## Side by side
+## The apps
 
-| | Astute Nexa v0.1 | Microsoft 365 |
-|---|---|---|
-| Documents | Write: rich text, tables, images, versions. Opens and saves `.docx`. | Word: far deeper layout, styles, review tools, comments, track changes. |
-| Spreadsheets | Grid: 73 functions, several sheets, charts, summary tables, `.xlsx` and `.csv`. | Excel: hundreds of functions, pivot tables, macros, Power Query. |
-| Presentations | Deck: 5 themes, text, shapes, images, presenter. `.pptx`. | PowerPoint: animations, transitions, designer, rehearsal tools. |
-| Chat and calls | Huddle: channels, DMs, threads, reactions, calls up to 8 with screen share. | Teams: large meetings and webinars, recording, transcripts, phone system. |
-| Mail | Relay: team mail, drafts, attachments; sends outside via your SMTP server. | Outlook and Exchange: full inbound and outbound mail on your domain. |
-| Calendar | Cadence: invites, RSVP, free/busy, repeats, `.ics`. | Outlook calendar: rooms, booking pages, delegation. |
-| Files | Vault: uploads, folders, versions, share links, WebDAV drive sync. | OneDrive and SharePoint: native sync client, files on demand, intranet sites. |
-| Hosting | Your computer, your server, or your cloud account. | Microsoft's cloud. |
-| Price | Free. | Paid per user per month. See Microsoft's site for current prices. |
+| App | What it does |
+|---|---|
+| Write | Documents: rich text, tables, images, versions. Opens and saves `.docx`. |
+| Grid | Spreadsheets: 73 functions, several sheets, charts, summary tables, `.xlsx` and `.csv`. |
+| Deck | Presentations: 5 themes, text, shapes, images, presenter. `.pptx`. |
+| Huddle | Chat and calls: channels, DMs, threads, reactions, calls up to 8 with screen share. |
+| Relay | Mail: team mail, drafts, attachments; sends outside via your SMTP server. |
+| Cadence | Calendar: invites, RSVP, free/busy, repeats, `.ics`. |
+| Vault | Files: uploads, folders, versions, share links, WebDAV drive sync. |
+
+Nexa runs on your computer, your server or your cloud account, and it's free.
 
 ## What Nexa v0.1 does not do yet
 
@@ -32,7 +32,7 @@ Be clear about these before moving a team over.
 - **No incoming outside mail.** Relay delivers mail inside your workspace and can send out through an SMTP server you add. It does not receive mail from the internet yet.
 - **Calls are small.** Up to 8 people, connected directly to each other. Some office and mobile networks block direct connections; for those, add a TURN relay such as Cloudflare's free tier (see [deploy/RENDER.md](deploy/RENDER.md)).
 - **No native sync app.** Vault syncs through your computer's network drive feature (WebDAV) or `rclone`. There is no Nexa desktop client with files on demand. Windows only maps drives over HTTPS.
-- **Office files convert, they don't round-trip perfectly.** Text, tables, images, formulas, sheets and slides come through. Advanced features such as tracked changes, macros, pivot tables, animations and complex layouts are simplified or dropped.
+- **`.docx`, `.xlsx` and `.pptx` files convert, they don't round-trip perfectly.** Text, tables, images, formulas, sheets and slides come through. Advanced features such as tracked changes, macros, pivot tables, animations and complex layouts are simplified or dropped.
 - **Spreadsheet depth.** 73 functions cover everyday sums, lookups, text, dates and logic, and summary tables group and total rows. Macros and array formulas are not there, and a summary table is simpler than a full pivot table (one row grouping and one column split).
 - **No chat between companies.** Huddle works inside one workspace. Chat and calls across different companies' workspaces are coming with paid plans.
 - **No AI features.**

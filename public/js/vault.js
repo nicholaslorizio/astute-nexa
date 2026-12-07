@@ -1,4 +1,4 @@
-/* Vault: files and folders like OneDrive. Upload, drag and drop, share links, history, trash and sync to computers and phones. */
+/* Vault: files and folders. Upload, drag and drop, share links, history, trash and sync to computers and phones. */
 'use strict';
 (function () {
   const { h, $, $$, clear, icon, api, toast, fail, modal, menu, fileIcon, fileRoute, fmtSize, timeAgo, confirmBox, promptBox, download, pickFile, copyText, avatar } = Nexa;
@@ -379,7 +379,7 @@
       const content = {
         windows: [ol('Open File Explorer, right-click This PC and choose Map network drive.', `Pick a drive letter and paste the Vault address: ${dav}`, 'Tick Connect using different credentials and press Finish.', `Sign in with ${email} and your sync password.`),
           !https ? h('p', { class: 'small', style: { color: 'var(--warn)' } }, 'Windows only connects drives over https. Put Nexa behind https (the Render and Docker guides in the README do this) to map it as a drive.') : null,
-          h('p', { class: 'muted small' }, 'Want a folder that keeps a full copy offline and syncs both ways, like OneDrive? Install rclone (free) and run:'), rclone('%USERPROFILE%\\Nexa Vault')],
+          h('p', { class: 'muted small' }, 'Want a folder that keeps a full copy offline and syncs both ways? Install rclone (free) and run:'), rclone('%USERPROFILE%\\Nexa Vault')],
         mac: [ol('In Finder, choose Go then Connect to Server (Cmd+K).', `Paste ${dav} and press Connect.`, `Sign in with ${email} and your sync password. Vault shows up in the Finder sidebar.`),
           h('p', { class: 'muted small' }, 'For an offline copy that syncs both ways, install rclone (brew install rclone) and run:'), rclone('~/Nexa Vault')],
         linux: [ol(`Files (GNOME): Other Locations, then connect to ${dav.replace(/^http/, 'dav')}`, 'Dolphin (KDE): Network, then Add Network Folder, then WebDAV.'), h('p', { class: 'muted small' }, 'Two-way sync with rclone:'), rclone('~/Nexa Vault')],

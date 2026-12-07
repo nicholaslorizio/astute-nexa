@@ -203,7 +203,7 @@ Vault works as a network drive, so files show up in your computer's own file bro
    - **Linux:** your file manager's **Connect to Server**, or `rclone bisync` for two-way sync with offline copies.
    - **iPhone and Android:** a free WebDAV app, such as Documents by Readdle on iPhone, or FolderSync, Solid Explorer or Material Files on Android.
 
-Write, Grid and Deck files appear on the drive as `.docx`, `.xlsx` and `.pptx`. Saving over one from Word, Excel or PowerPoint keeps the old version in history.
+Write, Grid and Deck files appear on the drive as `.docx`, `.xlsx` and `.pptx`. Saving over one from another app on your computer keeps the old version in history.
 
 ## Settings
 
@@ -283,7 +283,7 @@ No build step. The server is Node.js with Express, SQLite (built into Node) and 
 
 ## More
 
-- [How Nexa compares with Microsoft 365](COMPARISON.md), including what v1 does not do yet
+- [What Nexa does today](ABOUT-NEXA.md), including what v1 does not do yet
 - [Brand guide](BRANDING.md)
 - [Open source licenses of the parts Nexa uses](LICENSES.md)
 
@@ -291,4 +291,4 @@ No build step. The server is Node.js with Express, SQLite (built into Node) and 
 
 Astute Nexa is free software under the [GNU Affero General Public License v3.0](LICENSE). You can use, change and share it. If you run a changed version for other people over a network, you must offer them your source code too.
 
-Astute Nexa is not affiliated with Microsoft. Microsoft 365, Word, Excel, PowerPoint, Teams, Outlook and OneDrive are trademarks of Microsoft Corporation.
+Other product names mentioned here are trademarks of their owners. Astute Nexa is not affiliated with or endorsed by them.

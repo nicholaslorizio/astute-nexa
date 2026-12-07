@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { startServer, setupOwner } = require('./helpers');
 
-test('Word, Excel and PowerPoint files go in and come out', async (t) => {
+test('.docx, .xlsx and .pptx files go in and come out', async (t) => {
   const srv = await startServer();
   t.after(() => srv.stop());
   const owner = await setupOwner(srv, { sampleContent: false });

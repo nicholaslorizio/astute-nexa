@@ -8,7 +8,7 @@
 
   Nexa.Router.add('/write/:id', ({ id }) => Nexa.openEditor({
     id, appId: 'write',
-    exportFormats: [{ label: 'Word document (.docx)', fmt: 'docx' }, { label: 'Web page (.html)', fmt: 'html' }],
+    exportFormats: [{ label: 'Document (.docx)', fmt: 'docx' }, { label: 'Web page (.html)', fmt: 'html' }],
     build({ body, content, canEdit, changed }) {
       const page = h('div', { class: 'page', contentEditable: canEdit ? 'true' : 'false', spellcheck: true, html: (content && content.html) || '' });
       const outline = h('nav', { class: 'outline', 'aria-label': 'Outline' });

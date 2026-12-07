@@ -1,5 +1,5 @@
 'use strict';
-// Vault: OneDrive-style file storage.
+// Vault: file storage with folders, versions, share links and drive sync.
 //  - Replacing an uploaded file keeps the old copy in version history.
 //  - Public share links (view or download, optional expiry, can be turned off).
 //  - Storage usage per person.

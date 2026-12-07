@@ -107,7 +107,7 @@ Architecture: amd64
 Maintainer: Astute Nexa <https://github.com/nicholaslorizio/astute-nexa>
 Homepage: https://github.com/nicholaslorizio/astute-nexa
 Recommends: chromium | chromium-browser | google-chrome-stable | microsoft-edge-stable | brave-browser
-Description: Free, open source alternative to Microsoft 365
+Description: Free, open source workspace for running your business
  Seven apps in one window: Write (documents, .docx), Grid (spreadsheets, .xlsx),
  Deck (presentations, .pptx), Huddle (chat and video calls), Relay (mail),
  Cadence (calendars) and Vault (files). Runs on this computer; data stays here.

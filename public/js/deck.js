@@ -30,7 +30,7 @@
 
   Nexa.Router.add('/deck/:id', ({ id, query }) => Nexa.openEditor({
     id, appId: 'deck',
-    exportFormats: [{ label: 'PowerPoint (.pptx)', fmt: 'pptx' }],
+    exportFormats: [{ label: 'Presentation (.pptx)', fmt: 'pptx' }],
     build({ body, content, canEdit, changed }) {
       const deck = content && content.slides ? content : { theme: 'aurora', slides: [{ id: 's1', elements: [] }] };
       let idx = 0, sel = null;
