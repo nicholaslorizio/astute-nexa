@@ -5,11 +5,15 @@ const crypto = require('node:crypto');
 const A = require('./auth');
 
 const RESET_TTL_MS = 24 * 60 * 60 * 1000;
+const SELF_RESET_TTL_MS = 60 * 60 * 1000; // a link someone asks for by email works for an hour
+const forgotLimit = A.rateLimiter(3, 60 * 60 * 1000); // links to one address an hour
 // A removed person's row stays so old chat messages keep a name, but nothing in it points to them any more.
 const REMOVED_DOMAIN = '@removed.invalid';
 const isRemoved = (u) => !!u && String(u.email || '').endsWith(REMOVED_DOMAIN);
+const escapeHtml = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-function attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkBase, workspaceName, loginLimit, deleteWorkspace, cloudName, onPaidPlan = () => false }) {
+function attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkBase, workspaceName, loginLimit, deleteWorkspace, cloudName, onPaidPlan = () => false,
+  twoStep = null, systemMail = null, canSend = null, publicUrl = '' }) {
   const { one, all, run, tx } = store;
   const bad = (m) => new HttpError(400, m);
   const activeOwners = () => one("SELECT COUNT(*) AS n FROM users WHERE role = 'owner' AND status = 'active'").n;
@@ -86,8 +90,45 @@ function attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkB
     });
     req.user = { id: uid };
     audit(req, 'auth.password_reset', uid);
+    // with two-step sign-in on, a new password alone doesn't sign anyone in: they sign in with it and their code
+    if (twoStep && twoStep.isOn(uid)) return res.json({ ok: true, signIn: true });
     res.setHeader('Set-Cookie', auth.cookieFor(auth.createSession(uid, req.get('user-agent')), auth.SESSION_TTL_MS));
     res.json({ ok: true });
+  }));
+
+  // ---------- forgot password: a reset link by email ----------
+  // The answer is the same whether or not the address has an account here, so it can't be used to find out who does.
+  const canEmail = () => !!(systemMail && publicUrl && (!canSend || canSend()));
+  app.post('/api/password/forgot', wrap(async (req, res) => {
+    if (!canEmail()) throw new HttpError(400, 'This workspace can’t send email yet. Ask your admin for a password reset link.');
+    if (!loginLimit('forgot|' + (req.ip || ''))) throw new HttpError(429, 'Too many tries. Try again in 15 minutes.');
+    const email = String((req.body || {}).email || '').trim();
+    if (!A.validEmail(email)) throw bad('Type the email you sign in with.');
+    const sent = { ok: true, message: `If ${email} has an account here, a link to set a new password is on its way. It works for one hour.` };
+    const u = one('SELECT id, email, name, status, pass_hash FROM users WHERE email = ?', email);
+    if (!u || u.status !== 'active' || isRemoved(u) || u.pass_hash === A.SSO_ONLY || !forgotLimit(u.id)) return res.json(sent);
+    const token = crypto.randomBytes(24).toString('base64url');
+    const now = Date.now();
+    tx(() => {
+      run('DELETE FROM password_resets WHERE user_id = ?', u.id); // only the newest link works
+      run('INSERT INTO password_resets (token_hash, user_id, created_by, created_at, expires_at) VALUES (?,?,?,?,?)', A.sha256(token), u.id, u.id, now, now + SELF_RESET_TTL_MS);
+    });
+    const link = `${publicUrl}${linkBase}/#/reset/${token}`;
+    const ws = escapeHtml(workspaceName());
+    const first = escapeHtml(String(u.name).split(' ')[0] || 'there');
+    // sent after the answer, so how long the answer takes doesn't show whether the address has an account
+    const who = { user: { id: u.id }, ip: req.ip };
+    setImmediate(async () => {
+      try {
+        const ok = await systemMail({ to: u.email, from: `${workspaceName()} on Astute Nexa`, subject: `Set a new password for ${workspaceName()}`,
+          html: `<p>Hi ${first},</p><p>Someone asked to set a new password for your ${ws} account on Astute Nexa. To pick a new one, open this link. It works once, for one hour:</p>`
+            + `<p><a href="${escapeHtml(link)}">${escapeHtml(link)}</a></p><p>If this wasn’t you, ignore this email. Your password stays the same.</p>` });
+        audit(who, ok ? 'auth.reset_emailed' : 'auth.reset_email_skipped', u.id);
+      } catch (e) {
+        try { audit(who, 'auth.reset_email_failed', u.id, { why: String(e && e.message).slice(0, 200) }); } catch { /* the workspace may be gone */ }
+      }
+    });
+    res.json(sent);
   }));
 
   // ---------- removing a person, or yourself ----------
@@ -127,7 +168,7 @@ function attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkB
     res.json({ ok: true });
   });
 
-  return { isRemoved, removePerson };
+  return { isRemoved, removePerson, canEmail };
 }
 
 module.exports = { attachAccount, isRemoved, REMOVED_DOMAIN };

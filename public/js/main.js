@@ -13,7 +13,7 @@
     Nexa.state.workspace = s.workspace;
     Nexa.state.user = s.user;
     Nexa.state.sourceUrl = s.sourceUrl; Nexa.state.version = s.version;
-    Nexa.state.linkBase = s.linkBase || ''; Nexa.state.sso = s.sso || []; Nexa.state.cloud = s.cloud || null;
+    Nexa.state.linkBase = s.linkBase || ''; Nexa.state.sso = s.sso || []; Nexa.state.cloud = s.cloud || null; Nexa.state.forgotByEmail = !!s.forgotByEmail;
     Nexa.state.onlineCalls = s.onlineCalls || null;
     Nexa.state.plan = s.plan || null;
     Nexa.pro.applyBrand(s.brand || null);

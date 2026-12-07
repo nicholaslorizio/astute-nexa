@@ -727,7 +727,19 @@ ${note ? `<p style="padding:10px 12px;background:#ecfdf5;border-radius:8px">${pa
     res.status(r.status || 200).json(r);
   });
 
-  return { receiveMail, secretOk, addressFor };
+  /**
+   * Mail from the workspace itself (a password reset link), from its usual address. It counts toward the daily
+   * outside-mail limit. Returns false when this workspace can't send outside mail.
+   */
+  async function systemMail({ to, subject, html, from }) {
+    if (!transport || !A.validEmail(to)) return false;
+    if (mailCap() && usedToday('mail_out_day') + 1 > mailCap()) return false;
+    const name = String(from || 'Astute Nexa').replace(/["\\\r\n]/g, '');
+    await transport.sendMail({ from: `"${name}" <${smtpFrom || 'no-reply@' + idDomain()}>`, to, subject, html });
+    addToday('mail_out_day', 1);
+    return true;
+  }
+  return { receiveMail, secretOk, addressFor, systemMail, canSend: () => !!transport };
 }
 
 // ---------- iCalendar helpers ----------

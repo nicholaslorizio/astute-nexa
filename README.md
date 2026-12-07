@@ -128,7 +128,9 @@ Relay can send to and receive from any email address, on every plan, with free s
 
 **Admin console (for IT teams):** owners and admins open it from the account menu, the app grid, or **People > Admin console**. It has everyone in one list with search and filters, role changes, password reset links, turning accounts off and removing people, the invites nobody has used yet (with **Cancel invite**), a **Download people list** CSV, and **Roles and permissions**: a table where an owner ticks what admins, members and guests may do (invite people, create channels, email outside addresses, make public file links, make guest call links). Owners can always do everything. It's all on the Free plan, and every change goes into the activity log.
 
-**Forgot a password?** Nexa doesn't need a mail server for this. An admin opens **People**, clicks **More** next to the person, then **Make a password reset link**, and sends it with **Open in my mail app** or any chat. The link works once, for 24 hours.
+**Two-step sign-in:** anyone who signs in with a password can turn it on in **Profile and password**. After the password, Nexa asks for the 6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password or any app that takes a setup key). Turning it on gives 10 backup codes, each good for one sign-in without the phone. Turning it on signs out your other sessions. If someone loses their phone and their backup codes, an admin can turn it off for them from **People > More > Turn off two-step sign-in** (only an owner can for an admin or owner), which signs them out everywhere. People who sign in with Google, Apple or single sign-on use that provider's second step instead. App passwords for mail, calendar and file sync don't ask for a code.
+
+**Forgot a password?** When the server can send email (`NEXA_BREVO_API_KEY` or `NEXA_SMTP_URL`, plus `NEXA_PUBLIC_URL`), the sign-in page has **Forgot your password?**: it emails a link that works once, for one hour, at most three an hour per address, and answers the same whether or not the address has an account. Without email, an admin opens **People**, clicks **More** next to the person, then **Make a password reset link**, and sends it with **Open in my mail app** or any chat. That link works once, for 24 hours. Either way, someone with two-step sign-in still needs their code after setting a new password.
 
 **Leaving or tidying up:** an admin can remove a person from **People > More > Remove from workspace**. Anyone can delete their own account from **Profile and password**. On the online version, an owner can also delete the whole workspace there. A removed person's files, mail and events are deleted; their past chat messages stay, shown as from a former member.
 
@@ -226,7 +228,7 @@ Set these as environment variables before you start Nexa. All are optional.
 | `NEXA_SOURCE_URL` | this repo | The source code link shown in the app, which the AGPL asks you to offer. Point it at your copy if you change the code. |
 | `NEXA_CLOUD` | off | Set to `1` to host many workspaces on one server, each opened at `/w/<name>`. |
 | `NEXA_PUBLIC_URL` | none | The site's `https://` address, needed for Google and Apple sign-in, and used for a workspace's own single sign-on. |
-| `NEXA_SECRET_KEY` | made in `NEXA_DATA` on a self-hosted server | A long random value that locks saved sign-in secrets. Needed on the cloud host and hosted servers. Keep it the same once set. |
+| `NEXA_SECRET_KEY` | made in `NEXA_DATA` on a self-hosted server | A long random value that locks saved sign-in secrets, including two-step sign-in keys. Needed on the cloud host and hosted servers. Keep it the same once set: changing it turns off everyone's two-step sign-in codes until they set it up again. |
 | `NEXA_MAX_WORKSPACES` | `100` | With `NEXA_CLOUD`, the most workspaces the server will hold. |
 | `NEXA_WORKSPACE_GB` | `1` | With `NEXA_CLOUD`, storage for each workspace. |
 | `NEXA_GOOGLE_CLIENT_ID`, `NEXA_GOOGLE_CLIENT_SECRET` | none | Turn on Continue with Google. |
@@ -247,6 +249,7 @@ Set these as environment variables before you start Nexa. All are optional.
 - A strict Content Security Policy blocks outside scripts, and documents are cleaned of scripts on save.
 - Public share links can expire, can be view-only, and the owner can turn them off for the whole workspace.
 - Disabling an account ends its sessions and live connections at once. So does using a password reset link.
+- Two-step sign-in codes follow RFC 6238. Each code works once, five wrong codes end the sign-in, backup codes are stored hashed, and the app keys are locked with `NEXA_SECRET_KEY`.
 - With the paid add-on, card payments happen on the payment processor's own page, so Nexa never sees card numbers. Its keys are read from the environment only, and every payment webhook is checked against its signature.
 - Mail hides pictures from outside sites until you click **Show pictures**, so senders can't track when you open their mail.
 - The first time someone signs in with Google or Apple to an account that has a password, that password is cleared and its sessions end. This stops anyone who made the account first with someone else's email.
