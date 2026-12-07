@@ -4,13 +4,13 @@
 
 <p align="center"><b>Docs, sheets, slides, chat and calls, mail, calendar and files. One free workspace your team owns.</b></p>
 
-<p align="center"><a href="https://astute-nexa.onrender.com/cloud"><img src="https://img.shields.io/badge/Use_it_free-in_your_browser-6D4BFF?style=for-the-badge" alt="Use it free in your browser"></a> <a href="#download-for-your-computer"><img src="https://img.shields.io/badge/Download-Windows_%C2%B7_Mac_%C2%B7_Linux-22C7E8?style=for-the-badge" alt="Download for Windows, Mac or Linux"></a></p>
+<p align="center"><a href="https://astutenexa.pro/cloud"><img src="https://img.shields.io/badge/Use_it_free-in_your_browser-6D4BFF?style=for-the-badge" alt="Use it free in your browser"></a> <a href="#download-for-your-computer"><img src="https://img.shields.io/badge/Download-Windows_%C2%B7_Mac_%C2%B7_Linux-22C7E8?style=for-the-badge" alt="Download for Windows, Mac or Linux"></a></p>
 
 <p align="center">Write · Grid · Deck · Huddle · Relay · Cadence · Vault</p>
 
-<h2 align="center"><a href="https://astute-nexa.onrender.com/cloud">Use it free in your browser</a></h2>
+<h2 align="center"><a href="https://astutenexa.pro/cloud">Use it free in your browser</a></h2>
 
-<p align="center"><b><a href="https://astute-nexa.onrender.com/cloud">astute-nexa.onrender.com/cloud</a></b></p>
+<p align="center"><b><a href="https://astutenexa.pro/cloud">astutenexa.pro/cloud</a></b></p>
 
 <p align="center">Nothing to install · make a workspace for your team and invite them with one link · chat and video calls between users<br>On the free plan, the first visit after a quiet spell can take about a minute to load.</p>
 
@@ -60,7 +60,7 @@ Mail between people on the same computer works right away. To email anyone else,
 
 The downloaded app keeps everything on your computer, so nobody else can reach it. Its call buttons go through the free online version instead:
 
-1. Make a free online workspace at [astute-nexa.onrender.com/cloud](https://astute-nexa.onrender.com/cloud) if you don't have one.
+1. Make a free online workspace at [astutenexa.pro/cloud](https://astutenexa.pro/cloud) if you don't have one.
 2. In the app, open **Huddle**, pick a conversation and click **Video call**.
 3. Type your online workspace's name once and click **Open for calls**. It opens in a new window and the app remembers it.
 4. Call anyone in that workspace, or click **Call link** there to text a link that someone can join from their phone with no account. Got a call link from someone else? Paste it in the same box and click **Join**.
@@ -111,7 +111,7 @@ Both have Google and Apple sign-in ready to switch on.
 
 ### Paid plans
 
-This repository is the free suite, and it stays free and open source under the AGPL. Paid plans (Pro and Enterprise, card payments, email on your own domain, and single sign-on with directory sync) come from a separate add-on that is not part of this repository. The hosted version at [astute-nexa.onrender.com](https://astute-nexa.onrender.com/cloud) runs with it.
+This repository is the free suite, and it stays free and open source under the AGPL. Paid plans (Pro and Enterprise, card payments, email on your own domain, and single sign-on with directory sync) come from a separate add-on that is not part of this repository. The hosted version at [astutenexa.pro](https://astutenexa.pro/cloud) runs with it.
 
 Nexa loads an add-on from the folder named in `NEXA_ADDON`, or from a folder named `addon` next to the app. Without one, every workspace is on Free. How an add-on plugs in is written at the top of [server/addon.js](server/addon.js).
 
@@ -154,7 +154,7 @@ Sharing works the same everywhere: a file is private until you share it, people 
 
 Nexa has a built-in MCP server, so anyone in a workspace can connect their own AI assistant (any app that takes a remote MCP server) and ask it to work with their files, mail, calendar, chat and call notes. Nexa adds no AI charges: each person uses their own assistant's plan. It works on the free plan.
 
-In Nexa, open your account menu and choose **Connect an AI assistant**. Copy the address it shows. On the online version it looks like `https://astute-nexa.onrender.com/w/<your-workspace>/mcp`. Every assistant uses this same address.
+In Nexa, open your account menu and choose **Connect an AI assistant**. Copy the address it shows. On the online version it looks like `https://astutenexa.pro/w/<your-workspace>/mcp`. Every assistant uses this same address.
 
 **Claude (claude.ai or the Claude desktop app)**
 
@@ -242,7 +242,7 @@ Set these as environment variables before you start Nexa. All are optional.
 | `NEXA_FREE_CALL_PEOPLE`, `NEXA_FREE_CALL_MINUTES` | `8`, `60` | Call size and length. `0` minutes means no limit. |
 | `NEXA_ADDON` | `addon` next to the app, when it exists | The folder of a paid add-on to load, or `off` to run without one. See [server/addon.js](server/addon.js). |
 | `NEXA_ICE_POLICY` | `all` | Set to `relay` to send every call through TURN, to check the relay works. |
-| `NEXA_ONLINE_URL` | `https://astute-nexa.onrender.com` | Where a Nexa that only its own computer can reach (the downloaded app, or `HOST=127.0.0.1`) sends people to make calls. Set to `off` to keep its own call buttons. |
+| `NEXA_ONLINE_URL` | `https://astutenexa.pro` | Where a Nexa that only its own computer can reach (the downloaded app, or `HOST=127.0.0.1`) sends people to make calls. Set to `off` to keep its own call buttons. |
 
 ## Security
 
