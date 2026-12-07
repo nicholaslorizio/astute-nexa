@@ -256,6 +256,8 @@
       { label: 'Write an email', icon: 'relay', run: () => { Nexa.router.go('#/relay'); setTimeout(() => Nexa.apps.relay && Nexa.apps.relay.compose(), 300); } },
       { label: 'New calendar event', icon: 'cadence', run: () => { Nexa.router.go('#/cadence'); setTimeout(() => Nexa.apps.cadence && Nexa.apps.cadence.newEvent(), 300); } },
       { label: 'Import a file (.docx .xlsx .pptx .csv)', icon: 'upload', run: () => Nexa.importFiles() },
+      { label: 'Import a folder of Office files', icon: 'folder', run: () => Nexa.importFolder() },
+      { label: 'Import mail (.pst .mbox .eml)', icon: 'relay', run: () => { Nexa.router.go('#/relay'); setTimeout(() => Nexa.apps.relay && Nexa.apps.relay.importMail(), 300); } },
       ...APPS.map((a) => ({ label: 'Open ' + a.name, icon: a.id, run: () => Nexa.router.go(a.route) })),
       { label: 'Invite people', icon: 'people', run: () => Nexa.router.go('#/people') },
     ];
@@ -313,18 +315,64 @@
       return r.file;
     } catch (e) { fail(e); }
   };
+  const IMPORTABLE = /\.(docx|xlsx|csv|pptx|html?|md|txt|zip)$/i;
   Nexa.importFiles = async (parent, files) => {
-    files = files || await Nexa.pickFile('.docx,.xlsx,.csv,.pptx,.html,.htm,.md,.txt', true);
+    files = files || await Nexa.pickFile('.docx,.xlsx,.csv,.pptx,.html,.htm,.md,.txt,.zip', true);
     let last = null;
     for (const f of files) {
       try {
-        const r = await api(`/api/import${parent ? '?parent=' + parent : ''}`, { method: 'POST', raw: f, headers: { 'x-filename': encodeURIComponent(f.name), 'content-type': 'application/octet-stream' } });
-        last = r.file; toast(`Imported ${f.name}`);
+        const r = await api(`/api/import${parent ? '?parent=' + parent : ''}`, { method: 'POST', raw: f,
+          headers: { 'x-filename': encodeURIComponent(f.name), 'x-modified': String(f.lastModified || ''), 'content-type': 'application/octet-stream' } });
+        if (r.files) { toast(`Imported ${r.files.length} file${r.files.length === 1 ? '' : 's'} from ${f.name}${r.skipped.length ? `, ${r.skipped.length} left out` : ''}`); last = r.files[0] || last; }
+        else { last = r.file; toast(`Imported ${f.name}`); }
       } catch (e) { fail(e); }
     }
-    if (last && files.length === 1) Nexa.router.go(fileRoute(last));
+    if (last && files.length === 1 && !/\.zip$/i.test(files[0].name)) Nexa.router.go(fileRoute(last));
     return last;
   };
+  // A whole folder of Word, Excel and PowerPoint files: its subfolders are made here and each file keeps its dates.
+  Nexa.importFolder = (parent) => new Promise((resolve) => {
+    const i = h('input', { type: 'file', multiple: true, style: { display: 'none' } });
+    i.webkitdirectory = true;
+    i.addEventListener('change', async () => {
+      const all = [...i.files]; i.remove();
+      const files = all.filter((f) => IMPORTABLE.test(f.name) && !f.name.startsWith('~$') && !f.name.startsWith('.') && !/\.zip$/i.test(f.name));
+      const old = all.filter((f) => /\.(doc|xls|ppt)$/i.test(f.name));
+      if (!files.length) { toast(old.length ? 'Those are older Office files. Save them as .docx, .xlsx or .pptx first.' : 'That folder has no Word, Excel or PowerPoint files.'); return resolve(null); }
+      const status = h('div', { class: 'muted small' });
+      const bar = h('progress', { max: files.length, value: 0, style: { width: '100%' } });
+      let stop = false;
+      const m = modal({ title: 'Importing a folder', body: [status, bar], actions: [{ label: 'Stop', onClick: () => { stop = true; } }], onClose: () => { stop = true; } });
+      let done = 0;
+      const missed = [];
+      for (const f of files) {
+        if (stop) break;
+        status.textContent = `${f.webkitRelativePath || f.name} (${done + 1} of ${files.length})`;
+        const dir = String(f.webkitRelativePath || '').split('/').slice(0, -1).join('/');
+        try {
+          await api(`/api/import${parent ? '?parent=' + parent : ''}`, { method: 'POST', raw: f,
+            headers: { 'x-filename': encodeURIComponent(f.name), 'x-path': encodeURIComponent(dir), 'x-modified': String(f.lastModified || ''), 'content-type': 'application/octet-stream' } });
+          done++;
+        } catch (e) {
+          missed.push(`${f.name}: ${e.message}`);
+          if (e.status === 507) break; // storage is full: the rest won't fit either
+        }
+        bar.value = done + missed.length;
+      }
+      m.close();
+      const note = [`Imported ${done} of ${files.length} file${files.length === 1 ? '' : 's'}, with their folders and dates.`];
+      if (old.length) note.push(`${old.length} older Office file${old.length === 1 ? ' was' : 's were'} left out; save ${old.length === 1 ? 'it' : 'them'} as .docx, .xlsx or .pptx and import again.`);
+      if (missed.length) note.push(`${missed.length} couldn't be imported: ${missed.slice(0, 3).join('; ')}${missed.length > 3 ? '…' : ''}`);
+      modal({ title: 'Folder imported', body: h('p', { style: { margin: 0 } }, note.join(' ')), actions: [{ label: 'Done', kind: 'primary' }] });
+      resolve(done);
+    });
+    document.body.append(i); i.click();
+  });
+  Nexa.importMenu = (anchor, parent, after) => menu(anchor, [
+    { label: 'Files (.docx .xlsx .pptx .csv .zip)', icon: 'upload', onClick: async () => { await Nexa.importFiles(parent); after && after(); } },
+    { label: 'A whole folder, keeping its folders', icon: 'folder', onClick: async () => { await Nexa.importFolder(parent); after && after(); } },
+    { label: 'Mail (.pst .mbox .eml)', icon: 'relay', onClick: () => { Nexa.router.go('#/relay'); setTimeout(() => Nexa.apps.relay && Nexa.apps.relay.importMail(), 300); } },
+  ]);
 
   // ---------- home: what needs you first, then your files, mail, calendar, chats and each add-on app's own card ----------
   function homeCard(ic, title, link, body, attrs = {}) {
@@ -359,7 +407,7 @@
       h('div', { class: 'hello' },
         h('div', {}, h('div', { class: 'muted' }, fmtDate(Date.now(), { weekday: 'long', month: 'long' })), h('h1', {}, `${greet}, ${u.name.split(' ')[0]}`)),
         h('div', { class: 'row' },
-          h('button', { class: 'btn', onclick: () => Nexa.importFiles() }, icon('upload', 16), 'Import'),
+          h('button', { class: 'btn', onclick: (e) => Nexa.importMenu(e.currentTarget) }, icon('upload', 16), 'Import'),
           h('button', { class: 'btn primary', onclick: (e) => menu(e.currentTarget, [
             { label: 'Document', icon: 'write', onClick: () => Nexa.newFile('doc') },
             { label: 'Spreadsheet', icon: 'grid', onClick: () => Nexa.newFile('sheet') },
