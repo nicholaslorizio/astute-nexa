@@ -334,8 +334,8 @@ test('guest call links expire', async (t) => {
 test('the desktop app sends calls to the online version', async (t) => {
   const { onlineCallsUrl } = require('../server/index');
   await t.test('only Nexa that this computer alone can reach does it', () => {
-    assert.equal(onlineCallsUrl('127.0.0.1', {}), 'https://astute-nexa.onrender.com');
-    assert.equal(onlineCallsUrl('localhost', {}), 'https://astute-nexa.onrender.com');
+    assert.equal(onlineCallsUrl('127.0.0.1', {}), 'https://astutenexa.pro');
+    assert.equal(onlineCallsUrl('localhost', {}), 'https://astutenexa.pro');
     assert.equal(onlineCallsUrl('0.0.0.0', {}), null);
     assert.equal(onlineCallsUrl('10.0.0.5', {}), null);
   });
@@ -346,10 +346,10 @@ test('the desktop app sends calls to the online version', async (t) => {
     assert.equal(onlineCallsUrl('127.0.0.1', { NEXA_ONLINE_URL: 'not a url' }), null);
   });
   await t.test('the page learns where to go, and the call buttons know what to do with it', async () => {
-    const srv = await startServer({ onlineCalls: 'https://astute-nexa.onrender.com' });
+    const srv = await startServer({ onlineCalls: 'https://astutenexa.pro' });
     try {
       const s = await srv.client().get('/api/state');
-      assert.equal(s.body.onlineCalls, 'https://astute-nexa.onrender.com');
+      assert.equal(s.body.onlineCalls, 'https://astutenexa.pro');
       const js = (await srv.client().get('/js/huddle.js')).buf.toString();
       assert.match(js, /if \(Nexa\.state\.onlineCalls\) return this\.online\(\)/);
     } finally { await srv.close(); }

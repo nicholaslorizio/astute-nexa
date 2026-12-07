@@ -117,7 +117,7 @@ function start({ open = false } = {}) {
 
 // Nexa that only this computer can reach (the desktop app, or HOST=127.0.0.1) can't call anyone else,
 // so its call buttons open the free online version instead. NEXA_ONLINE_URL=off turns that off.
-const DEFAULT_ONLINE = 'https://astute-nexa.onrender.com';
+const DEFAULT_ONLINE = 'https://astutenexa.pro';
 /**
  * The key that locks single sign-on client secrets: NEXA_SECRET_KEY, or on a self-hosted server a random key kept
  * in the data folder (made the first time). Returns null when neither is possible.
