@@ -123,6 +123,7 @@
       { label: 'Upload files', icon: 'upload', onClick: async () => { const fs = await pickFile('', true); uploadEntries(fs.map((f) => ({ file: f, path: f.name })), V.folder); } },
       { label: 'Upload a folder', icon: 'folder', onClick: pickFolder },
       { label: 'Import Office files to edit', icon: 'upload', onClick: async () => { await Nexa.importFiles(V.folder); load(); } },
+      { label: 'Import a folder of Office files', icon: 'folder', onClick: async () => { await Nexa.importFolder(V.folder); load(); } },
     ]);
     // The add-on can add its own tabs after these (Nexa.pro.vaultTabs returns [{ name, icon, href }]).
     let extra = [];

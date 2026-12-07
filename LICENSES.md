@@ -2,13 +2,14 @@
 
 Astute Nexa itself is licensed under the [GNU AGPL-3.0](LICENSE).
 
-Nexa uses 258 open source packages when it runs (counted from `npm ls --omit=dev`). All of them allow use inside an AGPL-3.0 project. Development-only tools are not shipped and are not listed.
+Nexa uses 294 open source packages when it runs (counted from `npm ls --omit=dev`). All of them allow use inside an AGPL-3.0 project. Development-only tools are not shipped and are not listed.
 
 ## Packages to know about
 
 | Package | License | What it means |
 |---|---|---|
 | jszip | MIT **or** GPL-3.0-or-later (your choice) | Nexa uses it under the **MIT** option. No GPL terms apply. |
+| @zone-eu/mailsplit (pulled in by mailparser) | MIT **or** EUPL-1.1+ (your choice) | Nexa uses it under the **MIT** option. |
 | buffers 0.1.1 (pulled in by exceljs > unzipper > binary) | No license field in its package | The package states no license. Treat it as unclear until confirmed, or replace exceljs's zip reader if your lawyers ask. |
 
 No package uses the GPL, LGPL, MPL, EPL or SSPL as its only license.
@@ -27,25 +28,28 @@ No package uses the GPL, LGPL, MPL, EPL or SSPL as its only license.
 | htmlparser2, domutils | MIT, BSD-2-Clause | Reading documents |
 | sanitize-html | MIT | Cleaning documents and mail |
 | nodemailer | MIT-0 | Sending outside mail |
+| mailparser | MIT | Reading mail brought over from other apps |
+| pst-extractor | MIT | Reading Outlook data files (`.pst`) |
 | @anthropic-ai/sdk | MIT | Built-in AI writing help, for Pro workspaces |
 
 ## Counts by license
 
 | License | Packages |
 |---|---|
-| MIT | 220 |
+| MIT | 245 |
 | ISC | 15 |
-| BSD-2-Clause | 8 |
-| BSD-3-Clause | 5 |
-| Apache-2.0 | 2 |
-| Unlicense | 1 |
-| UNKNOWN | 1 |
-| MIT/X11 | 1 |
-| MIT-0 | 1 |
-| BlueOak-1.0.0 | 1 |
-| BSD | 1 |
-| (MIT OR GPL-3.0-or-later) | 1 |
+| BSD-2-Clause | 13 |
+| BSD-3-Clause | 6 |
+| Apache-2.0 | 5 |
+| Unlicense | 2 |
 | (MIT AND Zlib) | 1 |
+| (MIT OR EUPL-1.1+) | 1 |
+| (MIT OR GPL-3.0-or-later) | 1 |
+| BSD | 1 |
+| BlueOak-1.0.0 | 1 |
+| MIT-0 | 1 |
+| MIT/X11 | 1 |
+| UNKNOWN | 1 |
 
 ## Full list
 
@@ -53,12 +57,18 @@ No package uses the GPL, LGPL, MPL, EPL or SSPL as its only license.
 
 | Package | License |
 |---|---|
+| @anthropic-ai/sdk@1.14.0 | Apache-2.0 |
+| @babel/runtime@7.29.16 | MIT |
 | @fast-csv/format@4.3.5 | MIT |
 | @fast-csv/parse@4.3.6 | MIT |
+| @opentelemetry/api@1.10.0 | Apache-2.0 |
+| @selderee/plugin-htmlparser2@0.12.0 | MIT |
+| @stablelib/base64@1.0.1 | MIT |
 | @types/node@14.18.63 | MIT |
 | @types/node@22.20.5 | MIT |
 | @types/node@26.6.7 | MIT |
 | @xmldom/xmldom@0.8.15 | MIT |
+| @zone-eu/mailsplit@5.4.31 | (MIT OR EUPL-1.1+) |
 | accepts@2.0.0 | MIT |
 | archiver-utils@2.1.0 | MIT |
 | archiver-utils@3.0.4 | MIT |
@@ -101,21 +111,29 @@ No package uses the GPL, LGPL, MPL, EPL or SSPL as its only license.
 | data-view-byte-offset@1.0.1 | MIT |
 | dayjs@1.11.23 | MIT |
 | debug@4.4.3 | MIT |
+| deepmerge-ts@8.0.2 | BSD-3-Clause |
 | define-data-property@1.1.4 | MIT |
 | define-properties@1.2.1 | MIT |
 | depd@2.0.0 | MIT |
 | dingbat-to-unicode@1.0.2 | BSD-2-Clause |
 | docx@9.16.0 | MIT |
+| dom-serializer@2.0.0 | MIT |
 | dom-serializer@3.1.1 | MIT |
+| domelementtype@2.3.0 | BSD-2-Clause |
 | domelementtype@3.0.0 | BSD-2-Clause |
+| domhandler@5.0.3 | BSD-2-Clause |
 | domhandler@6.0.1 | BSD-2-Clause |
+| domutils@3.2.2 | BSD-2-Clause |
 | domutils@4.0.2 | BSD-2-Clause |
 | duck@0.1.12 | BSD |
 | dunder-proto@1.0.1 | MIT |
 | duplexer2@0.1.4 | BSD-3-Clause |
 | ee-first@1.1.1 | MIT |
 | encodeurl@2.0.3 | MIT |
+| encoding-japanese@2.5.0 | MIT |
 | end-of-stream@1.4.5 | MIT |
+| entities@4.5.0 | BSD-2-Clause |
+| entities@7.0.1 | BSD-2-Clause |
 | entities@8.1.0 | BSD-2-Clause |
 | es-abstract-get@1.0.0 | MIT |
 | es-abstract@1.24.2 | MIT |
@@ -130,6 +148,7 @@ No package uses the GPL, LGPL, MPL, EPL or SSPL as its only license.
 | exceljs@4.4.0 | MIT |
 | express@5.3.0 | MIT |
 | fast-csv@4.3.6 | MIT |
+| fast-sha256@1.3.0 | Unlicense |
 | fflate@0.8.3 | MIT |
 | finalhandler@2.1.1 | MIT |
 | for-each@0.3.5 | MIT |
@@ -155,6 +174,9 @@ No package uses the GPL, LGPL, MPL, EPL or SSPL as its only license.
 | has-symbols@1.1.0 | MIT |
 | has-tostringtag@1.0.2 | MIT |
 | hasown@2.0.4 | MIT |
+| he@1.2.0 | MIT |
+| html-to-text@10.0.1 | MIT |
+| htmlparser2@10.1.0 | MIT |
 | htmlparser2@12.0.0 | MIT |
 | http-errors@2.0.1 | MIT |
 | https@1.0.0 | ISC |
@@ -192,10 +214,16 @@ No package uses the GPL, LGPL, MPL, EPL or SSPL as its only license.
 | is-weakset@2.0.4 | MIT |
 | isarray@1.0.0 | MIT |
 | isarray@2.0.5 | MIT |
+| json-schema-to-ts@3.1.1 | MIT |
 | jszip@3.10.2 | (MIT OR GPL-3.0-or-later) |
 | launder@1.7.2 | MIT |
 | lazystream@1.0.1 | MIT |
+| leac@0.7.0 | MIT |
+| libbase64@1.4.1 | MIT |
+| libmime@5.6.5 | MIT |
+| libqp@3.0.2 | MIT |
 | lie@3.3.0 | MIT |
+| linkify-it@6.1.0 | MIT |
 | listenercount@1.0.1 | ISC |
 | lodash.defaults@4.2.0 | MIT |
 | lodash.difference@4.5.0 | MIT |
@@ -210,7 +238,9 @@ No package uses the GPL, LGPL, MPL, EPL or SSPL as its only license.
 | lodash.isundefined@3.0.1 | MIT |
 | lodash.union@4.6.0 | MIT |
 | lodash.uniq@4.5.0 | MIT |
+| long@5.3.2 | Apache-2.0 |
 | lop@0.4.2 | BSD-2-Clause |
+| mailparser@3.15.2 | MIT |
 | mammoth@1.13.0 | BSD-2-Clause |
 | math-intrinsics@1.1.0 | MIT |
 | media-typer@1.1.1 | MIT |
@@ -225,7 +255,7 @@ No package uses the GPL, LGPL, MPL, EPL or SSPL as its only license.
 | nanoid@3.3.20 | MIT |
 | nanoid@6.0.2 | MIT |
 | negotiator@1.1.0 | MIT |
-| nodemailer@10.6.1 | MIT-0 |
+| nodemailer@10.6.3 | MIT-0 |
 | normalize-path@3.0.0 | MIT |
 | object-inspect@1.14.0 | MIT |
 | object-keys@1.1.1 | MIT |
@@ -236,15 +266,19 @@ No package uses the GPL, LGPL, MPL, EPL or SSPL as its only license.
 | own-keys@1.0.2 | MIT |
 | pako@1.0.11 | (MIT AND Zlib) |
 | parse-srcset@1.0.2 | MIT |
+| parseley@0.13.1 | MIT |
 | parseurl@1.3.3 | MIT |
 | path-is-absolute@1.0.1 | MIT |
 | path-to-regexp@8.4.2 | MIT |
+| peberminta@0.10.0 | MIT |
 | picocolors@1.1.1 | ISC |
 | possible-typed-array-names@1.1.0 | MIT |
 | postcss@8.5.33 | MIT |
 | pptxgenjs@4.0.1 | MIT |
 | process-nextick-args@2.0.1 | MIT |
 | proxy-addr@2.0.8 | MIT |
+| pst-extractor@1.12.0 | MIT |
+| punycode.js@2.3.1 | MIT |
 | qs@6.17.1 | BSD-3-Clause |
 | range-parser@1.3.0 | MIT |
 | raw-body@3.0.2 | MIT |
@@ -263,6 +297,7 @@ No package uses the GPL, LGPL, MPL, EPL or SSPL as its only license.
 | safer-buffer@2.1.2 | MIT |
 | sanitize-html@2.18.2 | MIT |
 | saxes@5.0.1 | ISC |
+| selderee@0.12.0 | MIT |
 | send@1.2.1 | MIT |
 | serve-static@2.2.1 | MIT |
 | set-function-length@1.2.2 | MIT |
@@ -276,6 +311,7 @@ No package uses the GPL, LGPL, MPL, EPL or SSPL as its only license.
 | side-channel@1.1.1 | MIT |
 | source-map-js@1.2.4 | BSD-3-Clause |
 | sprintf-js@1.0.3 | BSD-3-Clause |
+| standardwebhooks@1.3.0 | MIT |
 | statuses@2.0.2 | MIT |
 | stop-iteration-iterator@1.1.0 | MIT |
 | string.prototype.trim@1.2.11 | MIT |
@@ -284,15 +320,18 @@ No package uses the GPL, LGPL, MPL, EPL or SSPL as its only license.
 | string_decoder@1.1.1 | MIT |
 | string_decoder@1.3.0 | MIT |
 | tar-stream@2.2.0 | MIT |
+| tlds@1.261.0 | MIT |
 | tmp@0.2.7 | MIT |
 | toidentifier@1.0.1 | MIT |
 | traverse@0.3.10 | MIT |
+| ts-algebra@2.0.0 | MIT |
 | type-is@2.1.0 | MIT |
 | typed-array-buffer@1.0.3 | MIT |
 | typed-array-byte-length@1.0.3 | MIT |
 | typed-array-byte-offset@1.0.5 | MIT |
 | typed-array-length@1.0.8 | MIT |
 | typedarray.prototype.slice@1.0.6 | MIT |
+| uc.micro@3.0.0 | MIT |
 | unbox-primitive@1.1.0 | MIT |
 | underscore@1.13.8 | MIT |
 | undici-types@6.21.0 | MIT |
@@ -300,6 +339,7 @@ No package uses the GPL, LGPL, MPL, EPL or SSPL as its only license.
 | unpipe@1.0.0 | MIT |
 | unzipper@0.10.14 | MIT |
 | util-deprecate@1.0.2 | MIT |
+| uuid-parse@1.1.0 | MIT |
 | uuid@11.1.1 | MIT |
 | vary@1.1.2 | MIT |
 | which-boxed-primitive@1.1.1 | MIT |

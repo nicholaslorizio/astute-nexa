@@ -140,11 +140,11 @@ Relay can send to and receive from any email address, on every plan, with free s
 
 | App | What it does |
 |---|---|
-| **Write** | Documents with headings, lists, tables, images, links and version history. Opens and saves `.docx`. On Pro: more fonts, stock images, named versions and, coming soon, built-in AI writing help. |
+| **Write** | Documents with headings, lists, tables, images, links and version history. Opens and saves `.docx`, and brings over a whole folder (or a `.zip`) of Word files with their subfolders and dates. On Pro: more fonts, stock images, named versions and, coming soon, built-in AI writing help. |
 | **Grid** | Spreadsheets with 73 built-in functions, several sheets, cross-sheet references, formatting, charts and summary tables (group rows, then total, count or average them on a tab that updates by itself). Opens and saves `.xlsx` and `.csv`. |
 | **Deck** | Slide decks with five themes, text, shapes and images, and a full-screen presenter. Opens and saves `.pptx`. On Pro: more fonts and stock images, with built-in AI writing help coming soon. |
 | **Huddle** | Team channels, direct messages, threads, reactions, file sharing, and voice and video calls with screen sharing. Call notes write down what people say, for everyone in the call to see. On Pro: 16-person calls with no time limit, and recording. |
-| **Relay** | Mail for your team, with threads, drafts, attachments, emoji and search. **Add a Huddle call link** puts a video call link in an email that anyone can join from their browser. Sends to and receives from outside addresses once mail is set up ([deploy/MAIL.md](deploy/MAIL.md)). |
+| **Relay** | Mail for your team, with threads, drafts, attachments, emoji and search. **Add a Huddle call link** puts a video call link in an email that anyone can join from their browser. Sends to and receives from outside addresses once mail is set up ([deploy/MAIL.md](deploy/MAIL.md)). **Import mail** brings a mailbox over from Outlook (`.pst`), Gmail or Thunderbird (`.mbox`), Apple Mail or single `.eml` files, with folders, dates, read state and attachments. |
 | **Cadence** | Calendars with invites, RSVPs, free/busy, repeating events, and `.ics` import and export. Guests outside the workspace get standard calendar invites that Google Calendar, Outlook and Apple Calendar accept, with the Huddle call link, and their answers come back to Cadence. |
 | **Vault** | All your files in one place: uploads of any kind, folders, version history, share links, Trash, and sync to Windows, Mac, Linux and phones. |
 
