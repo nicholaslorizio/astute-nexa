@@ -1,7 +1,7 @@
 /* Sign-up, sign-in, team join link and invite screens. */
 'use strict';
 (function () {
-  const { h, icon, logo, api, APPS, clear } = Nexa;
+  const { h, icon, logo, api, APPS, clear, toast } = Nexa;
 
   function hero() {
     return h('div', { class: 'auth-hero' },
@@ -89,10 +89,46 @@
         field('Email', { name: 'email', type: 'email', autocomplete: 'username' }),
         h('label', { class: 'field' }, 'Password', h('input', { class: 'input', type: 'password', name: 'password', required: true, autocomplete: 'current-password' })),
         h('button', { class: 'btn primary big', type: 'submit' }, 'Sign in'));
-      submitter(form, async (d) => { await api.post('/api/login', d); await Nexa.boot(true); });
+      submitter(form, async (d) => {
+        const r = await api.post('/api/login', d);
+        if (r && r.twoStep) return this.twoStep(r.ticket);
+        await Nexa.boot(true);
+      });
+      const forgot = Nexa.state.forgotByEmail
+        ? h('p', { class: 'auth-foot', style: { marginTop: 0 } }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); this.forgot(form.email.value); } }, 'Forgot your password?'))
+        : h('p', { class: 'auth-foot', style: { marginTop: 0 } }, 'Forgot your password? Ask your admin for a password reset link.');
       frame([h('h2', {}, 'Welcome back'), h('p', { class: 'muted', style: { margin: 0 } }, `Sign in to ${Nexa.state.workspace}.`), ssoButtons(), form,
-        h('p', { class: 'auth-foot' }, 'New here? Ask your admin for the team link, or for an invite.'),
-        h('p', { class: 'auth-foot', style: { marginTop: 0 } }, 'Forgot your password? Ask your admin for a password reset link.'), otherWorkspace()]);
+        h('p', { class: 'auth-foot' }, 'New here? Ask your admin for the team link, or for an invite.'), forgot, otherWorkspace()]);
+    },
+    // the second step: the 6-digit code from their authenticator app, or a backup code
+    twoStep(ticket) {
+      const form = h('form', {},
+        h('label', { class: 'field' }, 'Code', h('input', { class: 'input', name: 'code', required: true, autocomplete: 'one-time-code', inputmode: 'numeric', maxlength: '12', placeholder: '123456', style: { fontSize: '20px', letterSpacing: '.2em', textAlign: 'center' } })),
+        h('button', { class: 'btn primary big', type: 'submit' }, 'Sign in'));
+      submitter(form, async (d) => {
+        const r = await api.post('/api/login/two-step', { ticket, code: d.code });
+        await Nexa.boot(true);
+        // signed in with a backup code: say how many are left, and when to make new ones
+        if (r && typeof r.backupLeft === 'number') toast(r.backupLeft <= 3
+          ? `${r.backupLeft} backup ${r.backupLeft === 1 ? 'code' : 'codes'} left. Make new ones in Profile and password.`
+          : `Signed in with a backup code. ${r.backupLeft} left.`);
+      });
+      frame([h('span', { class: 'pill brand' }, icon('lock', 14), 'Two-step sign-in'), h('h2', { style: { marginTop: '14px' } }, 'Enter your code'),
+        h('p', { class: 'muted', style: { margin: 0 } }, 'Open your authenticator app and type the 6-digit code for Astute Nexa. Lost your phone? Type one of your backup codes instead.'),
+        form, h('p', { class: 'auth-foot' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); this.login(); } }, 'Back to sign in'))]);
+    },
+    forgot(email) {
+      const form = h('form', {},
+        field('Email', { name: 'email', type: 'email', autocomplete: 'username', value: email || '' }),
+        h('button', { class: 'btn primary big', type: 'submit' }, 'Email me a link'));
+      submitter(form, async (d) => {
+        const r = await api.post('/api/password/forgot', { email: d.email });
+        frame([h('h2', {}, 'Check your email'), h('p', { class: 'muted' }, r.message),
+          h('p', { class: 'muted small' }, 'Nothing after a few minutes? Check spam, or ask your admin for a reset link.'),
+          h('a', { class: 'btn', href: '#', onclick: (e) => { e.preventDefault(); this.login(); } }, 'Back to sign in')]);
+      });
+      frame([h('h2', {}, 'Set a new password'), h('p', { class: 'muted', style: { margin: 0 } }, `Type the email you use for ${Nexa.state.workspace}, and we’ll send a link to pick a new password.`),
+        form, h('p', { class: 'auth-foot' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); this.login(); } }, 'Back to sign in'))]);
     },
     async join(token) {
       let info;
@@ -125,7 +161,12 @@
         h('label', { class: 'field' }, 'Email', h('input', { class: 'input', value: info.email, disabled: true })),
         pwField('New password'),
         h('button', { class: 'btn primary big', type: 'submit' }, 'Save my new password'));
-      submitter(form, async (d) => { await api.post('/api/reset/' + encodeURIComponent(token), { password: d.password }); location.hash = '#/home'; await Nexa.boot(true); });
+      submitter(form, async (d) => {
+        const r = await api.post('/api/reset/' + encodeURIComponent(token), { password: d.password });
+        location.hash = '#/home';
+        if (r && r.signIn) { toast('Password saved. Sign in with it and your code.'); return this.login(); }
+        await Nexa.boot(true);
+      });
       frame([h('span', { class: 'pill brand' }, 'Password reset'), h('h2', { style: { marginTop: '14px' } }, `Hi ${info.name.split(' ')[0]}`),
         h('p', { class: 'muted', style: { margin: 0 } }, `Pick a new password for ${info.workspace}. The link works once, and you'll be signed out everywhere else.`), form]);
     },

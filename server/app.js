@@ -15,6 +15,7 @@ const { attachHuddle } = require('./huddle');
 const { attachRelayCadence } = require('./relay-cadence');
 const { attachVault } = require('./vault');
 const { attachAccount, isRemoved } = require('./account');
+const { attachTwoStep } = require('./two-step');
 const { parsePhoto, sendPhoto } = require('./photos');
 const seed = require('./seed');
 const { createPlan, limitsFromEnv, needsPro } = require('./plan');
@@ -102,7 +103,7 @@ function createServer(opts = {}) {
 
   // ---------- session & setup ----------
   app.get('/api/state', (req, res) => {
-    res.json({ setupNeeded: userCount() === 0, workspace: workspaceName(), user: publicUser(req.user), sourceUrl: SOURCE_URL, version: PKG.version,
+    res.json({ setupNeeded: userCount() === 0, workspace: workspaceName(), user: publicUser(req.user), forgotByEmail: !!(account && account.canEmail()), sourceUrl: SOURCE_URL, version: PKG.version,
       linkBase, sso: opts.ssoProviders || [], cloud: opts.cloud || null, onlineCalls: opts.onlineCalls || null,
       plan: req.user ? plan.features() : null, brand: brand(), workspaceSso: hooks.ssoPublicInfo ? hooks.ssoPublicInfo() : null, update: require('./updater').publicStatus() });
   });
@@ -131,6 +132,9 @@ function createServer(opts = {}) {
     res.json({ ok: true });
   }));
 
+  // two-step sign-in with an authenticator app (server/two-step.js)
+  const twoStep = attachTwoStep({ store, auth, audit, HttpError, app, wrap, loginLimit, secretKey: opts.secretKey || null });
+
   app.post('/api/login', wrap(async (req, res) => {
     const { email, password } = req.body || {};
     const key = (req.ip || '') + '|' + String(email || '').toLowerCase();
@@ -142,6 +146,8 @@ function createServer(opts = {}) {
       throw new HttpError(401, 'Email or password is wrong.');
     }
     if (ssoRequired(u.email, u.role)) throw ssoOnly(); // owners keep their password, so a broken setup can't lock everyone out
+    const ticket = twoStep.startLogin(u.id);
+    if (ticket) return res.json({ twoStep: true, ticket }); // the password was right; the code from their app comes next
     const token = auth.createSession(u.id, req.get('user-agent'));
     req.user = u;
     audit(req, 'auth.login', u.id);
@@ -190,9 +196,9 @@ function createServer(opts = {}) {
 
   // ---------- people & admin ----------
   app.get('/api/users', auth.requireUser, (req, res) => {
-    const rows = all('SELECT u.id, u.email, u.name, u.role, u.title, u.status, u.last_login, u.created_at, p.v AS photo_v FROM users u LEFT JOIN user_photos p ON p.user_id = u.id ORDER BY u.name COLLATE NOCASE').filter((u) => !isRemoved(u));
+    const rows = all('SELECT u.id, u.email, u.name, u.role, u.title, u.status, u.last_login, u.created_at, p.v AS photo_v, (u.totp_secret IS NOT NULL) AS two_step FROM users u LEFT JOIN user_photos p ON p.user_id = u.id ORDER BY u.name COLLATE NOCASE').filter((u) => !isRemoved(u));
     const admin = A.RANK[req.user.role] >= A.RANK.admin;
-    res.json({ users: rows.filter((u) => admin || u.status === 'active').map((u) => (admin ? u : { id: u.id, email: u.email, name: u.name, role: u.role, title: u.title, photo_v: u.photo_v })) });
+    res.json({ users: rows.filter((u) => admin || u.status === 'active').map((u) => (admin ? { ...u, two_step: !!u.two_step } : { id: u.id, email: u.email, name: u.name, role: u.role, title: u.title, photo_v: u.photo_v })) });
   });
 
   app.post('/api/invites', auth.requireUser, (req, res) => {
@@ -777,7 +783,8 @@ function createServer(opts = {}) {
     // more tools from the add-on, for the people it picks
     extra: { tools: (u) => (hooks.mcp ? hooks.mcp.tools(u) : []), call: (u, n, a, c) => hooks.mcp.call(u, n, a, c),
       instructions: (u) => (hooks.mcp && hooks.mcp.instructions ? hooks.mcp.instructions(u) : '') } });
-  account = attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkBase, workspaceName, loginLimit,
+  account = attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkBase, workspaceName, loginLimit, twoStep,
+    systemMail: relay.systemMail, canSend: relay.canSend, publicUrl: String(opts.publicUrl || (opts.billing && opts.billing.publicUrl) || '').replace(/\/$/, ''),
     deleteWorkspace: opts.deleteWorkspace || null, cloudName: opts.cloud ? opts.cloud.name : null,
     onPaidPlan: () => getMeta('plan') === 'pro' && !!getMeta('stripe_customer') });
 

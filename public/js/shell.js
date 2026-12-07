@@ -111,6 +111,7 @@
       h('label', { class: 'field' }, 'Name', name), h('label', { class: 'field' }, 'Job title', title),
       h('div', { class: 'divider' }), h('b', {}, 'Change password'),
       h('label', { class: 'field' }, 'Current password', cur), h('label', { class: 'field' }, 'New password', nw),
+      h('div', { class: 'divider' }), twoStepBox(() => close()),
       h('div', { class: 'divider' }),
       h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '8px' } },
         h('button', { class: 'btn sm', type: 'button', onclick: () => { close(); deleteAccount(); } }, icon('trash', 14), 'Delete my account'),
@@ -124,6 +125,94 @@
       } catch (e) { fail(e); return false; }
     } }] });
   }
+
+  // ---------- two-step sign-in: a code from an authenticator app after the password ----------
+  function twoStepBox(closeProfile) {
+    const box = h('div', {}, h('b', {}, 'Two-step sign-in'), h('p', { class: 'muted small', style: { margin: '4px 0 0' } }, 'Checking…'));
+    const draw = (st) => {
+      clear(box).append(h('b', {}, 'Two-step sign-in'));
+      if (!st.canUse) { box.append(h('p', { class: 'muted small', style: { margin: '4px 0 0' } }, 'You sign in with Google, Apple or your company’s sign-in, so turn on two-step sign-in there.')); return; }
+      if (!st.on) {
+        box.append(h('p', { class: 'muted small', style: { margin: '4px 0 8px' } }, 'Off. Turn it on so a stolen password alone can’t open your account: after your password, Nexa asks for a code from an app on your phone.'),
+          h('button', { class: 'btn sm', type: 'button', onclick: () => { closeProfile(); twoStepOn(); } }, icon('lock', 14), 'Turn on two-step sign-in'));
+        return;
+      }
+      box.append(h('p', { class: 'muted small', style: { margin: '4px 0 8px' } }, `On. ${st.backupLeft} backup ${st.backupLeft === 1 ? 'code' : 'codes'} left for when you don’t have your phone.`),
+        h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '8px' } },
+          h('button', { class: 'btn sm', type: 'button', onclick: () => { closeProfile(); newBackupCodes(); } }, 'New backup codes'),
+          h('button', { class: 'btn sm', type: 'button', onclick: () => { closeProfile(); twoStepOff(); } }, 'Turn off')));
+    };
+    api.get('/api/me/two-step').then(draw).catch(() => box.remove());
+    return box;
+  }
+  const pwField = () => h('input', { class: 'input', type: 'password', autocomplete: 'current-password', required: true });
+  const codeField = (ph = '123456') => h('input', { class: 'input', inputmode: 'numeric', autocomplete: 'one-time-code', required: true, placeholder: ph, style: { letterSpacing: '2px' } });
+  function showBackupCodes(codes, title) {
+    const text = codes.join('\n');
+    modal({ title, body: [
+      h('p', { style: { margin: 0 } }, 'Keep these somewhere safe, away from your phone. Each one signs you in once if you lose your phone. Nexa won’t show them again.'),
+      h('pre', { class: 'card', style: { margin: 0, padding: '12px', columns: 2, fontSize: '15px', lineHeight: 1.8, userSelect: 'all' } }, text),
+    ], actions: [
+      { label: 'Copy', keepOpen: true, onClick: () => copyText(text) },
+      { label: 'I saved them', kind: 'primary' },
+    ] });
+  }
+  function twoStepOn() {
+    const pw = pwField();
+    modal({ title: 'Turn on two-step sign-in', body: [
+      h('p', { style: { margin: 0 } }, 'You need an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator or 1Password.'),
+      h('label', { class: 'field' }, 'Your password', pw),
+    ], actions: [{ label: 'Cancel' }, { label: 'Next', kind: 'primary', submit: true, onClick: async () => {
+      let r;
+      try { r = await api.post('/api/me/two-step/start', { password: pw.value }); } catch (e) { fail(e); return false; }
+      setTimeout(() => twoStepScan(r), 0);
+    } }] });
+  }
+  function twoStepScan(r) {
+    const code = codeField();
+    modal({ title: 'Add Nexa to your authenticator app', body: [
+      h('ol', { style: { margin: 0, paddingLeft: '18px', lineHeight: 1.7 } },
+        h('li', {}, 'In your app, add an account and choose to enter a setup key.'),
+        h('li', {}, 'Type this key, with the account name ', h('b', {}, Nexa.state.user.email), '.'),
+        h('li', {}, 'Type the 6-digit code the app shows below.')),
+      h('div', { class: 'row', style: { gap: '8px', alignItems: 'center' } },
+        h('code', { class: 'card grow', style: { padding: '10px', fontSize: '15px', userSelect: 'all', wordBreak: 'break-all' } }, r.secret),
+        h('button', { class: 'btn sm', type: 'button', onclick: () => copyText(r.secret.replace(/\s/g, '')) }, 'Copy')),
+      h('p', { class: 'muted small', style: { margin: 0 } }, 'On this phone? ', h('a', { href: r.uri }, 'Open it in your authenticator app'), ' instead.'),
+      h('label', { class: 'field' }, 'Code from the app', code),
+    ], actions: [{ label: 'Cancel' }, { label: 'Turn on', kind: 'primary', submit: true, onClick: async () => {
+      let res;
+      try { res = await api.post('/api/me/two-step/on', { code: code.value }); } catch (e) { fail(e); return false; }
+      toast('Two-step sign-in is on');
+      setTimeout(() => showBackupCodes(res.backupCodes, 'Save your backup codes'), 0);
+    } }] });
+  }
+  function twoStepOff() {
+    const pw = pwField(); const code = codeField('Code from your app, or a backup code');
+    modal({ title: 'Turn off two-step sign-in?', body: [
+      h('p', { style: { margin: 0 } }, 'Then your password alone opens your account again.'),
+      h('label', { class: 'field' }, 'Your password', pw), h('label', { class: 'field' }, 'Code', code),
+    ], actions: [{ label: 'Cancel' }, { label: 'Turn off', kind: 'danger', submit: true, onClick: async () => {
+      try { await api.post('/api/me/two-step/off', { password: pw.value, code: code.value }); toast('Two-step sign-in is off'); } catch (e) { fail(e); return false; }
+    } }] });
+  }
+  function newBackupCodes() {
+    const pw = pwField();
+    modal({ title: 'Make new backup codes?', body: [
+      h('p', { style: { margin: 0 } }, 'Your old backup codes stop working.'),
+      h('label', { class: 'field' }, 'Your password', pw),
+    ], actions: [{ label: 'Cancel' }, { label: 'Make new codes', kind: 'primary', submit: true, onClick: async () => {
+      let r;
+      try { r = await api.post('/api/me/two-step/backup-codes', { password: pw.value }); } catch (e) { fail(e); return false; }
+      setTimeout(() => showBackupCodes(r.backupCodes, 'Your new backup codes'), 0);
+    } }] });
+  }
+  // an admin helps someone who lost their phone and their backup codes
+  async function twoStepReset(u, done) {
+    if (!(await confirmBox(`Turn off two-step sign-in for ${u.name}?`, `${u.name} is signed out everywhere and can sign in with their password alone. Do this only when you’re sure it’s them asking, for example on a call.`, 'Turn off', true))) return;
+    try { await api.post(`/api/users/${u.id}/two-step/off`); toast(`Two-step sign-in is off for ${u.name}`); done && done(); } catch (e) { fail(e); }
+  }
+  Nexa.twoStepReset = twoStepReset;
 
   // Asks for the password (or, for Google and Apple accounts, the email) before something that can't be undone.
   async function dangerBox({ title, text, okLabel, extra, run }) {
@@ -416,6 +505,7 @@
         roleSel,
         admin && u.id !== me.id ? h('button', { class: 'btn ghost icon sm', 'aria-label': 'More', onclick: (e) => menu(e.currentTarget, [
           u.status !== 'disabled' && { label: 'Make a password reset link', icon: 'link', onClick: () => resetLink(u) },
+          u.two_step && (me.role === 'owner' || !['owner', 'admin'].includes(u.role)) && { label: 'Turn off two-step sign-in', icon: 'lock', onClick: () => twoStepReset(u, people) },
           { label: u.status === 'disabled' ? 'Turn account back on' : 'Turn off account', danger: u.status !== 'disabled', onClick: async () => {
             if (await changePerson(u, { status: u.status === 'disabled' ? 'active' : 'disabled' })) people();
           } },
