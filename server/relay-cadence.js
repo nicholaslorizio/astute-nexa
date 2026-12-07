@@ -20,8 +20,13 @@ const ALIAS = /^[a-z0-9]{6,24}$/;
 
 function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, smtpUrl, smtpFrom, transport: injected = null, inbound = null,
   mailbox = null, plan = null, insertFile = null, vaultRef = () => null, maxUpload = 100 * 1024 * 1024, domains = null,
-  siteUrl = (req) => `${req.protocol}://${req.get('host')}`, linkBase = '' }) {
+  siteUrl = (req) => `${req.protocol}://${req.get('host')}`, linkBase = '', accounts = null }) {
   const { one, all, run, tx } = store;
+  // A connected outside account (the add-on's mail and calendar sync) can send mail and invites for someone,
+  // and hears about changes made in Nexa so it can copy them back. Without one, nothing here changes.
+  const linkedSender = (user) => (accounts && accounts.sender && user.role !== 'guest' ? accounts.sender(user) : null);
+  const calendarSends = (uid) => (accounts && accounts.sendsInvites ? accounts.sendsInvites(uid) : null);
+  const tellAccount = (user, change) => { if (accounts && accounts.changed) { try { accounts.changed(user, change); } catch { /* sync catches up on its next run */ } } };
   let transport = injected;
   if (!transport && smtpUrl) {
     const nodemailer = require('nodemailer');
@@ -85,9 +90,14 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
   }
 
   app.get('/api/mail', auth.requireUser, (req, res) => {
-    const folder = ['inbox', 'sent', 'drafts', 'archive', 'trash', 'starred'].includes(req.query.folder) ? req.query.folder : 'inbox';
-    const where = folder === 'starred' ? 'b.starred = 1 AND b.folder != \'trash\'' : 'b.folder = ?';
-    const params = folder === 'starred' ? [req.user.id] : [req.user.id, folder];
+    const asked = String(req.query.folder || '');
+    const label = asked.startsWith('label:') ? asked.slice(6).slice(0, 200) : null;
+    const folder = label ? asked : ['inbox', 'sent', 'drafts', 'archive', 'trash', 'starred'].includes(asked) ? asked : 'inbox';
+    // Custom folders (from an imported mailbox or a connected account) are labels on archived mail.
+    const where = label ? 'b.label = ? AND b.folder != \'trash\''
+      : folder === 'starred' ? 'b.starred = 1 AND b.folder != \'trash\''
+      : folder === 'archive' ? 'b.folder = ? AND b.label IS NULL' : 'b.folder = ?';
+    const params = folder === 'starred' ? [req.user.id] : [req.user.id, label || folder];
     const q = String(req.query.q || '').trim().toLowerCase();
     let rows = all(`SELECT m.*, b.folder, b.is_read, b.starred FROM mail_boxes b JOIN mail_messages m ON m.id = b.message_id
       WHERE b.user_id = ? AND ${where} ORDER BY m.created_at DESC LIMIT 500`, ...params);
@@ -105,10 +115,16 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
     }
     const unread = one("SELECT COUNT(*) AS n FROM mail_boxes WHERE user_id = ? AND folder = 'inbox' AND is_read = 0", req.user.id).n;
     const own = domains ? domains.fromFor(req.user) : null;
-    res.json({ folder, threads, unread, external: !!transport, my_address: req.user.role === 'guest' ? null : own || addressFor(req.user.id),
-      own_domain: !!own,
+    const linked = linkedSender(req.user);
+    res.json({ folder, threads, unread, labels: labelsOf(req.user.id), external: !!transport || !!linked,
+      my_address: req.user.role === 'guest' ? null : (linked && linked.address) || own || addressFor(req.user.id),
+      own_domain: !!own, connected: linked ? { label: linked.label, address: linked.address } : null,
       outside_left: transport && mailCap() ? Math.max(0, mailCap() - usedToday('mail_out_day')) : null });
   });
+
+  const labelsOf = (uid) => all(`SELECT label, COUNT(*) AS count, SUM(CASE WHEN is_read = 0 THEN 1 ELSE 0 END) AS unread FROM mail_boxes
+    WHERE user_id = ? AND label IS NOT NULL AND folder != 'trash' GROUP BY label ORDER BY label COLLATE NOCASE`, uid);
+  app.get('/api/mail/folders', auth.requireUser, (req, res) => res.json({ labels: labelsOf(req.user.id) }));
 
   app.get('/api/mail/threads/:thread', auth.requireUser, (req, res) => {
     const rows = all(`SELECT m.*, b.folder, b.is_read, b.starred FROM mail_boxes b JOIN mail_messages m ON m.id = b.message_id
@@ -141,12 +157,14 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
     // who got it inside Nexa instead of by email, so Relay can say so
     const inside = [...internal.values()].filter((u) => u.id !== req.user.id).map((u) => u.email);
     const selfOnly = !external.length && !inside.length && internal.has(req.user.id);
-    if (!draft && external.length && !transport) {
+    const linked = linkedSender(req.user);
+    if (!draft && external.length && !transport && !linked) {
       throw new HttpError(400, `Outside email isn't set up on this workspace yet, so Nexa can't reach ${external.join(', ')}. An owner can add an SMTP server in Settings.`);
     }
     if (req.user.role === 'guest' && external.length) throw new HttpError(403, 'Guests can only email people in this workspace.');
     if (!draft && external.length && plan && !plan.allows('outside_mail', req.user)) throw new HttpError(403, 'Your role is not allowed to email people outside this workspace.');
-    if (!draft && external.length && mailCap() && usedToday('mail_out_day') + external.length > mailCap()) {
+    // Mail sent through someone's own connected account doesn't count toward the workspace's daily limit.
+    if (!draft && external.length && !linked && mailCap() && usedToday('mail_out_day') + external.length > mailCap()) {
       const left = Math.max(0, mailCap() - usedToday('mail_out_day'));
       throw new HttpError(429, `This workspace can email ${mailCap()} outside addresses a day${plan && !plan.isPro() ? ' on Free' : ''}, and has ${left} left today. The count resets at midnight UTC.`);
     }
@@ -216,13 +234,20 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
           subject: subject || '(no subject)', html: body, messageId: msgId, attachments,
           ...(parentMsgId ? { inReplyTo: parentMsgId, references: [parentMsgId] } : {}) };
         try {
-          await sendOut(msg, sender, req, mid);
+          if (linked) {
+            // from the person's own mailbox, so it lands in their Sent there too
+            const name = String(req.user.name).replace(/["\\\r\n]/g, '');
+            await linked.send({ ...msg, from: `"${name}" <${linked.address}>`, replyTo: undefined }, { messageId: mid, threadId });
+          } else {
+            await sendOut(msg, sender, req, mid);
+            addToday('mail_out_day', external.length);
+          }
           run("UPDATE mail_messages SET external_status = 'sent' WHERE id = ?", mid);
-          addToday('mail_out_day', external.length);
           if (left.length) return res.status(201).json({ id: mid, thread_id: threadId, not_attached: left, inside, emailed: external });
         } catch (e) {
           run("UPDATE mail_messages SET external_status = 'failed' WHERE id = ?", mid);
-          return res.status(502).json({ error: 'The outside mail server refused the message: ' + String(e.message).slice(0, 200), id: mid });
+          const where = linked ? `${linked.label} refused the message: ` : 'The outside mail server refused the message: ';
+          return res.status(502).json({ error: where + String(e.message).slice(0, 200), id: mid });
         }
       }
     }
@@ -233,24 +258,32 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
     const box = one('SELECT * FROM mail_boxes WHERE message_id = ? AND user_id = ?', req.params.id, req.user.id);
     if (!box) throw new HttpError(404, 'Message not found.');
     const { folder, is_read, starred, whole_thread } = req.body || {};
+    const label = (req.body || {}).label === undefined ? undefined : (plainText((req.body || {}).label, 200).trim() || null);
     const ids = whole_thread
       ? all('SELECT b.message_id FROM mail_boxes b JOIN mail_messages m ON m.id = b.message_id WHERE b.user_id = ? AND m.thread_id = (SELECT thread_id FROM mail_messages WHERE id = ?)', req.user.id, req.params.id).map((r) => r.message_id)
       : [req.params.id];
     for (const id of ids) {
-      if (folder !== undefined) {
+      if (label) {
+        // into a custom folder
+        const cur = one('SELECT folder FROM mail_boxes WHERE message_id = ? AND user_id = ?', id, req.user.id);
+        if (cur && cur.folder !== 'drafts') run("UPDATE mail_boxes SET folder = CASE WHEN folder = 'sent' THEN 'sent' ELSE 'archive' END, label = ? WHERE message_id = ? AND user_id = ?", label, id, req.user.id);
+      } else if (folder !== undefined) {
         if (!['inbox', 'archive', 'trash'].includes(folder)) throw new HttpError(400, 'Unknown folder.');
         const cur = one('SELECT folder FROM mail_boxes WHERE message_id = ? AND user_id = ?', id, req.user.id);
-        if (cur && cur.folder !== 'sent' && cur.folder !== 'drafts') run('UPDATE mail_boxes SET folder = ? WHERE message_id = ? AND user_id = ?', folder, id, req.user.id);
+        if (cur && cur.folder !== 'sent' && cur.folder !== 'drafts') run('UPDATE mail_boxes SET folder = ?, label = NULL WHERE message_id = ? AND user_id = ?', folder, id, req.user.id);
         else if (cur && folder === 'trash') run("UPDATE mail_boxes SET folder = 'trash' WHERE message_id = ? AND user_id = ?", id, req.user.id);
       }
       if (is_read !== undefined) run('UPDATE mail_boxes SET is_read = ? WHERE message_id = ? AND user_id = ?', is_read ? 1 : 0, id, req.user.id);
       if (starred !== undefined) run('UPDATE mail_boxes SET starred = ? WHERE message_id = ? AND user_id = ?', starred ? 1 : 0, id, req.user.id);
     }
+    tellAccount(req.user, { type: 'mail.state', ids, folder: label ? 'archive' : folder, label: label === undefined && folder === undefined ? undefined : label || null,
+      is_read: is_read === undefined ? undefined : !!is_read, starred: starred === undefined ? undefined : !!starred });
     res.json({ ok: true });
   });
   app.delete('/api/mail/:id', auth.requireUser, (req, res) => {
     const box = one('SELECT * FROM mail_boxes WHERE message_id = ? AND user_id = ?', req.params.id, req.user.id);
     if (!box || !['trash', 'drafts'].includes(box.folder)) throw new HttpError(400, 'Move the message to the trash first.');
+    tellAccount(req.user, { type: 'mail.deleted', ids: [req.params.id] });
     run('DELETE FROM mail_boxes WHERE message_id = ? AND user_id = ?', req.params.id, req.user.id);
     if (!one('SELECT 1 AS x FROM mail_boxes WHERE message_id = ?', req.params.id)) run('DELETE FROM mail_messages WHERE id = ?', req.params.id);
     res.json({ ok: true });
@@ -277,10 +310,12 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
     const attendees = all('SELECT a.addr, a.user_id, a.response, u.name FROM event_attendees a LEFT JOIN users u ON u.id = a.user_id WHERE a.event_id = ?', e.id);
     const owner = one('SELECT name, email FROM users WHERE id = ?', e.owner_id);
     const mine = attendees.find((a) => a.user_id === uid);
-    return { id: e.id, title: e.title, description: e.description, location: e.location, start_at: e.start_at, end_at: e.end_at, all_day: !!e.all_day,
+    // An invitation from someone else's calendar, copied in by a connected account: it's answered, not edited.
+    const readonly = !!e.ext_readonly;
+    return { id: e.id, source: e.ext_source || null, readonly, organizer: readonly ? e.ext_organizer || null : null, title: e.title, description: e.description, location: e.location, start_at: e.start_at, end_at: e.end_at, all_day: !!e.all_day,
       recurrence: e.recurrence, repeat_until: e.repeat_until, tz: e.tz || null, color: e.color, huddle: !!e.huddle, owner_id: e.owner_id, owner_name: owner && owner.name,
-      owner_email: owner && owner.email, attendees: attendees.map((a) => ({ ...a, outside: !a.user_id })), my_response: e.owner_id === uid ? 'owner' : (mine ? mine.response : null),
-      can_edit: e.owner_id === uid, call_channel: e.call_channel || null,
+      owner_email: owner && owner.email, attendees: attendees.map((a) => ({ ...a, outside: !a.user_id })), my_response: e.owner_id === uid ? (readonly ? e.ext_response || 'pending' : 'owner') : (mine ? mine.response : null),
+      can_edit: e.owner_id === uid && !readonly, call_channel: e.call_channel || null,
       // only the organizer sees the guest link; guests get it in their invite
       call_path: e.owner_id === uid && e.call_token && huddle.links && huddle.links.linkLive(e.call_token) ? huddle.links.linkPath(e.call_token) : null };
   }
@@ -323,7 +358,7 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
     return out;
   }
   const eventsFor = (uid, from, to) => all(`SELECT DISTINCT e.* FROM events e LEFT JOIN event_attendees a ON a.event_id = e.id
-      WHERE (e.owner_id = ? OR (a.user_id = ? AND a.response != 'declined')) AND e.start_at <= ? AND (e.recurrence != 'none' OR e.end_at >= ?)`, uid, uid, to, from);
+      WHERE ((e.owner_id = ? AND (e.ext_readonly = 0 OR COALESCE(e.ext_response, '') != 'declined')) OR (a.user_id = ? AND a.response != 'declined')) AND e.start_at <= ? AND (e.recurrence != 'none' OR e.end_at >= ?)`, uid, uid, to, from);
 
   app.get('/api/events', auth.requireUser, (req, res) => {
     const from = +req.query.from || Date.now() - 31 * DAY;
@@ -334,8 +369,9 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
       const base = eventRow(e, req.user.id);
       for (const occ of expand(e, from, to, req.query.tz)) out.push({ ...base, ...occ });
     }
-    const pending = all(`SELECT e.* FROM events e JOIN event_attendees a ON a.event_id = e.id WHERE a.user_id = ? AND a.response = 'pending' AND e.end_at >= ?`, req.user.id, Date.now())
-      .map((e) => eventRow(e, req.user.id));
+    const pending = all(`SELECT e.* FROM events e JOIN event_attendees a ON a.event_id = e.id WHERE a.user_id = ? AND a.response = 'pending' AND e.end_at >= ?
+      UNION SELECT e.* FROM events e WHERE e.owner_id = ? AND e.ext_readonly = 1 AND COALESCE(e.ext_response, 'pending') = 'pending' AND e.end_at >= ?`,
+    req.user.id, Date.now(), req.user.id, Date.now()).map((e) => eventRow(e, req.user.id));
     res.json({ events: out.sort((a, b) => a.start_at - b.start_at), pending });
   });
 
@@ -418,6 +454,10 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
   async function emailInvites(req, e, { method = 'REQUEST', to, callUrl = null, updated = false }) {
     const out = { sent: [], failed: [], skipped: null };
     if (!to.length) return out;
+    // A connected calendar (Outlook or Google) sends its own invitations when the event is copied there,
+    // so Nexa doesn't send a second one.
+    const via = calendarSends(req.user.id);
+    if (via) { out.via = via; return out; }
     if (!transport) { out.skipped = 'Outside email isn\'t set up on this workspace, so outside guests weren\'t emailed.'; return out; }
     if (req.user.role === 'guest' || (plan && !plan.allows('outside_mail', req.user))) { out.skipped = 'Your role can\'t email people outside this workspace, so outside guests weren\'t emailed.'; return out; }
     if (mailCap() && usedToday('mail_out_day') + to.length > mailCap()) {
@@ -442,7 +482,8 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
     if (out.sent.length) audit(req, method === 'CANCEL' ? 'event.cancel_sent' : 'event.invite_sent', e.id, { count: out.sent.length });
     return out;
   }
-  const mergeResults = (...rs) => ({ sent: rs.flatMap((r) => r.sent), failed: rs.flatMap((r) => r.failed), skipped: rs.map((r) => r.skipped).find(Boolean) || null });
+  const mergeResults = (...rs) => ({ sent: rs.flatMap((r) => r.sent), failed: rs.flatMap((r) => r.failed), skipped: rs.map((r) => r.skipped).find(Boolean) || null,
+    ...(rs.some((r) => r.via) ? { via: rs.find((r) => r.via).via } : {}) });
 
   app.post('/api/events', auth.requireUser, wrap(async (req, res) => {
     const b = req.body || {};
@@ -459,6 +500,7 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
     const callUrl = syncCall(req, e);
     for (const uid of invited) huddle.sendTo(uid, { t: 'event.invite', from: req.user.name, title: v.title, id: eid });
     audit(req, 'event.created', eid, { attendees: invited.length });
+    tellAccount(req.user, { type: 'event.saved', id: eid, callUrl, notify: b.notify !== false });
     const invites = b.notify === false ? null : await emailInvites(req, e, { to: outsideOf(eid), callUrl });
     res.status(201).json({ event: eventRow(one('SELECT * FROM events WHERE id = ?', eid), req.user.id), invites });
   }));
@@ -466,6 +508,7 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
   app.patch('/api/events/:id', auth.requireUser, wrap(async (req, res) => {
     const e = visibleEvent(req, req.params.id);
     if (e.owner_id !== req.user.id) throw new HttpError(403, 'Only the organizer can change this event.');
+    if (e.ext_readonly) throw new HttpError(403, `This invitation is from ${e.ext_organizer || 'someone else'}'s calendar, so only they can change it. You can answer it.`);
     const b = req.body || {};
     const v = readEventBody({ ...eventRow(e, req.user.id), ...b });
     const before = new Map(outsideOf(e.id).map((g) => [g.addr.toLowerCase(), g]));
@@ -489,6 +532,7 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
     const callUrl = syncCall(req, fresh, { newLink: removed.length > 0 });
     const linkChanged = !!oldUrl && callUrl !== oldUrl;
     for (const uid of invited) huddle.sendTo(uid, { t: 'event.invite', from: req.user.name, title: v.title, id: e.id });
+    tellAccount(req.user, { type: 'event.saved', id: e.id, callUrl, notify: b.notify !== false });
     let invites = null;
     if (b.notify !== false) {
       // a cancellation needs a newer SEQUENCE than the invite it takes back
@@ -506,6 +550,8 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
   app.delete('/api/events/:id', auth.requireUser, wrap(async (req, res) => {
     const e = visibleEvent(req, req.params.id);
     if (e.owner_id !== req.user.id) throw new HttpError(403, 'Only the organizer can cancel this event.');
+    if (e.ext_readonly) throw new HttpError(403, `This invitation is from ${e.ext_organizer || 'someone else'}'s calendar, so only they can cancel it. You can decline it.`);
+    tellAccount(req.user, { type: 'event.deleted', id: e.id, notify: !(req.query.notify === '0' || (req.body || {}).notify === false) });
     const attendees = all('SELECT user_id FROM event_attendees WHERE event_id = ? AND user_id IS NOT NULL', e.id);
     const guests = outsideOf(e.id);
     if (huddle.links && e.call_channel) huddle.links.archiveRoom(e.call_channel);
@@ -520,8 +566,13 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
     const e = visibleEvent(req, req.params.id);
     const r = (req.body || {}).response;
     if (!['accepted', 'declined', 'tentative'].includes(r)) throw new HttpError(400, 'Answer accepted, declined or tentative.');
-    const changed = run('UPDATE event_attendees SET response = ? WHERE event_id = ? AND user_id = ?', r, e.id, req.user.id);
-    if (!changed.changes) throw new HttpError(400, 'You are the organizer of this event.');
+    if (e.ext_readonly && e.owner_id === req.user.id) {
+      run('UPDATE events SET ext_response = ? WHERE id = ?', r, e.id);
+      tellAccount(req.user, { type: 'event.rsvp', id: e.id, response: r });
+      return res.json({ ok: true });
+    }
+    const updated = run('UPDATE event_attendees SET response = ? WHERE event_id = ? AND user_id = ?', r, e.id, req.user.id);
+    if (!updated.changes) throw new HttpError(400, 'You are the organizer of this event.');
     huddle.sendTo(e.owner_id, { t: 'event.rsvp', from: req.user.name, title: e.title, response: r });
     res.json({ ok: true });
   });
@@ -739,7 +790,137 @@ ${note ? `<p style="padding:10px 12px;background:#ecfdf5;border-radius:8px">${pa
     addToday('mail_out_day', 1);
     return true;
   }
-  return { receiveMail, secretOk, addressFor, systemMail, canSend: () => !!transport };
+  // ---------- mail and events brought in from another service ----------
+  // Used by the add-on's account sync and by mailbox imports (.eml, .mbox, .pst). Nothing here sends mail
+  // or tells anyone: it files what the person already had elsewhere.
+  const FOLDERS = ['inbox', 'sent', 'drafts', 'archive', 'trash'];
+  const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const textHtml = (t) => String(t || '').split(/\r?\n\r?\n+/).map((p) => `<p>${esc(p).replace(/\r?\n/g, '<br>')}</p>`).join('');
+  function attachmentsFolder(u) {
+    return one("SELECT * FROM files WHERE owner_id = ? AND kind = 'folder' AND parent_id IS NULL AND title = 'Mail attachments' AND trashed = 0", u.id)
+      || insertFile(u, { kind: 'folder', title: 'Mail attachments' });
+  }
+  function importMail(u, m, { notify = false } = {}) {
+    const msgId = m.msgId ? String(m.msgId).trim().slice(0, 400) : null;
+    if (msgId) {
+      const dup = one('SELECT m.id, m.thread_id FROM mail_messages m JOIN mail_boxes b ON b.message_id = m.id AND b.user_id = ? WHERE m.msg_id = ?', u.id, msgId);
+      if (dup) return { id: dup.id, thread_id: dup.thread_id, duplicate: true };
+    }
+    const threadKey = m.threadKey ? String(m.threadKey).slice(0, 300) : null;
+    let threadId = null;
+    for (const r of (m.refs || []).slice(-50).reverse()) {
+      const t = one('SELECT m.thread_id FROM mail_messages m JOIN mail_boxes b ON b.message_id = m.id AND b.user_id = ? WHERE m.msg_id = ?', u.id, String(r));
+      if (t) { threadId = t.thread_id; break; }
+    }
+    if (!threadId && threadKey) {
+      const t = one('SELECT m.thread_id FROM mail_messages m JOIN mail_boxes b ON b.message_id = m.id AND b.user_id = ? WHERE m.ext_thread = ?', u.id, threadKey);
+      if (t) threadId = t.thread_id;
+    }
+    const folder = FOLDERS.includes(m.folder) ? m.folder : 'inbox';
+    const label = m.label ? plainText(m.label, 200).trim() || null : null;
+    const body = m.html ? sanitizeDocHtml(String(m.html).slice(0, 2_000_000)) : textHtml(String(m.text || '').slice(0, 1_000_000));
+    const vault = vaultRef();
+    if (vault) vault.checkQuota(u.id, Buffer.byteLength(body)); // throws when storage is full
+    const fromAddr = String(m.from || '').trim().toLowerCase().slice(0, 300);
+    const date = Number.isFinite(+m.date) && +m.date > 0 ? Math.min(+m.date, Date.now()) : Date.now();
+    const addrs = (v) => (Array.isArray(v) ? v : splitAddrs(v)).map((x) => String(x).trim()).filter(Boolean).slice(0, 100);
+    const mid = A.id('ml');
+    const saved = [], skipped = [];
+    tx(() => {
+      run(`INSERT INTO mail_messages (id, thread_id, from_user, from_addr, from_name, subject, body_html, to_list, cc_list, created_at, external_status, msg_id, ext_thread)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, mid, threadId || A.id('t'), folder === 'sent' || folder === 'drafts' ? u.id : null, fromAddr,
+        plainText(m.fromName || '', 120) || fromAddr, plainText(m.subject || '', 300).trim() || '(no subject)', body,
+        JSON.stringify(addrs(m.to)), JSON.stringify(addrs(m.cc)), date, folder === 'sent' ? 'sent' : folder === 'drafts' ? null : 'received', msgId, threadKey);
+      run('INSERT INTO mail_boxes (message_id, user_id, folder, is_read, starred, label) VALUES (?,?,?,?,?,?)', mid, u.id,
+        folder, m.isRead || folder === 'sent' ? 1 : 0, m.starred ? 1 : 0, label);
+      let dir = null;
+      for (const a of (m.attachments || []).slice(0, 50)) {
+        const name = plainText(a.name || 'attachment', 200) || 'attachment';
+        const buf = Buffer.isBuffer(a.buf) ? a.buf : Buffer.from(a.buf || '');
+        if (!insertFile || !buf.length || buf.length > maxUpload) { skipped.push(name); continue; }
+        try { if (vault) vault.checkQuota(u.id, buf.length); } catch { skipped.push(name); continue; }
+        if (!dir) dir = attachmentsFolder(u);
+        const mime = /^[\w.+-]+\/[\w.+-]+$/.test(String(a.mime || '')) ? String(a.mime) : 'application/octet-stream';
+        const f = insertFile(u, { kind: 'upload', title: name, parent_id: dir.id, blob: buf, mime, size: buf.length });
+        run('INSERT OR IGNORE INTO mail_attachments (message_id, file_id) VALUES (?,?)', mid, f.id);
+        saved.push(name);
+      }
+    });
+    const row = one('SELECT thread_id FROM mail_messages WHERE id = ?', mid);
+    if (notify && folder === 'inbox' && !m.isRead) huddle.sendTo(u.id, { t: 'mail.new', from: m.fromName || fromAddr, subject: m.subject || '(no subject)', thread_id: row.thread_id });
+    return { id: mid, thread_id: row.thread_id, attachments: saved.length, skipped };
+  }
+  function setMailState(u, id, { folder, label, isRead, starred } = {}) {
+    if (!one('SELECT 1 AS x FROM mail_boxes WHERE message_id = ? AND user_id = ?', id, u.id)) return false;
+    if (label !== undefined || folder !== undefined) {
+      const f = FOLDERS.includes(folder) ? folder : label ? 'archive' : null;
+      if (f) run('UPDATE mail_boxes SET folder = ?, label = ? WHERE message_id = ? AND user_id = ?', f, f === 'trash' || f === 'drafts' ? null : label || null, id, u.id);
+    }
+    if (isRead !== undefined) run('UPDATE mail_boxes SET is_read = ? WHERE message_id = ? AND user_id = ?', isRead ? 1 : 0, id, u.id);
+    if (starred !== undefined) run('UPDATE mail_boxes SET starred = ? WHERE message_id = ? AND user_id = ?', starred ? 1 : 0, id, u.id);
+    return true;
+  }
+  function removeMail(u, id) {
+    run('DELETE FROM mail_boxes WHERE message_id = ? AND user_id = ?', id, u.id);
+    if (!one('SELECT 1 AS x FROM mail_boxes WHERE message_id = ?', id)) run('DELETE FROM mail_messages WHERE id = ?', id);
+  }
+  // An event from a connected calendar. Its guests are kept as addresses only, so it never lands in a
+  // colleague's Nexa calendar (their own connected calendar brings it in for them).
+  function upsertEvent(u, ev) {
+    const start = +ev.start_at;
+    // Nexa events last up to 60 days; a longer one (a sabbatical) is kept to its first 60.
+    const v = readEventBody({ ...ev, start_at: start, end_at: Math.min(+ev.end_at, start + 60 * DAY) });
+    const now = Date.now();
+    const cur = ev.id ? one('SELECT * FROM events WHERE id = ? AND owner_id = ?', ev.id, u.id) : null;
+    const eid = cur ? cur.id : A.id('ev');
+    const ro = ev.readonly ? 1 : 0;
+    tx(() => {
+      if (cur) {
+        run(`UPDATE events SET title = ?, description = ?, location = ?, start_at = ?, end_at = ?, all_day = ?, recurrence = ?, repeat_until = ?, tz = ?,
+          updated_at = ?, ext_source = ?, ext_readonly = ?, ext_response = ?, ext_organizer = ? WHERE id = ?`, v.title, v.description, v.location, v.start, v.end, v.all_day,
+          v.recurrence, v.repeat_until, v.tz, now, ev.source || cur.ext_source, ro, ro ? ev.response || 'pending' : null, ro ? plainText(ev.organizer || '', 200) : null, eid);
+      } else {
+        run(`INSERT INTO events (id, owner_id, title, description, location, start_at, end_at, all_day, recurrence, repeat_until, tz, color, huddle, created_at, updated_at,
+          ext_source, ext_readonly, ext_response, ext_organizer) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, eid, u.id, v.title, v.description, v.location, v.start, v.end,
+          v.all_day, v.recurrence, v.repeat_until, v.tz, null, 0, now, now, ev.source || null, ro, ro ? ev.response || 'pending' : null, ro ? plainText(ev.organizer || '', 200) : null);
+      }
+      if (Array.isArray(ev.attendees)) {
+        const keep = new Map(all('SELECT addr, user_id FROM event_attendees WHERE event_id = ?', eid).map((r) => [r.addr.toLowerCase(), r.user_id]));
+        run('DELETE FROM event_attendees WHERE event_id = ?', eid);
+        for (const g of ev.attendees.slice(0, 200)) {
+          const addr = String(g.addr || '').trim();
+          if (!validAddr(addr) || addr.toLowerCase() === String(u.email).toLowerCase()) continue;
+          const resp = ['accepted', 'declined', 'tentative', 'pending'].includes(g.response) ? g.response : 'pending';
+          run('INSERT OR IGNORE INTO event_attendees (event_id, user_id, addr, response) VALUES (?,?,?,?)', eid, keep.get(addr.toLowerCase()) || null, addr, resp);
+        }
+      }
+    });
+    return { id: eid, created: !cur };
+  }
+  function setAttendeeResponses(eventId, list) {
+    for (const g of list || []) {
+      if (!['accepted', 'declined', 'tentative', 'pending'].includes(g.response)) continue;
+      run('UPDATE event_attendees SET response = ? WHERE event_id = ? AND lower(addr) = lower(?) AND user_id IS NULL', g.response, eventId, String(g.addr || ''));
+    }
+  }
+  function deleteEvent(u, id) {
+    const e = one('SELECT * FROM events WHERE id = ? AND owner_id = ?', id, u.id);
+    if (!e) return false;
+    if (huddle.links && e.call_channel) huddle.links.archiveRoom(e.call_channel);
+    run('DELETE FROM events WHERE id = ?', id);
+    return true;
+  }
+  const eventById = (id) => {
+    const e = one('SELECT * FROM events WHERE id = ?', id);
+    return e ? { ...e, attendees: all('SELECT addr, user_id, response FROM event_attendees WHERE event_id = ?', id) } : null;
+  };
+  const messageById = (u, id) => {
+    const m = one('SELECT m.*, b.folder, b.is_read, b.starred, b.label FROM mail_messages m JOIN mail_boxes b ON b.message_id = m.id AND b.user_id = ? WHERE m.id = ?', u.id, id);
+    return m ? { ...m, to: JSON.parse(m.to_list), cc: JSON.parse(m.cc_list) } : null;
+  };
+  const syncApi = { importMail, setMailState, removeMail, upsertEvent, setAttendeeResponses, deleteEvent, eventById, messageById };
+
+  return { receiveMail, secretOk, addressFor, systemMail, canSend: () => !!transport, syncApi };
 }
 
 // ---------- iCalendar helpers ----------

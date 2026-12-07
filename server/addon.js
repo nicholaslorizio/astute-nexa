@@ -30,6 +30,12 @@
 //                              "Needs you" row. Checked by shared/home.js: plain words, counts and links inside the app only
 //   walled(user, fileId)       true when this person is walled off from that file or folder; Nexa asks it for a file and
 //                              every folder above it, so a wall on a folder covers everything in it
+//   mailAccounts               a person's own connected mail and calendar account: { sender(user) -> null or
+//                              { label, address, send(msg, { messageId, threadId }) }, sendsInvites(userId) -> null or the
+//                              calendar's name when it sends its own invitations, changed(user, change) } where change is
+//                              { type: 'mail.state' | 'mail.deleted' | 'event.saved' | 'event.deleted' | 'event.rsvp', ... };
+//                              attachApps gets relay (importMail, setMailState, removeMail, upsertEvent, deleteEvent, ...) to file
+//                              what it brings in (see server/relay-cadence.js)
 //   applyBilling(change)       a plan change for this workspace; true when something changed
 //   enterpriseReady()          true once a larger plan's limits should apply
 // and, on the add-on itself, limitsFromEnv() for its { pro, enterprise } limits and proFeatures, for server/plan.js
@@ -40,6 +46,8 @@
 // Write, Grid and Deck call Nexa.pro.editorTools({ file, appId, canEdit, save, insert, showBanner, reload }) when it
 // exists, and show the node it returns in the editor's header; insert(html) puts HTML at the cursor (Write only).
 // Vault calls Nexa.pro.vaultTabs() when it exists, and adds each { name, icon, href } it returns after its own tabs.
+// Relay and Cadence call Nexa.pro.accountsPanel({ app: 'relay' | 'cadence', reload }) when it exists, and show the node it
+// returns at the foot of their sidebar (connecting a mail or calendar account).
 const fs = require('node:fs');
 const path = require('node:path');
 

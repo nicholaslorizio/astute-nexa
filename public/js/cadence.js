@@ -83,7 +83,7 @@
     }
     const pend = C.pending.map((e) => h('div', { class: 'card', style: { padding: '10px', marginBottom: '8px' } },
       h('b', { class: 'ellipsis', style: { display: 'block' } }, e.title), h('div', { class: 'muted small' }, `${new Date(e.start_at).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} · ${hm(e.start_at)}`),
-      h('div', { class: 'muted small' }, 'From ' + e.owner_name),
+      h('div', { class: 'muted small' }, 'From ' + (e.organizer || e.owner_name)),
       h('div', { class: 'row', style: { marginTop: '6px', gap: '4px' } }, rsvpBtns(e))));
     clear(C.side).append(
       h('div', { class: 'row', style: { marginBottom: '6px' } }, h('b', { class: 'grow' }, cur.toLocaleDateString([], { month: 'long', year: 'numeric' }))),
@@ -93,6 +93,11 @@
       h('button', { class: 'btn sm', style: { width: '100%', marginBottom: '6px' }, onclick: importIcs }, icon('upload', 14), 'Import .ics'),
       h('button', { class: 'btn sm', style: { width: '100%' }, onclick: () => download('/api/calendar.ics') }, icon('download', 14), 'Export my calendar'),
       h('p', { class: 'muted small', style: { lineHeight: 1.5 } }, 'Bring events over from Outlook, Google Calendar or Apple Calendar by exporting an .ics file there and importing it here.'));
+    // an add-on can offer to connect the person's own calendar here; made once, not on every redraw
+    if (Nexa.pro.accountsPanel && C.accounts === undefined) {
+      C.accounts = null;
+      Promise.resolve(Nexa.pro.accountsPanel({ app: 'cadence', reload: () => C && load() })).then((n) => { if (C) { C.accounts = n || null; if (n) C.side.append(n); } }).catch(() => {});
+    } else if (C.accounts) C.side.append(C.accounts);
   }
   function rsvpBtns(e, after) {
     return [['accepted', 'Yes'], ['tentative', 'Maybe'], ['declined', 'No']].map(([r, l]) => h('button', { class: 'btn sm' + (e.my_response === r ? ' primary' : ''), type: 'button', onclick: async () => {
@@ -183,7 +188,8 @@
       e.recurrence !== 'none' ? h('div', { class: 'muted small' }, 'Repeats ' + { daily: 'every day', weekdays: 'every weekday', weekly: 'every week', monthly: 'every month' }[e.recurrence]) : null,
       e.location ? h('div', {}, icon('folder', 14), ' ', e.location) : null,
       e.description ? h('p', { style: { whiteSpace: 'pre-wrap', margin: 0 } }, e.description) : null,
-      h('div', { class: 'muted small' }, 'Organizer: ' + (e.owner_name || 'Unknown')),
+      h('div', { class: 'muted small' }, 'Organizer: ' + (e.organizer || e.owner_name || 'Unknown')),
+      e.source ? h('div', { class: 'muted small' }, `Kept in step with your ${e.source} calendar.`) : null,
       e.attendees.length ? h('div', {}, h('b', { class: 'small' }, `${e.attendees.length} guest${e.attendees.length === 1 ? '' : 's'}`), people) : null,
       e.my_response && e.my_response !== 'owner' ? h('div', { class: 'row' }, h('span', { class: 'muted small grow' }, 'Going?'), rsvpBtns(e, () => $$('.scrim').forEach((s) => s.remove()))) : null,
     ], actions: [
@@ -199,6 +205,7 @@
     const v = r && r.invites;
     if (!v) return null;
     if (v.skipped) return { text: v.skipped, kind: 'bad' };
+    if (v.via) return { text: `${cancelled ? 'The cancellation goes' : 'Invites go'} to outside guests from your ${v.via} calendar.` };
     const n = v.sent.length;
     if (v.failed.length) return { text: `Couldn't email ${v.failed.join(', ')}. Try again later.`, kind: 'bad' };
     if (!n) return null;

@@ -60,5 +60,8 @@
   /** Writing help from an AI model. */
   function aiPanel() { toast('Writing help is not part of this version of Nexa.', 'bad'); }
 
-  Nexa.pro = { plan, isPro, applyBrand, brandLogo, peopleCards, personBadge, agentBadge, auditTools, fontSelect, stockPicker, creditText, aiPanel, PRO_LINE };
+  /** Connecting someone's own mail or calendar account, at the foot of Relay's and Cadence's sidebars. Not on Free. */
+  function accountsPanel() { return null; }
+
+  Nexa.pro = { accountsPanel, plan, isPro, applyBrand, brandLogo, peopleCards, personBadge, agentBadge, auditTools, fontSelect, stockPicker, creditText, aiPanel, PRO_LINE };
 })();
