@@ -249,8 +249,10 @@ function toast(msg, kind = '') {
 }
 const fail = (e) => toast(e && e.message ? e.message : String(e), 'bad');
 
+// Open dialogs, so moving to another page can close them instead of leaving them on top.
+const openModals = new Set();
 function modal({ title, body, actions = [], wide, onClose }) {
-  const close = () => { scrim.remove(); document.removeEventListener('keydown', onKey); onClose && onClose(); };
+  const close = () => { if (!openModals.delete(close)) return; scrim.remove(); document.removeEventListener('keydown', onKey); onClose && onClose(); };
   const onKey = (e) => { if (e.key === 'Escape') close(); };
   const foot = actions.length ? h('footer', {}, actions.map((a) => h('button', { class: 'btn ' + (a.kind || ''), type: a.submit ? 'submit' : 'button', onclick: async (e) => {
     if (a.submit) return; e.preventDefault();
@@ -266,6 +268,7 @@ function modal({ title, body, actions = [], wide, onClose }) {
   h('div', { class: 'body' }, body), foot);
   const scrim = h('div', { class: 'scrim', onmousedown: (e) => { if (e.target === scrim) close(); } }, form);
   document.body.append(scrim);
+  openModals.add(close);
   document.addEventListener('keydown', onKey);
   setTimeout(() => { const f = form.querySelector('input:not([type=hidden]),textarea,select'); if (f) f.focus(); }, 30);
   return { close, el: form };
@@ -403,6 +406,8 @@ Router.resolve = async () => {
   const hash = location.hash.slice(1) || '/home';
   if (Router.current && Router.current.leave) { const ok = await Router.current.leave(); if (ok === false) return; }
   Router.current = null;
+  for (const close of [...openModals]) close();
+  $$('.menu').forEach((m) => m.remove());
   for (const r of Router.routes) {
     const m = hash.match(r.re);
     if (m) {

@@ -7,7 +7,7 @@ const http = require('node:http');
 const express = require('express');
 const { openDb } = require('./db');
 const A = require('./auth');
-const { sanitizeDocHtml, plainText } = require('./sanitize');
+const { sanitizeDocHtml, plainText, htmlText } = require('./sanitize');
 const { htmlToDocx, docxToHtml } = require('./convert/docx');
 const { gridToXlsx, xlsxToGrid, gridToCsv, csvToGrid } = require('./convert/xlsx');
 const { deckToPptx, pptxToDeck } = require('./convert/pptx');
@@ -654,7 +654,7 @@ function createServer(opts = {}) {
     let text = '';
     try {
       const c = JSON.parse(f.content || 'null');
-      if (f.kind === 'doc') text = c.html.replace(/<[^>]+>/g, ' ');
+      if (f.kind === 'doc') text = htmlText(c.html);
       else if (f.kind === 'sheet') text = c.sheets.map((s) => Object.values(s.cells).join(' ')).join(' ');
       else if (f.kind === 'deck') text = c.slides.map((s) => s.elements.map((e) => e.text || '').join(' ')).join(' ');
     } catch { /* ignore */ }

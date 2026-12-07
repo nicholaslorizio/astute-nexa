@@ -16,8 +16,9 @@
     const folders = h('nav', { class: 'r-folders' });
     const list = h('div', { class: 'r-list' });
     const read = h('section', { class: 'r-read' });
-    view.append(h('div', { class: 'relay' }, folders, list, read));
-    R = { folder: (q && q.folder) || 'inbox', folders, list, read, q: '', open: null };
+    const root = h('div', { class: 'relay' }, folders, list, read);
+    view.append(root);
+    R = { folder: (q && q.folder) || 'inbox', root, folders, list, read, q: '', open: null };
     drawFolders();
     await load();
     const off = Nexa.rt.on('mail.new', () => R && R.folder === 'inbox' && load());
@@ -57,12 +58,16 @@
         h('div', { class: 'row', style: { gap: '6px' } }, h('span', { class: 'from grow ellipsis' }, who), t.count > 1 ? h('span', { class: 'muted small' }, t.count) : null, t.starred ? h('span', { style: { color: 'var(--warn)' } }, icon('star', 13)) : null, h('span', { class: 'muted small' }, when(t.created_at))),
         h('div', { class: 'subj ellipsis' }, t.subject), h('div', { class: 'prev' }, t.preview || ' ')));
     }
-    if (!R.open) clear(R.read).append(h('div', { class: 'empty' }, Nexa.appIcon('relay', true), 'Pick a conversation to read it.'));
+    if (!R.open) {
+      R.root.classList.remove('reading');
+      clear(R.read).append(h('div', { class: 'empty' }, Nexa.appIcon('relay', true), 'Pick a conversation to read it.'));
+    }
     Nexa.refreshBadges();
   }
 
   async function openThread(tid) {
     R.open = tid;
+    R.root.classList.add('reading'); // on a phone the list and the conversation take turns
     $$('.item', R.list).forEach((i) => i.classList.toggle('on', i.dataset.thread === tid));
     let r;
     try { r = await api.get('/api/mail/threads/' + tid); } catch (e) { return fail(e); }
@@ -75,6 +80,7 @@
       .then((n) => { if (n && R.open === tid) extra.append(n); }).catch(() => {});
     clear(R.read).append(
       h('div', { class: 'row', style: { marginBottom: '8px', flexWrap: 'wrap' } },
+        h('button', { class: 'btn ghost icon sm r-back', 'aria-label': 'Back to the list', onclick: () => { R.open = null; $$('.item.on', R.list).forEach((i) => i.classList.remove('on')); load(); } }, icon('back', 18)),
         act('reply', 'Reply', () => reply(last, false)), act('reply', 'Reply all', () => reply(last, true)), act('send', 'Forward', () => forward(last)),
         h('span', { class: 'grow' }),
         act('star', last.starred ? 'Unstar' : 'Star', async () => { await api.patch('/api/mail/' + last.id, { starred: !last.starred }).catch(fail); openThread(tid); load(); }),
