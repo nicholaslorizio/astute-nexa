@@ -3,13 +3,14 @@
 (function () {
   const { h, $, $$, clear, icon, toast, fail, modal, menu, promptBox, confirmBox } = Nexa;
   const F = window.NexaFormula;
+  const SUM = window.NexaSummary;
   const ROWS = 200, COLS = 40, DEFAULT_W = 100;
   const NUM_FORMATS = [['', 'Automatic'], ['0', 'Number, no decimals'], ['0.00', 'Number, 2 decimals'], ['#,##0', 'Thousands'], ['$#,##0', 'Currency'], ['$#,##0.00', 'Currency with cents'], ['0%', 'Percent'], ['0.0%', 'Percent, 1 decimal'], ['yyyy-mm-dd', 'Date (2026-01-31)'], ['m/d/yyyy', 'Date (1/31/2026)']];
 
   Nexa.Router.add('/grid/:id', ({ id }) => Nexa.openEditor({
     id, appId: 'grid',
     exportFormats: [{ label: 'Excel workbook (.xlsx)', fmt: 'xlsx' }, { label: 'CSV (this sheet)', fmt: 'csv' }],
-    build({ body, content, canEdit, changed }) {
+    build({ body, content, canEdit, changed: notify }) {
       const data = content && content.sheets ? content : { sheets: [{ name: 'Sheet1', cells: {} }] };
       for (const s of data.sheets) { s.cells = s.cells || {}; s.styles = s.styles || {}; s.colWidths = s.colWidths || {}; }
       let wb = new F.Workbook(data);
@@ -18,6 +19,18 @@
       const undo = [], redo = [];
       const sheet = () => data.sheets[si];
       const A = (c, r) => F.numToCol(c) + r;
+      const LIMITS = { rows: ROWS, cols: COLS };
+      // summary sheets rewrite themselves from their source whenever anything changes
+      const locked = () => !!sheet().summary;
+      const lockedToast = () => toast('This summary fills itself in. Use Change summary above to change it.');
+      function refreshSummaries() {
+        if (!data.sheets.some((s) => s.summary)) return false;
+        const any = SUM.refreshAll(data, wb, LIMITS);
+        if (any) { rebuildWb(); paintAll(); }
+        drawSumBar();
+        return any;
+      }
+      const changed = () => { refreshSummaries(); notify(); };
 
       const addr = h('input', { class: 'addr', value: 'A1', 'aria-label': 'Cell address' });
       const fx = h('input', { 'aria-label': 'Formula bar', placeholder: canEdit ? 'Type a value or =formula' : '', readOnly: !canEdit });
@@ -36,12 +49,13 @@
         ink, fill, h('span', { class: 'sep' }),
         tbtn('alignL', 'Align left', () => setStyle({ align: 'left' })), tbtn('alignC', 'Center', () => setStyle({ align: 'center' })), tbtn('alignR', 'Align right', () => setStyle({ align: 'right' })),
         h('span', { class: 'sep' }), fmtSel, h('span', { class: 'sep' }),
-        tbtn('sum', 'AutoSum', autoSum), tbtn('sort', 'Sort by this column', (e) => sortMenu(e.currentTarget)), tbtn('freeze', 'Freeze top row', freeze), tbtn('chart', 'Chart from selection', chart),
+        tbtn('sum', 'AutoSum', autoSum), tbtn('sort', 'Sort by this column', (e) => sortMenu(e.currentTarget)), tbtn('freeze', 'Freeze top row', freeze), tbtn('chart', 'Chart from selection', chart), tbtn('table', 'Summarize: group rows and total them on a new tab', () => summarize()),
         h('button', { class: 'btn', type: 'button', title: 'Clear formatting', onclick: () => setStyle(null) }, 'Clear')) : null;
       fill.addEventListener('input', () => setStyle({ bg: fill.value }));
       ink.addEventListener('input', () => setStyle({ color: ink.value }));
       fmtSel.addEventListener('change', () => setStyle({ fmt: fmtSel.value || undefined }));
-      body.append(toolbar || h('div', {}), fbar, wrap, tabs, status);
+      const sumBar = h('div', { class: 'sumbar', hidden: true });
+      body.append(toolbar || h('div', {}), sumBar, fbar, wrap, tabs, status);
 
       // ---------- rendering ----------
       function colW(c) { return sheet().colWidths[F.numToCol(c)] || DEFAULT_W; }
@@ -67,7 +81,7 @@
           tb.append(tr);
         }
         table.append(cg, h('thead', {}, head), tb);
-        paintAll(); paintSel(); drawTabs();
+        paintAll(); paintSel(); drawTabs(); drawSumBar();
       }
       function cellEl(a) { return table.querySelector(`td[data-a="${a}"]`); }
       function paintCell(a) {
@@ -101,6 +115,7 @@
         addr.value = g.c1 === g.c2 && g.r1 === g.r2 ? a : `${A(g.c1, g.r1)}:${A(g.c2, g.r2)}`;
         const raw = sheet().cells[a];
         if (document.activeElement !== fx) fx.value = raw === undefined ? '' : raw;
+        fx.readOnly = !canEdit || locked();
         const st = sheet().styles[a] || {};
         fmtSel.value = st.fmt || '';
         // status bar stats
@@ -113,8 +128,9 @@
       function drawTabs() {
         clear(tabs);
         data.sheets.forEach((s, i) => {
-          const t = h('div', { class: 'tab' + (i === si ? ' on' : ''), onclick: () => { si = i; build(); } }, s.name);
+          const t = h('div', { class: 'tab' + (i === si ? ' on' : ''), title: s.summary ? SUM.describe(s.summary) : undefined, onclick: () => { si = i; build(); } }, s.summary ? icon('table', 12) : null, s.name);
           if (canEdit) t.addEventListener('contextmenu', (e) => { e.preventDefault(); menu(e, [
+            s.summary && { label: 'Change summary', icon: 'table', onClick: () => { si = i; build(); summarize(); } },
             { label: 'Rename', icon: 'edit', onClick: async () => { const n = await promptBox('Rename sheet', 'Sheet name', s.name); if (n && n.trim()) { renameSheet(i, n.trim()); } } },
             data.sheets.length > 1 && { label: 'Delete sheet', icon: 'trash', danger: true, onClick: async () => { if (await confirmBox('Delete this sheet?', `“${s.name}” and everything on it will be removed.`, 'Delete', true)) { snapshot(); data.sheets.splice(i, 1); si = 0; rebuildWb(); build(); changed(); } } },
           ]); });
@@ -128,6 +144,7 @@
         const old = data.sheets[i].name;
         const q = (n) => (/^[A-Za-z_][\w]*$/.test(n) ? n : `'${n.replace(/'/g, "''")}'`);
         for (const s of data.sheets) for (const [k, v] of Object.entries(s.cells)) if (typeof v === 'string' && v.startsWith('=')) s.cells[k] = v.split(q(old) + '!').join(q(name) + '!');
+        SUM.renameSource(data, old, name);
         data.sheets[i].name = name; rebuildWb(); build(); changed();
       }
       function rebuildWb() { wb = new F.Workbook(data); }
@@ -137,13 +154,13 @@
       function doUndo() { if (!undo.length) return; redo.push(JSON.stringify(data.sheets)); data.sheets = JSON.parse(undo.pop()); si = Math.min(si, data.sheets.length - 1); rebuildWb(); build(); changed(); }
       function doRedo() { if (!redo.length) return; undo.push(JSON.stringify(data.sheets)); data.sheets = JSON.parse(redo.pop()); rebuildWb(); build(); changed(); }
       function setRaw(a, raw, noSnap) {
-        if (!canEdit) return;
+        if (!canEdit || locked()) return;
         if (!noSnap) snapshot();
         if (raw === '' || raw === undefined || raw === null) delete sheet().cells[a]; else sheet().cells[a] = String(raw);
         wb.setCell(si, a, raw === undefined ? '' : String(raw));
         changed();
       }
-      function commitMany(fn) { snapshot(); fn(); rebuildWb(); paintAll(); paintSel(); changed(); }
+      function commitMany(fn) { if (locked()) return lockedToast(); snapshot(); fn(); rebuildWb(); paintAll(); paintSel(); changed(); }
       function setStyle(patch) {
         if (!canEdit) return;
         commitMany(() => eachSel((a) => {
@@ -205,10 +222,130 @@
         addEventListener('mousemove', mv); addEventListener('mouseup', up);
       }
 
+      // ---------- summary tables ----------
+      function drawSumBar() {
+        const spec = sheet().summary;
+        sumBar.hidden = !spec;
+        if (!spec) return;
+        clear(sumBar);
+        const src = data.sheets.find((s) => s.name.toLowerCase() === String(spec.source).toLowerCase() && !s.summary);
+        sumBar.append(icon('table', 16), h('span', { class: 'grow' },
+          sheet().summaryError ? h('span', { class: 'bad' }, sheet().summaryError + ' It shows what it last had.') : `Summary of ${spec.source}. It updates by itself when ${spec.source} changes.`,
+          sheet().summaryNote ? h('span', { class: 'muted' }, ' ' + sheet().summaryNote) : null));
+        if (src) sumBar.append(h('button', { class: 'btn ghost sm', type: 'button', onclick: () => { si = data.sheets.indexOf(src); build(); } }, `Go to ${spec.source}`));
+        if (canEdit) sumBar.append(
+          h('button', { class: 'btn sm', type: 'button', onclick: () => summarize() }, 'Change summary'),
+          h('button', { class: 'btn ghost sm', type: 'button', title: 'Stop updating and edit these cells like any other', onclick: unlinkSummary }, 'Keep as plain cells'));
+      }
+      function unlinkSummary() {
+        snapshot();
+        const s = sheet(); delete s.summary; delete s.summaryError; delete s.summaryNote;
+        build(); changed(); toast('This tab is now plain cells you can edit');
+      }
+      function summarize() {
+        if (!canEdit) return;
+        const editing = sheet().summary ? { ...sheet().summary } : null;
+        let srcIdx = editing ? data.sheets.findIndex((s) => s.name.toLowerCase() === String(editing.source).toLowerCase() && !s.summary) : si;
+        if (srcIdx < 0) return toast(sheet().summaryError || 'The sheet this summary reads from is gone.', 'bad');
+        const area = editing ? editing.area : SUM.detectArea(data.sheets[srcIdx], range());
+        if (!area) return toast('Add a table first: a header row, with your data under it.', 'bad');
+        const cols = SUM.columns(wb, srcIdx, area);
+        const find = (ref) => (ref ? cols.find((c) => c.header.toLowerCase() === ref.header.toLowerCase()) || cols.find((c) => c.col === ref.col) : null);
+        const numeric = cols.filter((c) => SUM.isNumeric(wb, srcIdx, area, c.col, data.sheets[srcIdx]));
+        const defRows = (editing && find(editing.rows)) || cols.find((c) => !numeric.includes(c)) || cols[0];
+        const defValue = editing ? find(editing.value) : numeric.find((c) => c !== defRows) || null;
+        const opt = (c) => h('option', { value: String(c.col) }, c.header);
+        const sel = (items, first) => h('select', { class: 'select' }, first ? h('option', { value: '' }, first) : null, items.map(opt));
+        const rowsSel = sel(cols); rowsSel.value = String(defRows.col);
+        const acrossSel = sel(cols, 'Nothing, one column of results');
+        const calcSel = h('select', { class: 'select' }, SUM.CALCS.map(([v, l]) => h('option', { value: v }, l)));
+        const valueSel = sel(cols, 'rows');
+        const filterSel = sel(cols, 'Everything');
+        const filterVal = h('select', { class: 'select' });
+        const orderSel = h('select', { class: 'select' }, h('option', { value: 'az' }, 'A to Z'), h('option', { value: 'big' }, 'Biggest first'));
+        acrossSel.value = editing && find(editing.across) ? String(find(editing.across).col) : '';
+        calcSel.value = editing ? editing.calc : defValue ? 'sum' : 'count';
+        valueSel.value = defValue ? String(defValue.col) : '';
+        filterSel.value = editing && find(editing.filter) ? String(find(editing.filter).col) : '';
+        orderSel.value = editing && editing.order === 'big' ? 'big' : 'az';
+        const filterWrap = h('label', { class: 'field' }, 'is', filterVal);
+        function fillFilterValues(keep) {
+          clear(filterVal);
+          filterWrap.hidden = !filterSel.value;
+          if (!filterSel.value) return;
+          for (const v of SUM.distinct(wb, srcIdx, area, +filterSel.value, data.sheets[srcIdx])) filterVal.append(h('option', { value: v }, v));
+          if (keep !== undefined && [...filterVal.options].some((o) => o.value === keep)) filterVal.value = keep;
+        }
+        fillFilterValues(editing && editing.filter ? editing.filter.value : undefined);
+        const ref = (s) => { const c = cols.find((x) => String(x.col) === s.value); return c ? { col: c.col, header: c.header } : null; };
+        const spec = () => ({
+          source: data.sheets[srcIdx].name, area, rows: ref(rowsSel), across: ref(acrossSel),
+          value: ref(valueSel), calc: calcSel.value, order: orderSel.value,
+          filter: filterSel.value ? { ...ref(filterSel), value: filterVal.value } : null,
+        });
+        const preview = h('div', { class: 'sum-preview' });
+        function drawPreview() {
+          if (calcSel.value !== 'count' && !valueSel.value) valueSel.value = numeric[0] ? String(numeric[0].col) : '';
+          const out = SUM.compute(wb, data, spec(), LIMITS);
+          clear(preview);
+          if (out.error) return preview.append(h('p', { class: 'muted small' }, out.error));
+          const pw = new F.Workbook({ sheets: [{ name: 'P', cells: out.cells }] });
+          const t = h('table', { class: 'sheet' });
+          let lastC = 1; for (const a of Object.keys(out.cells)) lastC = Math.max(lastC, F.colToNum(a.match(/^[A-Z]+/)[0]));
+          const lastR = Math.max(...Object.keys(out.cells).map((a) => +a.match(/\d+/)[0]));
+          const rowsToShow = [2, ...Array.from({ length: Math.min(5, lastR - 3) }, (_, i) => i + 3), lastR].filter((r, i, all) => all.indexOf(r) === i);
+          for (const r of rowsToShow) {
+            const tr = h('tr');
+            for (let c = 1; c <= Math.min(lastC, 6); c++) {
+              const a = A(c, r), st = out.styles[a] || {}, v = pw.getValue(0, a);
+              tr.append(h('td', { class: typeof v === 'number' ? 'num' : '', style: { fontWeight: st.b ? '700' : '', background: st.bg || '' } }, v === null ? '' : st.fmt ? F.formatValue(v, st.fmt) : pw.getDisplay(0, a)));
+            }
+            t.append(tr);
+          }
+          preview.append(h('p', { class: 'muted small', style: { margin: '0 0 6px' } }, SUM.describe(spec())), t);
+          if (lastR - 3 > 5 || lastC > 6) preview.append(h('p', { class: 'muted small', style: { margin: '6px 0 0' } }, 'A preview. The full summary goes on its own tab.'));
+        }
+        for (const s of [rowsSel, acrossSel, calcSel, valueSel, orderSel, filterVal]) s.addEventListener('change', drawPreview);
+        filterSel.addEventListener('change', () => { fillFilterValues(); drawPreview(); });
+        drawPreview();
+        const row = (...kids) => h('div', { class: 'sum-row' }, ...kids);
+        modal({
+          title: editing ? 'Change summary' : `Summarize ${data.sheets[srcIdx].name}`, wide: true,
+          body: [
+            row(h('label', { class: 'field' }, 'Group rows by', rowsSel), h('label', { class: 'field' }, 'Calculate', calcSel), h('label', { class: 'field' }, 'of', valueSel)),
+            h('details', { class: 'sum-more', open: !!(editing && (editing.across || editing.filter || editing.order === 'big')) }, h('summary', {}, 'More options'),
+              row(h('label', { class: 'field' }, 'Split into columns by', acrossSel), h('label', { class: 'field' }, 'Order', orderSel)),
+              row(h('label', { class: 'field' }, 'Only include rows where', filterSel), filterWrap)),
+            preview,
+          ],
+          actions: [{ label: 'Cancel' }, { label: editing ? 'Update summary' : 'Create summary', kind: 'primary', onClick: () => {
+            const sp = spec();
+            const out = SUM.compute(wb, data, sp, LIMITS);
+            if (out.error) { toast(out.error, 'bad'); return false; }
+            snapshot();
+            let target;
+            if (editing) target = sheet();
+            else {
+              const base = `${sp.source} summary`.slice(0, 40);
+              let name = base, n = 2;
+              while (data.sheets.some((s) => s.name.toLowerCase() === name.toLowerCase())) name = `${base} ${n++}`;
+              target = { name, cells: {}, styles: {}, colWidths: {} };
+              data.sheets.splice(srcIdx + 1, 0, target);
+            }
+            Object.assign(target, { summary: sp, cells: out.cells, styles: out.styles, colWidths: { ...out.colWidths, ...(editing ? target.colWidths : {}) } });
+            delete target.summaryError; target.summaryNote = out.note || undefined;
+            si = data.sheets.indexOf(target);
+            rebuildWb(); build(); changed();
+            toast(editing ? 'Summary updated' : `Summary added on the “${target.name}” tab`);
+          } }],
+        });
+      }
+
       // in-cell editor
       let editor = null, hints = null;
       function startEdit(initial) {
         if (!canEdit) return;
+        if (locked()) return lockedToast();
         const td = cellEl(A(cur.c, cur.r)); if (!td) return;
         const wr = wrap.getBoundingClientRect(), r = td.getBoundingClientRect();
         editor = h('input', { class: 'cell-editor', value: initial !== undefined ? initial : (sheet().cells[A(cur.c, cur.r)] || '') });
@@ -281,6 +418,7 @@
           '-', { label: 'Insert row above', onClick: () => shiftRows(cur.r, 1) }, { label: 'Delete row', onClick: () => shiftRows(cur.r, -1) },
           { label: 'Insert column left', onClick: () => shiftCols(cur.c, 1) }, { label: 'Delete column', onClick: () => shiftCols(cur.c, -1) },
           '-', { label: 'Clear contents', onClick: () => commitMany(() => eachSel((a) => delete sheet().cells[a])) },
+          '-', { label: locked() ? 'Change summary' : 'Summarize…', icon: 'table', onClick: () => summarize() },
         ]);
       });
 
@@ -373,6 +511,8 @@
         try { const p = F.parseAddr(a); anchor = { c: p.col, r: p.row }; cur = b ? (() => { const q = F.parseAddr(b); return { c: q.col, r: q.row }; })() : { ...anchor }; paintSel(); wrap.focus(); } catch { toast('Type a cell like B12', 'bad'); }
       });
 
+      // a summary whose source changed elsewhere (an import, an accepted suggestion) catches up on open
+      if (data.sheets.some((s) => s.summary) && SUM.refreshAll(data, wb, LIMITS)) { rebuildWb(); if (canEdit) setTimeout(notify, 0); }
       build();
       setTimeout(() => wrap.focus(), 50);
       return { getContent: () => ({ sheets: data.sheets }), destroy: () => hideHints() };
