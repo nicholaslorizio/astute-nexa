@@ -237,15 +237,31 @@
     return last;
   };
 
-  // ---------- home ----------
+  // ---------- home: what needs you first, then your files, mail, calendar, chats and each add-on app's own card ----------
+  function homeCard(ic, title, link, body, attrs = {}) {
+    return h('section', { class: 'card', ...attrs }, h('h3', {}, icon(ic, 16), title, h('span', { class: 'grow' }), link ? h('a', { href: link[0], class: 'small' }, link[1]) : null), body);
+  }
+  const homeRow = (href, lead, label, sub, end) => h(href ? 'a' : 'div', { class: 'file-row', href }, lead,
+    h('div', { class: 'grow', style: { minWidth: 0 } }, h('div', { class: 'ellipsis' }, label), sub ? h('div', { class: 'muted small ellipsis' }, sub) : null), end || null);
+  // one of an add-on's sections; the server checked it with shared/home.js, so it is only words, counts and links inside the app
+  function sectionCard(s) {
+    return homeCard(s.icon, s.title, s.href ? [s.href, 'Open'] : null,
+      s.items.length ? s.items.map((it) => homeRow(it.href, h('span', { class: 'home-dot' + (it.tone ? ' ' + it.tone : '') }), it.label, it.sub))
+        : h('div', { class: 'muted small' }, s.empty || 'Nothing needs you here.'),
+      { 'data-section': s.id });
+  }
   async function home() {
     const view = shell(null);
     const u = Nexa.state.user;
     const hr = new Date().getHours();
     const greet = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
-    const recent = h('div', {}, h('div', { class: 'empty' }, 'Loading…'));
-    const today = h('div', {}, h('div', { class: 'muted small' }, 'Loading…'));
+    const loading = () => h('div', { class: 'muted small' }, 'Loading…');
+    const needsBox = h('section', { class: 'needs', 'aria-label': 'Needs you' }, h('div', { class: 'muted small' }, 'Checking what needs you…'));
+    const recent = h('div', {}, loading());
+    const inbox = h('div', {}, loading());
+    const soon = h('div', {}, loading());
     const chats = h('div', {});
+    const apps = h('div', { class: 'col', style: { gap: '18px' } });
     const wrap = h('div', { class: 'home' },
       (!standalone() && !sessionStorageGet('hide-install')) ? h('div', { class: 'install-banner' }, logo(34),
         h('div', { class: 'grow' }, h('b', {}, 'Put Nexa on your dock or home screen'), h('div', { class: 'muted small' }, 'It opens in its own window and works like a desktop app.')),
@@ -263,13 +279,17 @@
             { label: 'Email', icon: 'relay', onClick: () => { Nexa.router.go('#/relay'); setTimeout(() => Nexa.apps.relay.compose(), 300); } },
             { label: 'Event', icon: 'cadence', onClick: () => { Nexa.router.go('#/cadence'); setTimeout(() => Nexa.apps.cadence.newEvent(), 300); } },
           ]) }, icon('plus', 16), 'New'))),
+      needsBox,
       h('nav', { class: 'launch' }, APPS.map((a) => h('a', { href: a.route }, appIcon(a.id), h('div', {}, h('b', {}, a.name), h('br'), h('span', {}, a.blurb)),
         a.id === 'relay' && unread.mail ? h('span', { class: 'badge' }, unread.mail) : null, a.id === 'huddle' && unread.chat ? h('span', { class: 'badge' }, unread.chat) : null))),
       h('div', { class: 'cards' },
-        h('section', { class: 'card' }, h('h3', {}, icon('history', 16), 'Recent files', h('span', { class: 'grow' }), h('a', { href: '#/vault', class: 'small' }, 'All files')), recent),
         h('div', { class: 'col', style: { gap: '18px' } },
-          h('section', { class: 'card' }, h('h3', {}, icon('cadence', 16), 'Today', h('span', { class: 'grow' }), h('a', { href: '#/cadence', class: 'small' }, 'Calendar')), today),
-          h('section', { class: 'card' }, h('h3', {}, icon('huddle', 16), 'Conversations', h('span', { class: 'grow' }), h('a', { href: '#/huddle', class: 'small' }, 'Huddle')), chats),
+          homeCard('history', 'Recent files', ['#/vault', 'All files'], recent),
+          homeCard('relay', 'Unread mail', ['#/relay', 'Relay'], inbox)),
+        h('div', { class: 'col', style: { gap: '18px' } },
+          homeCard('cadence', 'Coming up', ['#/cadence', 'Calendar'], soon),
+          apps,
+          homeCard('huddle', 'Conversations', ['#/huddle', 'Huddle'], chats),
           ['owner', 'admin'].includes(u.role) ? h('section', { class: 'card' }, h('h3', {}, icon('people', 16), 'Bring your team'),
             h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Anyone with your team link can make an account in seconds.'),
             h('a', { class: 'btn', href: '#/people' }, icon('link', 16), 'Get the team link')) : null)),
@@ -277,28 +297,56 @@
         Nexa.state.sourceUrl ? [' · ', h('a', { href: Nexa.state.sourceUrl, target: '_blank', rel: 'noopener' }, 'Source code')] : null,
         Nexa.state.cloud ? [' · ', h('a', { href: '/w/' }, 'Switch workspace'), ' · ', h('a', { href: '/cloud/privacy.html', target: '_blank', rel: 'noopener' }, 'Privacy'), ' · ', h('a', { href: '/cloud/terms.html', target: '_blank', rel: 'noopener' }, 'Terms')] : null));
     view.append(wrap);
-    try {
-      const r = await api.get('/api/files?view=recent');
-      clear(recent);
-      if (!r.files.length) recent.append(h('div', { class: 'empty' }, 'Nothing yet. Create a document or import one you have.'));
-      for (const f of r.files.slice(0, 10)) recent.append(h('a', { class: 'file-row', href: fileRoute(f), target: f.kind === 'upload' ? '_blank' : null }, fileIcon(f), h('div', { class: 'grow' }, h('div', { class: 'ellipsis' }, f.title), h('div', { class: 'muted small' }, `${f.owner_id === u.id ? 'You' : f.owner_name} · ${timeAgo(f.updated_at)}`))));
-    } catch (e) { clear(recent).append(h('div', { class: 'empty' }, e.message)); }
-    try {
-      const s = new Date(); s.setHours(0, 0, 0, 0);
-      const r = await api.get(`/api/events?from=${+s}&to=${+s + 86400000}`);
-      clear(today);
-      if (r.pending.length) today.append(h('a', { class: 'pill brand', href: '#/cadence', style: { marginBottom: '8px', textDecoration: 'none' } }, `${r.pending.length} invite${r.pending.length > 1 ? 's' : ''} waiting`));
-      if (!r.events.length) today.append(h('div', { class: 'muted small' }, 'Nothing on your calendar today.'));
-      for (const e of r.events) today.append(h('a', { class: 'file-row', href: '#/cadence' }, h('span', { style: { width: '4px', alignSelf: 'stretch', borderRadius: '4px', background: e.color || 'var(--cadence)' } }),
-        h('div', { class: 'grow' }, h('div', { class: 'ellipsis' }, e.title), h('div', { class: 'muted small' }, e.all_day ? 'All day' : `${Nexa.fmtTime(e.start_at)} to ${Nexa.fmtTime(e.end_at)}`))));
-    } catch { clear(today); }
-    try {
-      const r = await api.get('/api/channels');
-      for (const c of r.channels.sort((a, b) => (b.last_at || 0) - (a.last_at || 0)).slice(0, 5)) {
+
+    // everything at once, so a slow app doesn't hold up the rest
+    const start = new Date(); start.setHours(0, 0, 0, 0);
+    const end = new Date(+start); end.setDate(end.getDate() + 2);
+    const got = (p) => p.then((v) => v, () => null);
+    const [files, mail, ev, ch, more] = await Promise.all([api.get('/api/files?view=recent'), api.get('/api/mail?folder=inbox'),
+      api.get(`/api/events?from=${+start}&to=${+end}`), api.get('/api/channels'), api.get('/api/home')].map(got));
+
+    clear(recent);
+    if (!files) recent.append(h('div', { class: 'muted small' }, 'Your files could not load. Check your connection.'));
+    else if (!files.files.length) recent.append(h('div', { class: 'empty' }, 'Nothing yet. Create a document or import one you have.'));
+    else for (const f of files.files.slice(0, 8)) recent.append(h('a', { class: 'file-row', href: fileRoute(f), target: f.kind === 'upload' ? '_blank' : null }, fileIcon(f), h('div', { class: 'grow' }, h('div', { class: 'ellipsis' }, f.title), h('div', { class: 'muted small' }, `${f.owner_id === u.id ? 'You' : f.owner_name} · ${timeAgo(f.updated_at)}`))));
+
+    clear(inbox);
+    const letters = mail ? NexaHome.unreadMail(mail.threads) : [];
+    if (!mail) inbox.append(h('div', { class: 'muted small' }, 'Your mail could not load.'));
+    else if (!letters.length) inbox.append(h('div', { class: 'muted small' }, 'No unread mail.'));
+    for (const t of letters) inbox.append(homeRow('#/relay', avatar({ id: t.from_addr || t.from_name || 'x', name: t.from_name || t.from_addr }, 'sm'),
+      t.subject || '(no subject)', `${t.from_name || t.from_addr} · ${timeAgo(t.created_at)}`));
+    if (mail && mail.unread > letters.length) inbox.append(h('a', { class: 'small', href: '#/relay', style: { display: 'block', padding: '6px 10px' } }, `${mail.unread - letters.length} more unread`));
+
+    clear(soon);
+    const next = ev ? NexaHome.comingUp(ev.events) : [];
+    if (ev && !next.length) soon.append(h('div', { class: 'muted small' }, 'Nothing on your calendar today or tomorrow.'));
+    let day = null;
+    for (const { day: d, event: e } of next) {
+      if (d !== day) { day = d; soon.append(h('div', { class: 'day-label' }, d)); }
+      soon.append(homeRow('#/cadence', h('span', { style: { width: '4px', alignSelf: 'stretch', borderRadius: '4px', background: e.color || 'var(--cadence)' } }),
+        e.title, e.all_day ? 'All day' : `${Nexa.fmtTime(e.start_at)} to ${Nexa.fmtTime(e.end_at)}`));
+    }
+
+    let unreadChat = 0;
+    if (ch) {
+      unreadChat = ch.channels.reduce((s, x) => s + (x.unread || 0), 0);
+      for (const c of ch.channels.sort((a, b) => (b.unread ? 1 : 0) - (a.unread ? 1 : 0) || (b.last_at || 0) - (a.last_at || 0)).slice(0, 5)) {
         chats.append(h('a', { class: 'file-row', href: '#/huddle/' + c.id }, c.kind === 'dm' ? avatar(c.people[0], 'sm') : h('span', { class: 'app-ico sm', style: { background: 'var(--huddle)' } }, icon(c.kind === 'private' ? 'lock' : 'hash', 14)),
           h('span', { class: 'grow ellipsis' }, c.kind === 'dm' ? c.people.map((p) => p.name).join(', ') : c.name), c.unread ? h('span', { class: 'badge' }, c.unread) : null));
       }
-    } catch { /* ignore */ }
+    }
+
+    // each add-on app (when there is one) adds its own card, and the "Needs you" row counts what it says needs you
+    const sections = (more && more.sections) || [];
+    apps.append(...sections.map(sectionCard));
+    if (!sections.length) apps.remove();
+
+    const list = NexaHome.needs({ mail: mail ? mail.unread : 0, invites: ev ? ev.pending.length : 0, chat: unreadChat, sections });
+    clear(needsBox).append(list.length
+      ? [h('div', { class: 'needs-title' }, 'Needs you'), h('div', { class: 'needs-row' }, list.map((n) => h(n.href ? 'a' : 'span', { class: 'needs-item', href: n.href, 'data-need': n.id },
+        h('span', { class: 'app-ico sm', style: { background: n.color || 'var(--brand)' } }, icon(n.icon, 14)), n.label)))]
+      : h('div', { class: 'needs-clear' }, icon('check', 16), (mail && ev && ch) ? 'You\'re all caught up.' : 'Nothing new that we could check.'));
   }
   const sessionStorageGet = (k) => { try { return sessionStorage.getItem(k); } catch { return null; } };
   const sessionStorageSet = (k, v) => { try { sessionStorage.setItem(k, v); } catch { /* ignore */ } };

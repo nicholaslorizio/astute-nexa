@@ -23,6 +23,7 @@ const { attachMcp } = require('./mcp');
 const { attachProposals } = require('./proposals');
 const { attachCallNotes } = require('./callnotes');
 const { serveAddon } = require('./addon');
+const NexaHome = require('../shared/home');
 
 const KINDS = ['doc', 'sheet', 'deck', 'folder', 'upload'];
 const MAX_CONTENT = 25 * 1024 * 1024; // 25 MB per file
@@ -750,6 +751,15 @@ function createServer(opts = {}) {
   let account = null;
   if (hooks.attachApps) hooks.attachApps({ ...ctx, huddle, vault, callNotes, insertFile, maxUpload,
     removePerson: (...a) => account.removePerson(...a), accountRemoved: (...a) => account.isRemoved(...a) });
+  // Home: the add-on's own sections (what needs this person in its apps), checked so they are only words, counts and
+  // links inside the app, and so an add-on that fails can't break the page people land on
+  app.get('/api/home', auth.requireUser, (req, res) => {
+    let sections = [];
+    if (hooks.home) {
+      try { sections = hooks.home(req.user) || []; } catch (e) { if (!opts.quiet) console.error('The add-on could not fill Home:', e.message); }
+    }
+    res.json({ sections: NexaHome.cleanSections(sections) });
+  });
   // an add-on's guard checks an AI agent's tool calls before and after they run
   const guard = { on: () => !!(hooks.guard && hooks.guard.on()), before: async (...a) => { if (hooks.guard) await hooks.guard.before(...a); },
     after: (u, n, a, got) => (hooks.guard ? hooks.guard.after(u, n, a, got) : got) };
