@@ -60,7 +60,7 @@ Five original slide themes ship with Deck: **Aurora** (dark violet), **Daybreak*
 
 ## What not to do
 
-- Don't use Microsoft product names, icons, colours or layouts to describe Nexa apps. Say "documents," not "Word files," except when talking about the `.docx` format itself.
+- Don't use other companies' product names, icons, colours or layouts to describe Nexa apps, and don't compare Nexa to another product by name. Say "documents," not another product's name for them, except when talking about the `.docx` format itself.
 - Don't call Nexa a clone or a copy. It's its own suite that opens and saves the common Office formats.
 
 Before using these names commercially, have them checked for trademark conflicts in your markets.

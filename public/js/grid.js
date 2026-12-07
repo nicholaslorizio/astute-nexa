@@ -9,7 +9,7 @@
 
   Nexa.Router.add('/grid/:id', ({ id }) => Nexa.openEditor({
     id, appId: 'grid',
-    exportFormats: [{ label: 'Excel workbook (.xlsx)', fmt: 'xlsx' }, { label: 'CSV (this sheet)', fmt: 'csv' }],
+    exportFormats: [{ label: 'Workbook (.xlsx)', fmt: 'xlsx' }, { label: 'CSV (this sheet)', fmt: 'csv' }],
     build({ body, content, canEdit, changed: notify }) {
       const data = content && content.sheets ? content : { sheets: [{ name: 'Sheet1', cells: {} }] };
       for (const s of data.sheets) { s.cells = s.cells || {}; s.styles = s.styles || {}; s.colWidths = s.colWidths || {}; }
