@@ -138,7 +138,7 @@
   const re = (s) => (/^re:/i.test(s) ? s : 'Re: ' + s);
   function reply(m, all) {
     const me = Nexa.state.user.email;
-    const to = m.from_addr === me ? m.to : [m.from_addr];
+    const to = m.mine || m.from_addr === me ? m.to : [m.from_addr];
     const cc = all ? [...m.to, ...m.cc].filter((a) => a !== me && !to.includes(a)) : [];
     compose({ to, cc, subject: re(m.subject), body_html: quote(m), reply_to: m.id });
   }

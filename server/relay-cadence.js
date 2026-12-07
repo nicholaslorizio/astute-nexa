@@ -82,13 +82,13 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
   }
 
   // ---------- Relay ----------
-  function mailRow(m, box) {
+  function mailRow(m, box, viewer) {
     const atts = all('SELECT f.id, f.title, f.kind, f.size FROM mail_attachments a JOIN files f ON f.id = a.file_id WHERE a.message_id = ?', m.id);
     return {
       id: m.id, thread_id: m.thread_id, from_addr: m.from_addr, from_name: m.from_name, subject: m.subject,
       to: JSON.parse(m.to_list), cc: JSON.parse(m.cc_list), body_html: m.body_html, created_at: m.created_at,
       external_status: m.external_status, folder: box && box.folder, is_read: box ? !!box.is_read : true, starred: box ? !!box.starred : false,
-      attachments: atts,
+      attachments: atts, mine: !!viewer && m.from_user === viewer,
     };
   }
 
@@ -134,7 +134,7 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
       WHERE b.user_id = ? AND m.thread_id = ? ORDER BY m.created_at`, req.user.id, req.params.thread);
     if (!rows.length) throw new HttpError(404, 'Conversation not found.');
     run('UPDATE mail_boxes SET is_read = 1 WHERE user_id = ? AND message_id IN (SELECT id FROM mail_messages WHERE thread_id = ?)', req.user.id, req.params.thread);
-    res.json({ messages: rows.map((m) => mailRow(m, m)) });
+    res.json({ messages: rows.map((m) => mailRow(m, m, req.user.id)) });
   });
 
   app.post('/api/mail', auth.requireUser, wrap(async (req, res) => {
@@ -161,6 +161,8 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
     const inside = [...internal.values()].filter((u) => u.id !== req.user.id).map((u) => u.email);
     const selfOnly = !external.length && !inside.length && internal.has(req.user.id);
     const linked = linkedSender(req.user);
+    // the address this mail goes out from, so Sent shows the same address the people it reaches see
+    const fromAddr = (linked && linked.address) || (domains ? domains.fromFor(req.user) : null) || req.user.email;
     if (!draft && external.length && !transport && !linked) {
       throw new HttpError(400, `Outside email isn't set up on this workspace yet, so Nexa can't reach ${external.join(', ')}. An owner can add an SMTP server in Settings.`);
     }
@@ -201,7 +203,7 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
         if (d) run('DELETE FROM mail_messages WHERE id = ?', d.message_id);
       }
       run(`INSERT INTO mail_messages (id, thread_id, from_user, from_addr, from_name, subject, body_html, to_list, cc_list, created_at, external_status, msg_id)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, mid, threadId, req.user.id, req.user.email, req.user.name, subject || '(no subject)', body,
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, mid, threadId, req.user.id, fromAddr, req.user.name, subject || '(no subject)', body,
         JSON.stringify(to), JSON.stringify(cc), now, !draft && external.length ? 'sending' : null, msgId);
       run('INSERT INTO mail_boxes (message_id, user_id, folder, is_read) VALUES (?,?,?,1)', mid, req.user.id, draft ? 'drafts' : 'sent');
       for (const fid of atts) run('INSERT OR IGNORE INTO mail_attachments (message_id, file_id) VALUES (?,?)', mid, fid);
