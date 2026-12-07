@@ -95,7 +95,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-weight: 550;
 @media (max-width: 600px) { .auth { display: flex; flex-direction: column; } .auth-card { order: -1; padding: 28px 20px; justify-content: flex-start; } .auth-hero { padding: 24px 20px; min-height: 0; gap: 16px; } .auth-hero h1 { font-size: 26px; } }
 
 /* ---------- shell ---------- */
-.shell { position: fixed; inset: 0; display: grid; grid-template-rows: var(--top) 1fr; }
+.shell { position: fixed; inset: 0; display: grid; grid-template-rows: var(--top) 1fr; grid-template-columns: minmax(0, 1fr); }
 .topbar { display: flex; align-items: center; gap: 10px; padding: 0 14px; background: var(--bg-2); border-bottom: 1px solid var(--line); z-index: 20; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 750; font-size: 16px; text-decoration: none; color: var(--text); letter-spacing: -.01em; }
 .brand svg { width: 30px; height: 30px; }
@@ -548,7 +548,7 @@ table.sheet tr.frozen th, table.sheet tr.frozen td { position: sticky; top: 27px
   .topbar { gap: 4px; padding: 0 8px; }
   .brand .app-name { display: none; }
   .search-trigger { flex: 1 1 auto; min-width: 36px; padding: 0 10px; }
-  .search-trigger span:not(.kbd) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .search-trigger span:not(.kbd) { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .search-trigger .kbd { display: none; }
   .topbar [data-install] { font-size: 0; gap: 0; }
 }
