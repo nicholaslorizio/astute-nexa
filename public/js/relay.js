@@ -44,6 +44,8 @@
       Nexa.state.onlineCalls && !info.external && Nexa.apps.huddle && Nexa.apps.huddle.online ? h('div', { style: { marginTop: '10px' } }, 'To email anyone outside this computer, use your online workspace. ',
         h('a', { href: '#', onclick: (e) => { e.preventDefault(); Nexa.apps.huddle.online({ mail: true }); } }, 'Open my online mail'),
         ' · ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); Nexa.apps.huddle.online({ mail: true, ask: true }); } }, 'Change')) : null));
+    R.folders.append(h('div', { class: 'small lbl', style: { padding: '10px 10px 0' } },
+      h('a', { href: '#', onclick: (e) => { e.preventDefault(); importMail(); } }, icon('upload', 14), ' Import mail from a file')));
     // an add-on can offer to connect the person's own mail account here; made once, so it isn't asked again on every refresh
     if (Nexa.pro.accountsPanel && R.accounts === undefined) {
       R.accounts = null;
@@ -246,5 +248,118 @@
   }
 
   Nexa.Router.add('/relay', (p) => open({ folder: new URLSearchParams(p.qs || '').get('folder') }));
-  Nexa.apps.relay = { compose };
+  // ---------- bringing a mailbox over from a file ----------
+  // .eml files one at a time, an .mbox in pieces split at message boundaries, an Outlook .pst in chunks
+  // that the server reads in the background. Folders, dates, read state and attachments come too.
+  const MBOX_PIECE = 8 * 1024 * 1024;
+  const FROM_LINE = new TextEncoder().encode('\nFrom ');
+  const SEPARATOR = /^From \S* +(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b/; // the same test the server uses
+  function lastFromLine(bytes) {
+    for (let i = bytes.length - FROM_LINE.length; i > 0; i--) {
+      let hit = true;
+      for (let j = 0; j < FROM_LINE.length; j++) if (bytes[i + j] !== FROM_LINE[j]) { hit = false; break; }
+      if (hit && SEPARATOR.test(new TextDecoder('latin1').decode(bytes.subarray(i + 1, Math.min(bytes.length, i + 200))))) return i + 1;
+    }
+    return -1;
+  }
+  const folderName = (f) => {
+    const parts = String(f.webkitRelativePath || '').split('/').slice(0, -1);
+    const base = f.name.replace(/\.(mbox|mbx|eml)$/i, '');
+    if (/\.mbox$/i.test(f.name)) return [...parts.filter((p) => !/\.mbox$/i.test(p)).slice(1), base].join('/');
+    const box = parts.filter((p) => /\.mbox$/i.test(p)).map((p) => p.replace(/\.mbox$/i, '')); // an Apple Mail export: Inbox.mbox/mbox
+    if (box.length) return box.join('/');
+    return parts.slice(1).join('/'); // a folder of .eml files keeps its subfolders' names
+  };
+  function importMail() {
+    const status = h('div', { class: 'muted small', style: { marginTop: '12px', minHeight: '1.4em' } });
+    const bar = h('progress', { max: 100, value: 0, style: { width: '100%', display: 'none' } });
+    let busy = false, stop = false;
+    const total = { imported: 0, duplicates: 0, left_out: 0, failed: 0, attachments_skipped: 0, full: false, error: null };
+    const add = (r) => { for (const k of ['imported', 'duplicates', 'left_out', 'failed', 'attachments_skipped']) total[k] += r[k] || 0; if (r.full) { total.full = true; total.error = r.error; } };
+    const say = (t) => { status.textContent = t; };
+    async function run(files) {
+      if (busy || !files.length) return;
+      busy = true; bar.style.display = '';
+      try {
+        const list = files.filter((f) => /\.(eml|mbox|mbx|pst)$/i.test(f.name) || f.name === 'mbox');
+        if (!list.length) { say('Choose .eml, .mbox or .pst files.'); return; }
+        for (let i = 0; i < list.length && !stop && !total.full; i++) {
+          const f = list[i];
+          const n = f.name.toLowerCase();
+          if (n.endsWith('.pst')) await sendPst(f);
+          else if (n.endsWith('.eml')) {
+            say(`Importing ${f.name} (${i + 1} of ${list.length})`); bar.value = (i / list.length) * 100;
+            add(await api('/api/mail/import', { method: 'POST', raw: f, headers: { 'x-kind': 'eml', 'x-folder': encodeURIComponent(folderName(f)), 'content-type': 'application/octet-stream' } }));
+          } else await sendMbox(f);
+        }
+        const parts = [`${total.imported} message${total.imported === 1 ? '' : 's'} imported`];
+        if (total.duplicates) parts.push(`${total.duplicates} already here`);
+        if (total.left_out) parts.push(`${total.left_out} left out (spam, deleted or not mail)`);
+        if (total.failed) parts.push(`${total.failed} couldn't be read`);
+        if (total.attachments_skipped) parts.push(`${total.attachments_skipped} attachment${total.attachments_skipped === 1 ? '' : 's'} too big to keep`);
+        say(parts.join(', ') + '.' + (total.full ? ' ' + total.error : stop ? ' Stopped.' : ''));
+        bar.value = 100;
+        if (R) { R.info = null; load(); }
+      } catch (e) { say(e.message); } finally { busy = false; }
+    }
+    async function sendMbox(f) {
+      let pos = 0, carry = new Uint8Array(0);
+      while ((pos < f.size || carry.length) && !stop && !total.full) {
+        const next = pos < f.size ? new Uint8Array(await f.slice(pos, pos + MBOX_PIECE).arrayBuffer()) : new Uint8Array(0);
+        pos += next.length;
+        const buf = new Uint8Array(carry.length + next.length); buf.set(carry); buf.set(next, carry.length);
+        let cut = pos < f.size ? lastFromLine(buf) : buf.length;
+        if (cut <= 0) cut = pos < f.size && buf.length < 64 * 1024 * 1024 ? 0 : buf.length; // one huge message: keep reading until it ends
+        if (cut > 0) {
+          say(`Importing ${f.name}: ${Math.round((pos / f.size) * 100)}%`); bar.value = (pos / f.size) * 100;
+          add(await api('/api/mail/import', { method: 'POST', raw: buf.slice(0, cut), headers: { 'x-kind': 'mbox', 'x-folder': encodeURIComponent(folderName(f)), 'content-type': 'application/octet-stream' } }));
+        }
+        carry = buf.slice(cut);
+        if (pos >= f.size && cut >= buf.length) break;
+      }
+    }
+    async function sendPst(f) {
+      const s = await api(`/api/mail/import/pst/start?size=${f.size}`, { method: 'POST' });
+      try {
+        for (let off = 0; off < f.size && !stop; off += s.chunk) {
+          say(`Sending ${f.name}: ${Math.round((off / f.size) * 100)}%`); bar.value = (off / f.size) * 50;
+          await api(`/api/mail/import/pst/${s.upload}/chunk?offset=${off}`, { method: 'POST', raw: f.slice(off, off + s.chunk), headers: { 'content-type': 'application/octet-stream' } });
+        }
+      } catch (e) { api.del(`/api/mail/import/pst/${s.upload}`).catch(() => {}); throw e; }
+      if (stop) { api.del(`/api/mail/import/pst/${s.upload}`).catch(() => {}); return; }
+      const { job } = await api(`/api/mail/import/pst/${s.upload}/finish`, { method: 'POST' });
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 1500));
+        const j = await api.get(`/api/mail/import/jobs/${job}`);
+        say(`Reading ${f.name}${j.folder ? ' (' + j.folder + ')' : ''}: ${j.imported} imported so far`); bar.value = 50 + Math.min(49, j.imported / 50);
+        if (j.state !== 'running') {
+          add(j);
+          if (j.state === 'failed') throw new Error(j.error || `Nexa couldn't read ${f.name}.`);
+          return;
+        }
+      }
+    }
+    const pick = (dir) => {
+      const i = h('input', { type: 'file', multiple: true, accept: dir ? undefined : '.eml,.mbox,.mbx,.pst', style: { display: 'none' } });
+      if (dir) i.webkitdirectory = true;
+      i.addEventListener('change', () => { run([...i.files]); i.remove(); });
+      document.body.append(i); i.click();
+    };
+    modal({ title: 'Import mail', onClose: () => { stop = true; },
+      body: [
+        h('p', { style: { marginTop: 0 } }, 'Bring mail over from another app. Folders, dates, who it was from and to, read state and attachments come with it. Spam and deleted mail stay behind, and a message already here is skipped.'),
+        h('ul', { class: 'small', style: { paddingLeft: '18px', lineHeight: 1.6 } },
+          h('li', {}, h('b', {}, 'Outlook: '), 'File > Open & Export > Import/Export > Export to a file > Outlook Data File (.pst).'),
+          h('li', {}, h('b', {}, 'Gmail: '), 'download your mail from Google Takeout and choose the .mbox file.'),
+          h('li', {}, h('b', {}, 'Apple Mail: '), 'Mailbox > Export Mailbox, then choose the folder it made.'),
+          h('li', {}, h('b', {}, 'Thunderbird and others: '), 'choose the mailbox files, or a folder of .eml messages.')),
+        h('div', { class: 'row', style: { gap: '8px' } },
+          h('button', { class: 'btn primary', type: 'button', onclick: () => pick(false) }, icon('upload', 16), 'Choose files'),
+          h('button', { class: 'btn', type: 'button', onclick: () => pick(true) }, icon('folder', 16), 'Choose a folder')),
+        status, bar,
+      ],
+      actions: [{ label: 'Close' }] });
+  }
+
+  Nexa.apps.relay = { compose, importMail };
 })();

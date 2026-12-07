@@ -5,6 +5,7 @@ const SOURCE_URL = process.env.NEXA_SOURCE_URL || String((PKG.repository && (PKG
 const path = require('node:path');
 const http = require('node:http');
 const express = require('express');
+const JSZip = require('jszip');
 const { openDb } = require('./db');
 const A = require('./auth');
 const { sanitizeDocHtml, plainText, htmlText } = require('./sanitize');
@@ -13,6 +14,7 @@ const { gridToXlsx, xlsxToGrid, gridToCsv, csvToGrid } = require('./convert/xlsx
 const { deckToPptx, pptxToDeck } = require('./convert/pptx');
 const { attachHuddle } = require('./huddle');
 const { attachRelayCadence } = require('./relay-cadence');
+const { attachMailImport } = require('./mail-import');
 const { attachVault } = require('./vault');
 const { attachAccount, isRemoved } = require('./account');
 const { attachTwoStep } = require('./two-step');
@@ -85,6 +87,7 @@ function createServer(opts = {}) {
   });
   app.use(auth.attach);
   app.use('/api/import', express.raw({ type: () => true, limit: MAX_CONTENT }));
+  app.use('/api/mail/import', express.raw({ type: () => true, limit: MAX_CONTENT }));
   app.use('/api/upload', express.raw({ type: () => true, limit: maxUpload }));
   app.use('/api', express.json({ limit: MAX_CONTENT }));
   // After anything that may add or remove a person or an AI assistant connection, an add-on can follow the change.
@@ -577,28 +580,91 @@ function createServer(opts = {}) {
   });
 
   // ---------- import / export ----------
-  app.post('/api/import', auth.requireUser, wrap(async (req, res) => {
-    const name = decodeURIComponent(req.get('x-filename') || 'file');
-    const buf = req.body;
-    if (!Buffer.isBuffer(buf) || !buf.length) throw bad('The file was empty.');
+  // A Word file's own created and modified dates, so an imported library keeps its history.
+  async function officeDates(buf) {
+    try {
+      const zip = await JSZip.loadAsync(buf);
+      const core = zip.file('docProps/core.xml');
+      if (!core) return {};
+      const xml = await core.async('string');
+      const pick = (tag) => { const m = xml.match(new RegExp(`<dcterms:${tag}[^>]*>([^<]+)</dcterms:${tag}>`)); const t = m ? Date.parse(m[1]) : NaN; return Number.isFinite(t) ? t : null; };
+      return { created: pick('created'), modified: pick('modified') };
+    } catch { return {}; }
+  }
+  const IMPORTABLE = ['docx', 'xlsx', 'csv', 'pptx', 'html', 'htm', 'txt', 'md'];
+  // The folder at path under parent (the person's own top level when parent is null), made where missing.
+  function folderAt(user, parent_id, pathText) {
+    let cur = parent_id || null;
+    for (const seg of String(pathText || '').split(/[\\/]+/).map((x) => plainText(x, 200).trim()).filter((x) => x && x !== '.' && x !== '..').slice(0, 20)) {
+      const hit = one(`SELECT id FROM files WHERE kind = 'folder' AND trashed = 0 AND title = ? AND owner_id = ? AND ${cur ? 'parent_id = ?' : 'parent_id IS NULL'}`,
+        ...(cur ? [seg, user.id, cur] : [seg, user.id]));
+      cur = hit ? hit.id : insertFile(user, { kind: 'folder', title: seg, parent_id: cur }).id;
+    }
+    return cur;
+  }
+  async function importOne(user, { name, buf, parent_id, modified, bulk }) {
     const ext = (name.split('.').pop() || '').toLowerCase();
     const title = name.replace(/\.[^.]+$/, '');
-    const parent_id = req.query.parent || null;
+    if (bulk) vault.checkQuota(user.id, buf.length); // a whole library could fill the workspace
     let f;
     try {
-      if (ext === 'docx') f = insertFile(req.user, { kind: 'doc', title, parent_id, content: { html: await docxToHtml(buf) } });
-      else if (ext === 'xlsx') f = insertFile(req.user, { kind: 'sheet', title, parent_id, content: await xlsxToGrid(buf) });
-      else if (ext === 'csv') f = insertFile(req.user, { kind: 'sheet', title, parent_id, content: csvToGrid(buf.toString('utf8')) });
-      else if (ext === 'pptx') f = insertFile(req.user, { kind: 'deck', title, parent_id, content: await pptxToDeck(buf) });
+      if (ext === 'docx') f = insertFile(user, { kind: 'doc', title, parent_id, content: { html: await docxToHtml(buf) } });
+      else if (ext === 'xlsx') f = insertFile(user, { kind: 'sheet', title, parent_id, content: await xlsxToGrid(buf) });
+      else if (ext === 'csv') f = insertFile(user, { kind: 'sheet', title, parent_id, content: csvToGrid(buf.toString('utf8')) });
+      else if (ext === 'pptx') f = insertFile(user, { kind: 'deck', title, parent_id, content: await pptxToDeck(buf) });
       else if (ext === 'html' || ext === 'htm' || ext === 'txt' || ext === 'md') {
         const text = buf.toString('utf8');
         const html = ext === 'txt' || ext === 'md' ? text.split(/\n{2,}/).map((p) => `<p>${p.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</p>`).join('') : text;
-        f = insertFile(req.user, { kind: 'doc', title, parent_id, content: { html } });
+        f = insertFile(user, { kind: 'doc', title, parent_id, content: { html } });
+      } else if (ext === 'doc' || ext === 'xls' || ext === 'ppt') {
+        throw bad(`${name} is in the older Office format. Open it in Office and save it as .${ext}x, then import that.`);
       } else throw bad('Nexa can import .docx, .xlsx, .csv, .pptx, .html, .md and .txt. Use Vault upload for other files.');
     } catch (e) {
       if (e instanceof HttpError || e.status) throw e;
       throw bad(`Nexa couldn't read that ${ext} file. It may be damaged or password protected.`);
     }
+    // keep the file's own dates: Office's record of them first, then the date the computer gives
+    const d = ['docx', 'xlsx', 'pptx'].includes(ext) ? await officeDates(buf) : {};
+    const now = Date.now();
+    const ok = (t) => (Number.isFinite(t) && t > 0 && t <= now ? t : null);
+    const updated = ok(d.modified) || ok(+modified);
+    const created = ok(d.created) || updated;
+    if (created || updated) {
+      run('UPDATE files SET created_at = ?, updated_at = ? WHERE id = ?', Math.min(created || updated, updated || created), updated || created, f.id);
+      f = one('SELECT * FROM files WHERE id = ?', f.id);
+    }
+    return f;
+  }
+  app.post('/api/import', auth.requireUser, wrap(async (req, res) => {
+    const name = decodeURIComponent(req.get('x-filename') || 'file');
+    const buf = req.body;
+    if (!Buffer.isBuffer(buf) || !buf.length) throw bad('The file was empty.');
+    const ext = (name.split('.').pop() || '').toLowerCase();
+    const relPath = req.get('x-path') ? decodeURIComponent(req.get('x-path')) : '';
+    const parent_id = relPath ? folderAt(req.user, req.query.parent || null, relPath) : req.query.parent || null;
+    if (ext === 'zip') {
+      // a zipped folder of Office files: each one lands in the same folders, with its dates
+      let zip;
+      try { zip = await JSZip.loadAsync(buf); } catch { throw bad("Nexa couldn't open that .zip file."); }
+      const files = [], skipped = [];
+      const entries = Object.values(zip.files).filter((z) => !z.dir && !/(^|\/)(__MACOSX|\.)/.test(z.name)).slice(0, 2000);
+      for (const z of entries) {
+        const parts = z.name.split('/');
+        const base = parts.pop();
+        const zext = (base.split('.').pop() || '').toLowerCase();
+        if (!IMPORTABLE.includes(zext) || base.startsWith('~$')) { skipped.push({ name: z.name, why: 'not a file Nexa can open' }); continue; }
+        try {
+          const f = await importOne(req.user, { name: base, buf: await z.async('nodebuffer'), parent_id: parts.length ? folderAt(req.user, parent_id, parts.join('/')) : parent_id, modified: z.date && z.date.getTime(), bulk: true });
+          files.push(meta(f, 'owner'));
+          audit(req, 'file.imported', f.id, { ext: zext, from: 'zip' });
+        } catch (e) {
+          if (e.status === 507) { skipped.push({ name: z.name, why: e.message }); break; }
+          skipped.push({ name: z.name, why: e.message });
+        }
+      }
+      return res.status(201).json({ files, skipped });
+    }
+    const f = await importOne(req.user, { name, buf, parent_id, modified: req.get('x-modified'), bulk: !!relPath });
     audit(req, 'file.imported', f.id, { ext });
     res.status(201).json({ file: meta(f, 'owner') });
   }));
@@ -763,6 +829,7 @@ function createServer(opts = {}) {
       sendsInvites: (uid) => (hooks.mailAccounts && hooks.mailAccounts.sendsInvites ? hooks.mailAccounts.sendsInvites(uid) : null),
       changed: (u, c) => { if (hooks.mailAccounts && hooks.mailAccounts.changed) hooks.mailAccounts.changed(u, c); },
     } });
+  attachMailImport({ app, auth, audit, HttpError, wrap, relay: relay.syncApi, tmpDir: opts.importTmpDir || undefined });
   vault = attachVault({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, maxUpload, quotaBytes: opts.quotaBytes || 0, cleanContent, insertFile, meta, linkBase, plan,
     workspaceQuotaBytes: () => (hooks.workspaceQuotaBytes && hooks.workspaceQuotaBytes()) || opts.workspaceQuotaBytes || 0 });
   attachAdmin({ store, auth, audit, HttpError, app, plan, isRemoved });
