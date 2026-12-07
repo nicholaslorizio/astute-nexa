@@ -146,7 +146,11 @@ function onlineCallsUrl(host, env = process.env) {
 // With NEXA_GITHUB_REPO set, data is kept in a private GitHub repo (see deploy/RENDER.md).
 function startCloud({ port, host, dataDir, addon, addonOptions }) {
   const { createCloud, providersFromEnv } = require('./cloud');
-  const store = require('./github-store').githubStoreFromEnv(process.env, dataDir);
+  let store;
+  try { store = require('./github-store').githubStoreFromEnv(process.env, dataDir); } catch (e) {
+    console.error('Astute Nexa could not start: ' + e.message);
+    process.exit(1);
+  }
   // Keep trying while GitHub can't be reached, instead of giving up. The host keeps the old copy
   // running until this one answers, and starting without the saved data would lose it.
   const restore = async () => {
@@ -160,6 +164,7 @@ function startCloud({ port, host, dataDir, addon, addonOptions }) {
   };
   const ready = store ? restore() : Promise.resolve();
   if (!String(process.env.NEXA_SECRET_KEY || '').trim()) console.log('Set NEXA_SECRET_KEY so workspaces can save their sign-in settings.');
+  if (store && !String(process.env.NEXA_DATA_KEY || '').trim()) console.log('Set NEXA_DATA_KEY to lock the copy of every workspace that is kept on GitHub (see deploy/RENDER.md).');
   return ready.then(() => {
     const cloud = createCloud({
       dataDir,

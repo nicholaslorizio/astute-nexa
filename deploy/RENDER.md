@@ -45,6 +45,57 @@ Limits of the free plan:
 4. Click **Apply**. The first build takes a few minutes.
 5. Open the service's address and add `/cloud/` to make the first workspace.
 
+## 4. Lock the saved data and keep the key safe
+
+Workspaces, including Vault documents and uploaded files, are saved to the `nexa-data` repo. Set a data
+key so they are locked (AES-256-GCM) before they leave the server, and anyone who opens the repo sees
+nothing readable.
+
+1. Make a key. On a Mac or Linux terminal run `openssl rand -base64 32`, or use a password manager to
+   make a random password of 40 characters or more.
+2. **Save the key in your password manager first.** Without it the saved workspaces can't be opened,
+   by you or anyone else. Nobody can recover it.
+3. In Render, open the service, then **Environment**, and add `NEXA_DATA_KEY` with the key.
+4. Save. Render redeploys. The data already on GitHub still loads, and every workspace is saved again
+   locked within a minute. The log line asking you to set `NEXA_DATA_KEY` goes away.
+
+Also set `NEXA_SECRET_KEY` to a different random value of the same kind: it locks saved sign-in
+secrets such as two-step sign-in keys.
+
+What the key does and doesn't cover:
+
+- The copies on GitHub, the daily backups and the server's own secret file are locked. Earlier plain
+  copies stay in the repo until their backups age out after 14 days, and in GitHub's own storage until
+  GitHub clears unused data.
+- On Render's server itself the workspaces are not encrypted on disk while it runs. That disk is wiped
+  every time the server restarts.
+
+**If the key is wrong or missing,** the service won't start and the log says a file is locked with a
+data key this server doesn't have. Nothing is changed or overwritten. Put the right key back in
+**Environment**.
+
+**To change the key,** set `NEXA_DATA_KEY` to the new key and add the old one to `NEXA_DATA_OLD_KEYS`
+(several old keys can be listed, comma separated). Everything is saved again with the new key within a
+minute. Keep the old key there for at least 14 days, because older backups stay locked with it.
+
+## Daily backups
+
+On the first save of each day, Nexa keeps that morning's copy of every workspace under `backups/` in
+the data repo, for 14 days. They point at copies already in the repo, so they cost almost no space.
+A deleted workspace keeps its backups for the same 14 days.
+
+To see them or put one back, run these from a copy of this repo on any computer, with the same
+`NEXA_GITHUB_REPO` and `NEXA_GITHUB_TOKEN` as Render (the data key isn't needed):
+
+```
+npm run backups -- list
+npm run backups -- restore acme 2026-12-07
+```
+
+The running server brings the restored copy in within a minute, even if someone changed the workspace
+in the meantime. The copy it replaced is kept as a backup too, so a restore can be undone. Avoid
+restoring while Render is deploying.
+
 ## Make calls work on every network (free TURN relay)
 
 Huddle calls connect people's browsers directly. That works on most home Wi-Fi, but many mobile
@@ -95,6 +146,8 @@ set `NEXA_PROXY_HOPS` under **Environment** to the number of proxies, and check 
 
 - **The service won't start and the log says GitHub 401 or 403:** the token is wrong, expired, or
   can't write to `nexa-data`. Make a new one as in step 2 and replace it under **Environment**.
+- **The service won't start and the log says a file is locked with a data key this server doesn't have:**
+  `NEXA_DATA_KEY` is missing or not the key the data was saved with. Put the saved key back. See step 4.
 - **The log says the GitHub repo is empty:** the data repo has no README. Add any file to it on GitHub.
 - **The log says it can't find the branch:** check `NEXA_GITHUB_REPO` and that the token was given that repo.
 - **A call says "Can't connect":** one of the two networks blocks direct calls. Set up the TURN relay

@@ -49,7 +49,7 @@ function fakeGithub() {
     });
   });
   const seed = () => { const b = sha(); blobs.set(b, Buffer.from('# data').toString('base64')); const t = sha(); trees.set(t, [{ path: 'README.md', mode: '100644', type: 'blob', sha: b }]); const c = sha(); commits.set(c, { tree: t, parents: [] }); refs.set('main', c); };
-  return new Promise((r) => server.listen(0, '127.0.0.1', () => r({ server, seed, api: 'http://127.0.0.1:' + server.address().port, refs, commits, trees, calls: () => calls })));
+  return new Promise((r) => server.listen(0, '127.0.0.1', () => r({ server, seed, api: 'http://127.0.0.1:' + server.address().port, refs, commits, trees, blobs, calls: () => calls })));
 }
 
 function makeWorkspace(dataDir, name, text) {
@@ -100,7 +100,8 @@ test('saves workspaces to GitHub and brings them back on a fresh disk', async ()
     db3.close();
     await s2.stop();
     const paths = gh.trees.get(gh.commits.get(gh.refs.get('main')).tree).map((e) => e.path).sort();
-    assert.deepEqual(paths, ['README.md', 'cloud-secret', 'workspaces/acme.db.gz']);
+    assert.deepEqual(paths.filter((p) => !p.startsWith('backups/')), ['README.md', 'cloud-secret', 'workspaces/acme.db.gz']);
+    assert.ok(paths.some((p) => /^backups\/[\d-]+\/beta\.db\.gz$/.test(p)), 'the deleted workspace still has its backup');
     fs.rmSync(b, { recursive: true, force: true });
   } finally {
     fs.rmSync(a, { recursive: true, force: true });
@@ -179,15 +180,167 @@ test('refuses a bad repo name or a missing token', () => {
   assert.throws(() => createGithubStore({ repo: 'a/b', token: '', dataDir: os.tmpdir() }), /TOKEN/);
 });
 
+const KEY = 'k'.repeat(16) + crypto.randomBytes(16).toString('hex');
+const KEY2 = 'n'.repeat(16) + crypto.randomBytes(16).toString('hex');
+const filesOnGithub = (gh) => new Map(gh.trees.get(gh.commits.get(gh.refs.get('main')).tree).map((e) => [e.path, e.sha]));
+const rawBlob = (gh, sha) => Buffer.from(gh.blobs.get(sha), 'base64');
+
+test('with a data key, GitHub only holds locked copies, and a missing or wrong key changes nothing', async () => {
+  const gh = await fakeGithub();
+  gh.seed();
+  const quiet = () => {};
+  const dirs = [];
+  const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'nexa-gh-key-')); dirs.push(d); return d; };
+  const store = (dataDir, opts = {}) => createGithubStore({ repo: 'nick/nexa-data', token: 'tok', dataDir, api: gh.api, log: quiet, ...opts });
+  try {
+    // Saved before the key was set: plain copies.
+    const a = tmp();
+    const plain = store(a);
+    await plain.restore();
+    fs.writeFileSync(path.join(a, 'cloud-secret'), 'secret-1');
+    makeWorkspace(a, 'acme', 'top secret matter').close();
+    assert.equal(await plain.save(), 2);
+    assert.equal(rawBlob(gh, filesOnGithub(gh).get('workspaces/acme.db.gz'))[0], 0x1f, 'a plain gzip before the key is set');
+
+    // The key is turned on: the old plain copies still load, and the next save locks them with no change made.
+    const b = tmp();
+    const locked = store(b, { dataKey: KEY });
+    assert.equal(await locked.restore(), 1);
+    assert.deepEqual(read(b, 'acme'), ['top secret matter']);
+    assert.equal(await locked.save(), 2, 'both files are saved again, locked');
+    assert.equal(await locked.save(), 0, 'then nothing more');
+    const files = filesOnGithub(gh);
+    for (const p of ['workspaces/acme.db.gz', 'cloud-secret']) {
+      const raw = rawBlob(gh, files.get(p));
+      assert.equal(raw.subarray(0, 4).toString(), 'NXE1', p + ' is locked');
+      assert.ok(!raw.includes('secret'), p + ' holds nothing readable');
+    }
+
+    // No key, or the wrong key: the start stops with a clear message, and nothing on GitHub or on disk is touched.
+    const before = gh.refs.get('main');
+    for (const opts of [{}, { dataKey: KEY2 }]) {
+      const c = tmp();
+      const e = await store(c, opts).restore().then(() => null, (x) => x);
+      assert.ok(e && e.permanent && /locked with a data key this server doesn't have/.test(e.message), String(e && e.message));
+      assert.equal(gh.refs.get('main'), before);
+    }
+    // A damaged locked file is refused too.
+    const s = filesOnGithub(gh).get('workspaces/acme.db.gz');
+    const raw = rawBlob(gh, s); raw[raw.length - 1] ^= 1;
+    const good = gh.blobs.get(s);
+    gh.blobs.set(s, raw.toString('base64'));
+    const e2 = await store(tmp(), { dataKey: KEY }).restore().then(() => null, (x) => x);
+    assert.ok(e2 && e2.permanent && /could not be unlocked/.test(e2.message));
+    gh.blobs.set(s, good);
+
+    // Changing the key: with the old one in oldDataKeys everything loads and is locked again with the new one.
+    const d = tmp();
+    const rotated = store(d, { dataKey: KEY2, oldDataKeys: [KEY] });
+    assert.equal(await rotated.restore(), 1);
+    assert.equal(await rotated.save(), 2);
+    assert.equal(await store(tmp(), { dataKey: KEY2 }).restore(), 1, 'the new key alone now opens everything');
+
+    assert.throws(() => store(tmp(), { dataKey: 'short' }), /at least 32 characters/);
+  } finally {
+    for (const x of dirs) fs.rmSync(x, { recursive: true, force: true });
+    gh.server.close();
+  }
+});
+
+test('a copy without the key leaves locked workspaces on GitHub alone', async () => {
+  const gh = await fakeGithub();
+  gh.seed();
+  const quiet = () => {};
+  const dirs = [];
+  const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'nexa-gh-mix-')); dirs.push(d); return d; };
+  try {
+    // An old copy runs without the key while the new copy, with the key, makes a workspace.
+    const a = tmp(); const b = tmp();
+    const oldCopy = createGithubStore({ repo: 'nick/nexa-data', token: 'tok', dataDir: a, api: gh.api, log: quiet });
+    const newCopy = createGithubStore({ repo: 'nick/nexa-data', token: 'tok', dataDir: b, api: gh.api, log: quiet, dataKey: KEY });
+    await oldCopy.restore(); await newCopy.restore();
+    makeWorkspace(b, 'fresh', 'made on the new copy').close();
+    await newCopy.save();
+    makeWorkspace(a, 'acme', 'old copy work').close();
+    assert.equal(await oldCopy.save(), 1, 'the old copy still saves its own work');
+    await oldCopy.save();
+    assert.ok(filesOnGithub(gh).has('workspaces/fresh.db.gz'), 'and never counts the locked workspace as deleted');
+  } finally {
+    for (const x of dirs) fs.rmSync(x, { recursive: true, force: true });
+    gh.server.close();
+  }
+});
+
+test('keeps a daily backup for two weeks, and a backup can be put back into the running server', async () => {
+  const gh = await fakeGithub();
+  gh.seed();
+  const quiet = () => {};
+  const dirs = [];
+  const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'nexa-gh-bk-')); dirs.push(d); return d; };
+  let clock = new Date('2026-12-01T09:00:00Z');
+  const now = () => clock;
+  const add = (dataDir, name, text) => { const x = new DatabaseSync(path.join(dataDir, 'workspaces', name, 'nexa.db')); x.prepare('INSERT INTO t (v) VALUES (?)').run(text); x.close(); };
+  try {
+    const a = tmp();
+    const server = createGithubStore({ repo: 'nick/nexa-data', token: 'tok', dataDir: a, api: gh.api, log: quiet, now, dataKey: KEY });
+    await server.restore();
+    makeWorkspace(a, 'acme', 'monday').close();
+    await server.save();
+    add(a, 'acme', 'monday later');
+    await server.save();
+    clock = new Date('2026-12-02T09:00:00Z');
+    add(a, 'acme', 'tuesday');
+    await server.save();
+    const list = await server.listBackups();
+    assert.deepEqual(list.map((x) => x.dir), ['2026-12-02', '2026-12-01']);
+    assert.deepEqual(list[0].workspaces, ['acme']);
+    // Each backup is the day's starting copy, and costs no upload: it points at a copy already on GitHub.
+    const blobCount = gh.blobs.size;
+    add(a, 'acme', 'tuesday later');
+    await server.save();
+    assert.equal(gh.blobs.size, blobCount + 1, 'only the changed workspace is uploaded');
+
+    // Someone deletes a lot by mistake on Tuesday afternoon, then the owner puts Tuesday morning back.
+    add(a, 'acme', 'oops');
+    await server.save();
+    const tool = createGithubStore({ repo: 'nick/nexa-data', token: 'tok', dataDir: tmp(), api: gh.api, log: quiet, now });
+    await assert.rejects(tool.restoreBackup('acme', '2026-11-01'), /no backup of acme/);
+    await tool.restoreBackup('acme', '2026-12-02');
+    add(a, 'acme', 'typed while the restore was on its way'); // the restore still wins
+    const released = [];
+    server.start({ release: (n) => { released.push(n); return true; }, fastMs: 1e9, fastForMs: 1e9 });
+    await server.save();
+    assert.deepEqual(released, ['acme']);
+    assert.deepEqual(read(a, 'acme'), ['monday', 'monday later']);
+    const files = filesOnGithub(gh);
+    assert.ok(![...files.keys()].some((p) => p.startsWith('restore/')), 'the request is cleared once done');
+    assert.ok([...files.keys()].some((p) => /^backups\/2026-12-02-before-restore-\d+\/acme\.db\.gz$/.test(p)), 'the replaced copy is kept');
+    // A fresh start gets the restored copy too.
+    const c = tmp();
+    await createGithubStore({ repo: 'nick/nexa-data', token: 'tok', dataDir: c, api: gh.api, log: quiet, now, dataKey: KEY }).restore();
+    assert.deepEqual(read(c, 'acme'), ['monday', 'monday later']);
+
+    // Two weeks later, the old backups are let go.
+    clock = new Date('2026-12-20T09:00:00Z');
+    add(a, 'acme', 'later');
+    await server.save();
+    assert.deepEqual((await server.listBackups()).map((x) => x.dir), ['2026-12-20']);
+    await server.stop();
+  } finally {
+    for (const x of dirs) fs.rmSync(x, { recursive: true, force: true });
+    gh.server.close();
+  }
+});
+
 test('the online server keeps a new workspace across a stop and a wiped disk', async () => {
   const { spawn } = require('node:child_process');
   const gh = await fakeGithub();
   gh.seed();
   const port = 47000 + Math.floor(Math.random() * 1000);
   const base = 'http://127.0.0.1:' + port;
-  const run = (dataDir) => {
+  const run = (dataDir, extra = { NEXA_DATA_KEY: KEY }) => {
     const p = spawn(process.execPath, ['--no-warnings', path.join(__dirname, '..', 'bin', 'nexa.js'), '--no-open'], {
-      env: { ...process.env, NEXA_CLOUD: '1', PORT: String(port), HOST: '127.0.0.1', NEXA_DATA: dataDir, NEXA_GITHUB_REPO: 'nick/nexa-data', NEXA_GITHUB_TOKEN: 'tok', NEXA_GITHUB_API: gh.api },
+      env: { ...process.env, NEXA_CLOUD: '1', PORT: String(port), HOST: '127.0.0.1', NEXA_DATA: dataDir, NEXA_GITHUB_REPO: 'nick/nexa-data', NEXA_GITHUB_TOKEN: 'tok', NEXA_GITHUB_API: gh.api, NEXA_DATA_KEY: '', ...extra },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let out = '';
@@ -221,6 +374,12 @@ test('the online server keeps a new workspace across a stop and a wiped disk', a
     assert.equal(c.exists, true);
     s2.kill('SIGTERM');
     await s2.done;
+
+    // Started without the data key, the server refuses to start rather than run without the saved workspaces.
+    const s3 = run(fs.mkdtempSync(path.join(os.tmpdir(), 'nexa-gh-e2e-c-')), {});
+    s3.ready.catch(() => {});
+    assert.equal(await s3.done, 1);
+    assert.match(s3.log(), /locked with a data key this server doesn't have/);
   } finally {
     gh.server.close();
     fs.rmSync(a, { recursive: true, force: true });
