@@ -1,5 +1,5 @@
 'use strict';
-// A tiny add-on for test/addon.test.js: one route, a plan limit, a settings field, an AI tool and a browser file.
+// A tiny add-on for test/addon.test.js: one route, a plan limit, a settings field, an AI tool, a Home card and a browser file.
 let link = null;
 module.exports = {
   api: 1,
@@ -14,6 +14,13 @@ module.exports = {
     ctx.app.get('/api/fake', ctx.auth.requireUser, (req, res) => res.json({ ok: true, setting: ctx.opts.fakeSetting || null }));
     return {
       settings: () => ({ fake: { on: true } }),
+      // a Home card: one thing waiting, plus a link to another site that Home must drop; 'broken-home' makes it fail
+      home: (u) => {
+        if (ctx.opts.fakeSetting === 'broken-home') throw new Error('fake failure');
+        return [{ id: 'fake', title: 'Fake app', icon: 'sparkle', href: '#/fake', needs: 2, needs_label: '2 fake things for ' + u.name,
+          items: [{ label: 'First thing', sub: 'due today', href: '#/fake/1', tone: 'warn' }, { label: 'Elsewhere', href: 'https://example.com/x' }, { label: 'Script', href: 'javascript:alert(1)' }] },
+        { id: 'Bad id!', title: 'Dropped' }];
+      },
       seatConfirm: ({ confirmed }) => (confirmed ? null : { error: 'Confirm first.', seat_confirm: { seats: 2 } }),
       // one AI tool, for owners and admins only
       mcp: {

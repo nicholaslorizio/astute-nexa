@@ -25,6 +25,9 @@
 //   guard                      { on(), before(user, tool, args), after(user, tool, args, result) } around AI tools
 //   mcp                        { tools(user), call(user, name, args, ctx), instructions(user) }: more AI tools, listed only
 //                              for the people tools(user) returns them for; their calls pass through guard and the log
+//   home(user)                 more cards for the Home page: [{ id, title, icon, color, href, needs, needs_label, empty,
+//                              items: [{ label, sub, href, tone }] }]; needs counts what waits on this person, for the
+//                              "Needs you" row. Checked by shared/home.js: plain words, counts and links inside the app only
 //   applyBilling(change)       a plan change for this workspace; true when something changed
 //   enterpriseReady()          true once a larger plan's limits should apply
 // and, on the add-on itself, limitsFromEnv() for its { pro, enterprise } limits and proFeatures, for server/plan.js
