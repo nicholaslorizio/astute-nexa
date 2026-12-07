@@ -28,10 +28,15 @@
 //   home(user)                 more cards for the Home page: [{ id, title, icon, color, href, needs, needs_label, empty,
 //                              items: [{ label, sub, href, tone }] }]; needs counts what waits on this person, for the
 //                              "Needs you" row. Checked by shared/home.js: plain words, counts and links inside the app only
+//   walled(user, fileId)       true when this person is walled off from that file or folder; Nexa asks it for a file and
+//                              every folder above it, so a wall on a folder covers everything in it
 //   applyBilling(change)       a plan change for this workspace; true when something changed
 //   enterpriseReady()          true once a larger plan's limits should apply
 // and, on the add-on itself, limitsFromEnv() for its { pro, enterprise } limits and proFeatures, for server/plan.js
 //   close()                    when the server stops
+//
+// In the browser, the add-on's addon.js can replace Nexa.pro (see public/js/pro.js). Relay calls
+// Nexa.pro.mailTools({ messages, last, reload }) when it exists, and shows the node it returns above a conversation.
 const fs = require('node:fs');
 const path = require('node:path');
 

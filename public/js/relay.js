@@ -69,6 +69,10 @@
     const msgs = r.messages; const last = msgs[msgs.length - 1];
     const me = Nexa.state.user;
     const act = (ic, label, fn) => h('button', { class: 'btn ghost sm', title: label, onclick: fn }, icon(ic, 15), label);
+    // an add-on can add its own tools for this conversation, such as filing it somewhere
+    const extra = h('div', { class: 'row', style: { marginBottom: '8px', flexWrap: 'wrap', gap: '6px' } });
+    if (Nexa.pro.mailTools) Promise.resolve(Nexa.pro.mailTools({ messages: msgs, last, reload: () => openThread(tid) }))
+      .then((n) => { if (n && R.open === tid) extra.append(n); }).catch(() => {});
     clear(R.read).append(
       h('div', { class: 'row', style: { marginBottom: '8px', flexWrap: 'wrap' } },
         act('reply', 'Reply', () => reply(last, false)), act('reply', 'Reply all', () => reply(last, true)), act('send', 'Forward', () => forward(last)),
@@ -77,6 +81,7 @@
         R.folder !== 'archive' ? act('archive', 'Archive', () => move(last, 'archive')) : act('inbox', 'Move to inbox', () => move(last, 'inbox')),
         R.folder !== 'trash' ? act('trash', 'Delete', () => move(last, 'trash')) : act('trash', 'Delete forever', async () => { if (await confirmBox('Delete forever?', 'This removes the conversation from your mailbox for good.', 'Delete', true)) { await api.del('/api/mail/' + last.id).catch(fail); R.open = null; load(); } }),
         act('inbox', 'Mark unread', async () => { await api.patch('/api/mail/' + last.id, { is_read: false, whole_thread: true }).catch(fail); R.open = null; load(); })),
+      extra,
       h('h2', {}, msgs[0].subject),
       msgs.map((m, i) => h('article', { class: 'mail-msg' },
         h('header', {}, avatar({ id: m.from_addr, name: m.from_name }), h('div', { class: 'grow', style: { minWidth: 0 } },
