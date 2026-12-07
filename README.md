@@ -139,7 +139,7 @@ Relay can send to and receive from any email address, on every plan, with free s
 | App | What it does |
 |---|---|
 | **Write** | Documents with headings, lists, tables, images, links and version history. Opens and saves `.docx`. On Pro: more fonts, stock images, built-in AI writing help and named versions. |
-| **Grid** | Spreadsheets with 73 built-in functions, several sheets, cross-sheet references, formatting and charts. Opens and saves `.xlsx` and `.csv`. |
+| **Grid** | Spreadsheets with 73 built-in functions, several sheets, cross-sheet references, formatting, charts and summary tables (group rows, then total, count or average them on a tab that updates by itself). Opens and saves `.xlsx` and `.csv`. |
 | **Deck** | Slide decks with five themes, text, shapes and images, and a full-screen presenter. Opens and saves `.pptx`. On Pro: more fonts, stock images and built-in AI writing help. |
 | **Huddle** | Team channels, direct messages, threads, reactions, file sharing, and voice and video calls with screen sharing. Call notes write down what people say, for everyone in the call to see. On Pro: 16-person calls with no time limit, and recording. |
 | **Relay** | Mail for your team, with threads, drafts, attachments, emoji and search. **Add a Huddle call link** puts a video call link in an email that anyone can join from their browser. Sends to and receives from outside addresses once mail is set up ([deploy/MAIL.md](deploy/MAIL.md)). |
