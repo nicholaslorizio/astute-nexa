@@ -21,6 +21,8 @@
 //   workspaceQuotaBytes()      storage for the whole workspace, or 0 for the server's own limit
 //   ssoRequired(email, role), ssoLabel(), ssoPublicInfo()   a workspace that signs in through its own provider
 //   mailDomains                sending and receiving as name@theirdomain (see server/relay-cadence.js)
+//                              { fromFor(user), workspaceFrom(), routeForwarded(token, p) }; workspaceFrom() is the
+//                              address the workspace's own notices (a password reset) come from, or null
 //   seats                      { price(), sync(), perSeat(), counts(), committed() } for the seat confirms
 //   guard                      { on(), before(user, tool, args), after(user, tool, args, result) } around AI tools
 //   mcp                        { tools(user), call(user, name, args, ctx), instructions(user) }: more AI tools, listed only
