@@ -39,6 +39,7 @@
 // Nexa.pro.mailTools({ messages, last, reload }) when it exists, and shows the node it returns above a conversation.
 // Write, Grid and Deck call Nexa.pro.editorTools({ file, appId, canEdit, save, insert, showBanner, reload }) when it
 // exists, and show the node it returns in the editor's header; insert(html) puts HTML at the cursor (Write only).
+// Vault calls Nexa.pro.vaultTabs() when it exists, and adds each { name, icon, href } it returns after its own tabs.
 const fs = require('node:fs');
 const path = require('node:path');
 

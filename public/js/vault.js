@@ -124,7 +124,11 @@
       { label: 'Upload a folder', icon: 'folder', onClick: pickFolder },
       { label: 'Import Office files to edit', icon: 'upload', onClick: async () => { await Nexa.importFiles(V.folder); load(); } },
     ]);
+    // The add-on can add its own tabs after these (Nexa.pro.vaultTabs returns [{ name, icon, href }]).
+    let extra = [];
+    try { extra = (Nexa.pro.vaultTabs && Nexa.pro.vaultTabs()) || []; } catch (e) { extra = []; }
     const tabs = h('div', { class: 'v-tabs' }, TABS.map((t) => h('a', { class: 'btn sm' + (!V.folder && V.tab === t.id ? ' primary' : ' ghost'), href: '#/vault' + (t.id === 'mine' ? '' : '?view=' + t.id) }, icon(t.icon, 14), t.name)),
+      extra.map((t) => h('a', { class: 'btn sm ghost', href: t.href }, t.icon ? icon(t.icon, 14) : null, t.name)),
       h('span', { class: 'grow' }),
       V.kind ? h('a', { class: 'pill brand', href: '#/vault', style: { textDecoration: 'none' } }, `Only ${KIND_NAME[V.kind].toLowerCase()}s`, icon('close', 12)) : null);
     V.table = h('div', {});
