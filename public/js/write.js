@@ -143,7 +143,15 @@
       });
       refresh();
       if (canEdit) setTimeout(() => page.focus(), 50);
-      return { getContent: () => ({ html: page.innerHTML }) };
+      page.addEventListener('blur', keep);
+      // an add-on's tools put text at the cursor, or at the end when the page was never clicked
+      function insert(html) {
+        if (!canEdit) return;
+        restore();
+        if (!saved) { const sl = getSelection(); sl.selectAllChildren(page); sl.collapseToEnd(); }
+        exec('insertHTML', html); changed(); refresh();
+      }
+      return { getContent: () => ({ html: page.innerHTML }), insert };
     },
   }));
 })();

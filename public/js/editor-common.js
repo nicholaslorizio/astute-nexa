@@ -30,6 +30,10 @@
           conflict = true; state.textContent = 'Not saved';
           showBanner(e.message, [{ label: 'Load their version', kind: 'primary', onClick: () => location.reload() },
             { label: 'Keep mine and overwrite', onClick: async () => { conflict = false; version = e.data.version; dirty = true; hideBanner(); await save(); } }]);
+        } else if (e.status === 423) {
+          // locked: checked out by someone else, or on hold; retrying won't help until that changes
+          conflict = true; dirty = true; state.textContent = 'Not saved';
+          showBanner(e.message, [{ label: 'Try again', kind: 'primary', onClick: () => { conflict = false; hideBanner(); save(); } }]);
         } else { dirty = true; state.textContent = 'Offline, will retry'; setTimeout(save, 4000); }
       } finally { saving = false; if (dirty && !conflict) queue(); }
     }
@@ -111,13 +115,15 @@
         } }, 'Comment')));
     }
 
+    // an add-on's tools for this file, like filing it to a project or checking it out (server/addon.js)
+    const tools = h('span', { class: 'row', style: { gap: '6px', alignItems: 'center' } });
     const head = h('div', { class: 'ed-head' },
       h('a', { class: 'btn ghost icon', href: file.parent_id ? '#/vault/' + file.parent_id : '#/vault?kind=' + file.kind, 'aria-label': 'Back' }, icon('chevL')),
       Nexa.appIcon(appId, true), title,
       h('button', { class: 'btn ghost icon sm', title: file.starred ? 'Starred' : 'Star', disabled: file.perm !== 'owner', onclick: async (e) => {
         file.starred = !file.starred; e.currentTarget.style.color = file.starred ? 'var(--warn)' : ''; await api.patch('/api/files/' + id, { starred: file.starred }).catch(fail);
       }, style: { color: file.starred ? 'var(--warn)' : '' } }, icon('star', 16)),
-      state, h('span', { class: 'grow' }), presence,
+      state, h('span', { class: 'grow' }), tools, presence,
       reviewB,
       h('button', { class: 'btn ghost sm', onclick: () => versions() }, icon('history', 16), 'History'),
       h('button', { class: 'btn ghost sm', onclick: (e) => menu(e.currentTarget, [
@@ -159,6 +165,10 @@
     const api2 = await build({ body, file, content: data.content, canEdit, changed, showBanner, hideBanner });
     getContent = api2.getContent;
     refreshReview();
+    if (Nexa.pro.editorTools) {
+      Promise.resolve(Nexa.pro.editorTools({ file, appId, canEdit, save: () => save(), insert: api2.insert, showBanner, reload: () => Nexa.router.resolve() }))
+        .then((n) => { if (n) tools.append(n); }).catch(() => {});
+    }
     return {
       dirty: () => dirty || saving,
       leave: async () => { if (dirty) await save(); Nexa.rt.unwatch(id); offSaved(); offPres(); offReview(); api2.destroy && api2.destroy(); },
