@@ -60,21 +60,24 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
   const validAddr = (a) => A.validEmail(a);
 
   // Who outside mail from this person comes from, and where replies go. On Pro, someone with an address on
-  // the workspace's own domain sends from it; otherwise replies come back to their Relay address.
+  // the workspace's own domain sends from it; someone without one sends from the workspace's own address on its
+  // domain (domains.workspaceFrom), with replies to their Relay address; with no domain, from the usual address.
   function senderFor(user) {
     const own = domains ? domains.fromFor(user) : null;
+    const ws = !own && domains && typeof domains.workspaceFrom === 'function' ? domains.workspaceFrom() : null;
     const replyTo = own || addressFor(user.id) || user.email;
     const name = String(user.name).replace(/["\\\r\n]/g, '');
     const fallbackFrom = smtpFrom ? `"${name}" <${smtpFrom}>` : `"${name}" <${user.email}>`;
-    return { own, replyTo, fallbackFrom, from: own ? `"${name}" <${own}>` : fallbackFrom };
+    const domainAddr = own || ws;
+    return { own, domainAddr, replyTo, fallbackFrom, from: domainAddr ? `"${name}" <${domainAddr}>` : fallbackFrom };
   }
   async function sendOut(msg, sender, req, ref) {
     try { await transport.sendMail(msg); } catch (e) {
       // If the mail service won't send from the domain address (say, it wants each sender added by hand),
-      // the mail still goes, from the workspace's usual address, with replies still coming back to the domain.
-      if (!sender.own || !/sender/i.test(String(e && e.message))) throw e;
+      // the mail still goes, from the workspace's usual address, with replies still coming back to the same place.
+      if (!sender.domainAddr || !/sender/i.test(String(e && e.message))) throw e;
       await transport.sendMail({ ...msg, from: sender.fallbackFrom });
-      audit(req, 'mail.domain_sender_refused', ref, { address: sender.own, why: String(e.message).slice(0, 200) });
+      audit(req, 'mail.domain_sender_refused', ref, { address: sender.domainAddr, why: String(e.message).slice(0, 200) });
     }
   }
 
@@ -779,14 +782,22 @@ ${note ? `<p style="padding:10px 12px;background:#ecfdf5;border-radius:8px">${pa
   });
 
   /**
-   * Mail from the workspace itself (a password reset link), from its usual address. It counts toward the daily
-   * outside-mail limit. Returns false when this workspace can't send outside mail.
+   * Mail from the workspace itself (a password reset link), from its usual address, or from the workspace's own
+   * address on its domain when an add-on gives one (domains.workspaceFrom). It counts toward the daily outside-mail
+   * limit. Returns false when this workspace can't send outside mail.
    */
   async function systemMail({ to, subject, html, from }) {
     if (!transport || !A.validEmail(to)) return false;
     if (mailCap() && usedToday('mail_out_day') + 1 > mailCap()) return false;
     const name = String(from || 'Astute Nexa').replace(/["\\\r\n]/g, '');
-    await transport.sendMail({ from: `"${name}" <${smtpFrom || 'no-reply@' + idDomain()}>`, to, subject, html });
+    const usual = `"${name}" <${smtpFrom || 'no-reply@' + idDomain()}>`;
+    const own = domains && typeof domains.workspaceFrom === 'function' ? domains.workspaceFrom() : null;
+    const msg = { from: own ? `"${name}" <${own}>` : usual, to, subject, html };
+    try { await transport.sendMail(msg); } catch (e) {
+      // the mail service won't send from the domain address: it still goes, from the usual address
+      if (!own || !/sender/i.test(String(e && e.message))) throw e;
+      await transport.sendMail({ ...msg, from: usual });
+    }
     addToday('mail_out_day', 1);
     return true;
   }
