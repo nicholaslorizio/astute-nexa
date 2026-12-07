@@ -42,4 +42,17 @@ const DOC_OPTIONS = {
 const sanitizeDocHtml = (html) => sanitizeHtml(String(html || ''), DOC_OPTIONS);
 const plainText = (s, max = 4000) => String(s ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').slice(0, max);
 
-module.exports = { sanitizeDocHtml, plainText };
+// Stored HTML as one line of readable text, for previews and search: tags become
+// spaces and character references are decoded, so "AI &amp; Cyber" reads "AI & Cyber".
+const NAMED = { nbsp: ' ', lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' };
+const htmlText = (html) => String(html || '')
+  .replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ')
+  .replace(/<[^>]+>/g, ' ')
+  .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => {
+    if (e[0] !== '#') return NAMED[e.toLowerCase()] ?? m;
+    const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+    return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;
+  })
+  .replace(/\s+/g, ' ').trim();
+
+module.exports = { sanitizeDocHtml, plainText, htmlText };

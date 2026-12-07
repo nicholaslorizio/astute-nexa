@@ -395,6 +395,16 @@ table.sheet tr.frozen th, table.sheet tr.frozen td { position: sticky; top: 27px
 .suggest div { padding: 8px 12px; cursor: pointer; display: flex; gap: 8px; align-items: center; }
 .suggest div:hover, .suggest div.sel { background: var(--bg-3); }
 @media (max-width: 1000px) { .relay { grid-template-columns: 60px 300px 1fr; } .r-folders .lbl { display: none; } }
+/* Relay on phones: the list, then the conversation with a back button */
+.r-back { display: none; }
+@media (max-width: 600px) {
+  .relay { grid-template-columns: 52px minmax(0, 1fr); }
+  .r-folders { padding: 12px 4px; }
+  .relay .r-read { display: none; }
+  .relay.reading .r-list { display: none; }
+  .relay.reading .r-read { display: block; padding: 14px 12px; }
+  .r-back { display: inline-flex; }
+}
 
 /* ---------- Cadence ---------- */
 .cadence { display: flex; flex-direction: column; height: 100%; }
@@ -532,3 +542,14 @@ table.sheet tr.frozen th, table.sheet tr.frozen td { position: sticky; top: 27px
 .call-bar .btn.chat-btn.on { background: #2F6BFF; border-color: #2F6BFF; }
 .call-bar .chat-n { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--bad); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
 @media (max-width: 640px) { .call .cc { top: 0; bottom: 0; width: 100%; } }
+
+/* phones: the top bar keeps every button on screen, and Cadence gives the week the whole width */
+@media (max-width: 600px) {
+  .topbar { gap: 4px; padding: 0 8px; }
+  .brand .app-name { display: none; }
+  .search-trigger { flex: 1 1 auto; min-width: 36px; padding: 0 10px; }
+  .search-trigger span:not(.kbd) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .search-trigger .kbd { display: none; }
+  .topbar [data-install] { font-size: 0; gap: 0; }
+}
+@media (max-width: 700px) { .c-side { display: none; } .c-head h2 { min-width: 0; font-size: 16px; } }

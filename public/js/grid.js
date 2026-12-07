@@ -59,8 +59,11 @@
 
       // ---------- rendering ----------
       function colW(c) { return sheet().colWidths[F.numToCol(c)] || DEFAULT_W; }
+      // a fixed-layout table needs its full width set, or the browser squeezes every column to fit the window
+      function fullWidth() { let w = 52; for (let c = 1; c <= COLS; c++) w += colW(c); return w; }
       function build() {
         clear(table);
+        table.style.width = fullWidth() + 'px';
         const cg = h('colgroup', {}, h('col', { style: { width: '52px' } }));
         for (let c = 1; c <= COLS; c++) cg.append(h('col', { style: { width: colW(c) + 'px' } }));
         const head = h('tr', {}, h('th', { class: 'rh corner' }));
@@ -215,9 +218,9 @@
       }
       function resizeCol(e, c) {
         e.preventDefault(); e.stopPropagation();
-        const x0 = e.clientX, w0 = colW(c);
+        const x0 = e.clientX, w0 = colW(c), t0 = fullWidth();
         const col = table.querySelectorAll('col')[c];
-        const mv = (ev) => { col.style.width = Math.max(30, w0 + ev.clientX - x0) + 'px'; };
+        const mv = (ev) => { const w = Math.max(30, w0 + ev.clientX - x0); col.style.width = w + 'px'; table.style.width = (t0 - w0 + w) + 'px'; };
         const up = (ev) => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); if (canEdit) { sheet().colWidths[F.numToCol(c)] = Math.max(30, w0 + ev.clientX - x0); changed(); } };
         addEventListener('mousemove', mv); addEventListener('mouseup', up);
       }

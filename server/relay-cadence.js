@@ -8,7 +8,7 @@
 // like inbox+team.k3x9q2@inbound.postmarkapp.com, so no domain of your own is needed. See deploy/MAIL.md.
 const A = require('./auth');
 const crypto = require('node:crypto');
-const { sanitizeDocHtml, plainText } = require('./sanitize');
+const { sanitizeDocHtml, plainText, htmlText } = require('./sanitize');
 const TZ = require('./tz');
 const { normalizeInbound } = require('./inbound-format');
 const INV = require('./invites');
@@ -91,7 +91,7 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
     const q = String(req.query.q || '').trim().toLowerCase();
     let rows = all(`SELECT m.*, b.folder, b.is_read, b.starred FROM mail_boxes b JOIN mail_messages m ON m.id = b.message_id
       WHERE b.user_id = ? AND ${where} ORDER BY m.created_at DESC LIMIT 500`, ...params);
-    if (q) rows = rows.filter((m) => (m.subject + ' ' + m.from_name + ' ' + m.from_addr + ' ' + m.body_html.replace(/<[^>]+>/g, ' ')).toLowerCase().includes(q));
+    if (q) rows = rows.filter((m) => (m.subject + ' ' + m.from_name + ' ' + m.from_addr + ' ' + htmlText(m.body_html)).toLowerCase().includes(q));
     // collapse to newest message per thread
     const seen = new Set();
     const threads = [];
@@ -101,7 +101,7 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
       const count = one('SELECT COUNT(*) AS n FROM mail_boxes b JOIN mail_messages mm ON mm.id = b.message_id WHERE b.user_id = ? AND mm.thread_id = ? AND b.folder != \'trash\'', req.user.id, m.thread_id).n;
       threads.push({ id: m.id, thread_id: m.thread_id, subject: m.subject, from_name: m.from_name, from_addr: m.from_addr, to: JSON.parse(m.to_list),
         created_at: m.created_at, is_read: !!m.is_read, starred: !!m.starred, count,
-        preview: m.body_html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) });
+        preview: htmlText(m.body_html).slice(0, 140) });
     }
     const unread = one("SELECT COUNT(*) AS n FROM mail_boxes WHERE user_id = ? AND folder = 'inbox' AND is_read = 0", req.user.id).n;
     const own = domains ? domains.fromFor(req.user) : null;
