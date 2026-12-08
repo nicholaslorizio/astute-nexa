@@ -153,6 +153,16 @@ function createCloud(opts = {}) {
     const n = String(req.query.name || '');
     res.json({ ok: validName(n) && !exists(n), exists: exists(n), reason: !validName(n) ? 'Use 3 to 32 lowercase letters, numbers or dashes.' : exists(n) ? 'That address is taken. Try another.' : null });
   });
+  // The start page, with this site's full address in its link-preview tags: LinkedIn, X, Facebook and Slack
+  // only show the preview picture when its address is a full one. NEXA_PUBLIC_URL when it's set, else the Host.
+  const startFile = path.join(__dirname, '..', 'cloud-web', 'index.html');
+  web.get(['/cloud/', '/cloud/index.html'], (req, res) => {
+    const host = String(req.headers.host || '');
+    const origin = publicUrl || (/^[a-z0-9.-]+(:\d{1,5})?$/i.test(host) ? `${secure ? 'https' : 'http'}://${host}` : '');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.end(fs.readFileSync(startFile, 'utf8').replaceAll('{{origin}}', origin));
+  });
   web.use('/cloud', express.static(path.join(__dirname, '..', 'cloud-web'), { index: 'index.html', maxAge: 0 }));
 
   web.get('/sso/:p/start', (req, res) => {

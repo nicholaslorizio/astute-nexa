@@ -90,6 +90,18 @@ test('cloud: many workspaces from one link, kept apart', async (t) => {
     assert.equal((await anon.get('/api/state')).status, 404);
   });
 
+  await t.test('a shared link shows a preview picture with a full address', async () => {
+    const page = await anon.get('/cloud/');
+    assert.doesNotMatch(page.text, /\{\{origin\}\}/);
+    const img = page.text.match(/<meta property="og:image" content="([^"]+)"/);
+    assert.ok(img, 'the start page has an og:image tag');
+    assert.equal(img[1], cloud.base + '/icons/og-image.png');
+    assert.match(page.text, /<meta name="twitter:card" content="summary_large_image">/);
+    const pic = await fetch(img[1]);
+    assert.equal(pic.status, 200);
+    assert.equal(pic.headers.get('content-type'), 'image/png');
+  });
+
   const acme = await makeWorkspace(cloud, 'acme', 'olive@acme.example');
   const beta = await makeWorkspace(cloud, 'beta', 'bo@beta.example');
 
