@@ -132,7 +132,7 @@
       const extInspectors = [], extSlideInspectors = [];
       const tb = (ic, label, fn) => h('button', { class: 'btn', type: 'button', title: label, onclick: fn }, icon(ic, 16), h('span', {}, label));
       const toolbar = h('div', { class: 'toolbar' },
-        canEdit ? [tb('plus', 'Slide', () => addSlide()), h('span', { class: 'sep' }), tb('text', 'Text', () => addEl('text')), tb('list', 'Bullets', () => addEl('bullets')), tb('shape', 'Shape', (e) => shapeMenu(e.currentTarget)), tb('image', 'Image', addImage), tb('image', 'Stock', addStock), tb('sparkle', 'Claude', askClaude), proSlot, h('span', { class: 'sep' }),
+        canEdit ? [tb('plus', 'Slide', () => addSlide()), h('span', { class: 'sep' }), tb('text', 'Text', () => addEl('text')), tb('list', 'Bullets', () => addEl('bullets')), tb('shape', 'Shape', (e) => shapeMenu(e.currentTarget)), tb('image', 'Image', addImage), tb('image', 'Stock', addStock), tb('sparkle', 'Nexa AI', askAI), proSlot, h('span', { class: 'sep' }),
           h('button', { class: 'btn', title: 'Undo', onclick: () => { if (undo.length) { redo.push(JSON.stringify(deck)); restore(undo.pop()); } } }, icon('undo', 16)),
           h('button', { class: 'btn', title: 'Redo', onclick: () => { if (redo.length) { undo.push(JSON.stringify(deck)); restore(redo.pop()); } } }, icon('redo', 16))] : null,
         h('span', { class: 'grow' }),
@@ -260,7 +260,7 @@
         const r = await Nexa.pro.stockPicker();
         if (r) placeImage(r.data_url, Nexa.pro.creditText(r.credit));
       }
-      function askClaude() {
+      function askAI() {
         const cur = sel && elById(sel);
         const slideText = () => (cur && cur.type === 'text' ? cur.text : slide().elements.filter((x) => x.type === 'text').map((x) => x.text).join('\n'));
         Nexa.pro.aiPanel({ tasks: ['rewrite', 'summarize', 'slides'], getText: slideText, onInsert: (text, replace) => {

@@ -58,7 +58,7 @@
         tb('Left', 'alignL', () => exec('justifyLeft')), tb('Center', 'alignC', () => exec('justifyCenter')), tb('Right', 'alignR', () => exec('justifyRight')), h('span', { class: 'sep' }),
         tb('Link', 'link', link), tb('Image', 'image', image), tb('Stock image', 'image', stock, 'Stock images (Pro)'), tb('Table', 'table', table), tb('Divider', null, () => exec('insertHorizontalRule'), 'Divider line'),
         tb('Clear formatting', null, () => exec('removeFormat'), 'Clear formatting'), h('span', { class: 'sep' }), textFont,
-        tb('Claude', 'sparkle', claude, 'Write with Claude (Pro)'), h('span', { class: 'grow' }), words) : null;
+        tb('Nexa AI', 'sparkle', claude, 'Write with Nexa AI (Pro)'), h('span', { class: 'grow' }), words) : null;
       if (toolbar) $$('button', toolbar).filter((b) => b.textContent === 'Divider').forEach((b) => { b.textContent = '―'; });
       body.append(toolbar || h('div', {}), h('div', { class: 'write-body' }, outline, h('div', { class: 'write-scroll' }, page)));
 
