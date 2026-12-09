@@ -32,6 +32,9 @@
   .addr span { padding: 0 8px; color: var(--text-2); font-size: 13px; white-space: nowrap; }
   .ok { color: var(--ok); } .bad { color: var(--bad); }
   [hidden] { display: none !important; }
+  .pro-peek { margin-top: 18px; padding: 14px 16px; border: 1px solid rgba(141,149,194,.35); border-radius: 12px; background: rgba(109,75,255,.12); }
+  .pro-peek ul { margin: 8px 0 8px; padding-left: 18px; line-height: 1.5; }
+  .pro-peek .small { color: #8D95C2; }
 </style>
 </head>
 <body>
@@ -41,6 +44,18 @@
     <div>
       <h1>Your whole office.<br>In your browser.</h1>
       <p>Docs, sheets, slides, team chat with video calls, mail, calendar and files that work together. Make a free workspace and send your team one link.</p>
+      <div class="pro-peek" id="slides-pro">
+        <b>Slides on Nexa Pro</b>
+        <ul>
+          <li>Designed layouts for title, agenda, stats, timelines, team and more, plus full starter decks</li>
+          <li>Shapes, arrows, icons and charts that match your theme</li>
+          <li>Gradients, shadows, transparency and photo filters</li>
+          <li>Slide transitions and click-by-click entrance animations</li>
+          <li>Presenter view with notes, the next slide and a timer</li>
+          <li>Your logo and colors on every slide in one click, and PDF export</li>
+        </ul>
+        <span class="small">Make a free workspace to look around. An owner can turn on Pro from People, under Plan.</span>
+      </div>
     </div>
     <div class="muted small" style="color:#8D95C2">Free while in early access. <span id="quota">Each workspace gets its own storage.</span> Open source under AGPL-3.0.</div>
   </div>

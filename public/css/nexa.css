@@ -553,3 +553,35 @@ table.sheet tr.frozen th, table.sheet tr.frozen td { position: sticky; top: 27px
   .topbar [data-install] { font-size: 0; gap: 0; }
 }
 @media (max-width: 700px) { .c-side { display: none; } .c-head h2 { min-width: 0; font-size: 16px; } }
+
+/* Deck: shapes, guides, transitions and entrance animations */
+.el.shape.line { display: flex !important; align-items: center; }
+.el.shape.line .line-bar { display: block; width: 100%; border-radius: 4px; }
+.el.icon svg, .el.chart svg { display: block; width: 100%; height: 100%; }
+.el.chart text { font-family: inherit; }
+.edit-mode .el.locked { cursor: default; }
+.edit-mode .el.locked.selected { outline-style: dashed; }
+.slide .guide { position: absolute; z-index: 5; pointer-events: none; background: #FF4FD8; }
+.slide .guide.v { top: 0; bottom: 0; width: 1px; }
+.slide .guide.h { left: 0; right: 0; height: 1px; }
+.present .slide.tr-none { animation: none; }
+.present .slide.tr-fade { animation: fade .45s; }
+.present .slide.tr-slide.tr-fwd { animation: deck-in-right .5s cubic-bezier(.2,.8,.2,1); }
+.present .slide.tr-slide.tr-back { animation: deck-in-left .5s cubic-bezier(.2,.8,.2,1); }
+.present .slide.tr-zoom { animation: deck-zoom .5s cubic-bezier(.2,.8,.2,1); }
+.present .slide.tr-flip { animation: deck-flip .6s cubic-bezier(.2,.8,.2,1); }
+@keyframes deck-in-right { from { translate: 12% 0; opacity: 0; } to { translate: 0 0; opacity: 1; } }
+@keyframes deck-in-left { from { translate: -12% 0; opacity: 0; } to { translate: 0 0; opacity: 1; } }
+@keyframes deck-zoom { from { scale: .86; opacity: 0; } to { scale: 1; opacity: 1; } }
+@keyframes deck-flip { from { rotate: y 80deg; opacity: 0; } to { rotate: y 0deg; opacity: 1; } }
+.present .el.build { visibility: hidden; }
+.present .el.build.shown { visibility: visible; }
+.present .el.build.shown.an-fade { animation: fade .5s both; }
+.present .el.build.shown.an-rise { animation: deck-rise .55s cubic-bezier(.2,.8,.2,1) both; }
+.present .el.build.shown.an-zoom { animation: deck-zoom .45s cubic-bezier(.2,.8,.2,1) both; }
+.present .el.build.shown.an-wipe { animation: deck-wipe .6s ease-out backwards; }
+.present .el.build.shown.an-pop { animation: deck-pop .5s cubic-bezier(.3,1.6,.5,1) both; }
+@keyframes deck-rise { from { translate: 0 40px; opacity: 0; } to { translate: 0 0; opacity: 1; } }
+@keyframes deck-wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes deck-pop { from { scale: .5; opacity: 0; } to { scale: 1; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .present .slide, .present .el.build.shown { animation: none !important; } }

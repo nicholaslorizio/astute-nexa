@@ -12,6 +12,14 @@ const EMU_PER_PX = 9525;
 const MAX_SLIDES = 300;
 
 const strip = (c) => (c || '').replace('#', '').toUpperCase();
+// A gradient background or fill exports as its first color: .pptx fills here take one color.
+const solid = (c) => { const m = /#([0-9a-f]{6})/i.exec(String(c || '')); return m ? m[1].toUpperCase() : strip(c); };
+const SHAPES = { rect: 'rect', round: 'roundRect', ellipse: 'ellipse', triangle: 'triangle', diamond: 'diamond', hexagon: 'hexagon', star: 'star5', arrow: 'rightArrow', chevron: 'chevron', bubble: 'wedgeRectCallout' };
+const CHARTS = { bar: 'bar', line: 'line', pie: 'pie', donut: 'doughnut' };
+const look = (st) => ({
+  transparency: st.opacity != null && +st.opacity < 1 ? Math.round((1 - Math.max(0.05, +st.opacity)) * 100) : undefined,
+  shadow: st.shadow ? { type: 'outer', blur: 12, offset: 6, angle: 90, opacity: 0.35, color: '000000' } : undefined,
+});
 
 async function deckToPptx(content, { title } = {}) {
   const deck = normalizeDeck(content);
@@ -22,7 +30,7 @@ async function deckToPptx(content, { title } = {}) {
   pres.company = 'Astute Nexa';
   for (const s of deck.slides) {
     const slide = pres.addSlide();
-    slide.background = { color: strip(s.bg || theme.bg) };
+    slide.background = { color: solid(s.bg || theme.bg) };
     for (const el of s.elements) {
       const pos = { x: el.x / PX_PER_IN, y: el.y / PX_PER_IN, w: el.w / PX_PER_IN, h: el.h / PX_PER_IN };
       const st = el.style || {};
@@ -34,20 +42,36 @@ async function deckToPptx(content, { title } = {}) {
           color: strip(st.color || theme.text),
           bold: !!st.bold, italic: !!st.italic, underline: st.underline ? { style: 'sng' } : undefined,
           align: st.align || 'left', valign: st.valign || 'top',
-          fill: st.fill ? { color: strip(st.fill) } : undefined,
+          fill: st.fill ? { color: solid(st.fill) } : undefined,
           bullet: st.bullets ? true : undefined,
           margin: 4,
         });
       } else if (el.type === 'shape') {
-        slide.addShape(st.shape === 'ellipse' ? pres.ShapeType.ellipse : st.shape === 'round' ? pres.ShapeType.roundRect : pres.ShapeType.rect, {
+        const { transparency, shadow } = look(st);
+        if (st.shape === 'line') {
+          slide.addShape(pres.ShapeType.line, { x: pos.x, y: pos.y + pos.h / 2, w: pos.w, h: 0, line: { color: solid(st.fill || theme.accent), width: Math.max(1, Math.min(40, +st.strokeWidth || 4)) * 0.75 } });
+          continue;
+        }
+        slide.addShape(pres.ShapeType[SHAPES[st.shape] || 'rect'], {
           ...pos,
-          fill: { color: strip(st.fill || theme.accent) },
-          line: st.stroke ? { color: strip(st.stroke), width: 1 } : { type: 'none' },
+          fill: { color: solid(st.fill || theme.accent), transparency },
+          line: st.stroke ? { color: strip(st.stroke), width: Math.max(1, Math.min(20, +st.strokeWidth || 1)) * 0.75 } : { type: 'none' },
           rectRadius: st.shape === 'round' ? 0.15 : undefined,
+          rotate: el.r || undefined,
+          shadow,
         });
         if (el.text) slide.addText(String(el.text), { ...pos, align: 'center', valign: 'middle', color: strip(st.color || '#FFFFFF'), fontSize: Math.round((st.size || 24) * 0.75), fontFace: theme.fontPptx, bold: !!st.bold });
       } else if (el.type === 'image' && /^data:image\/(png|jpe?g|gif|svg\+xml);base64,/i.test(el.src || '')) {
-        slide.addImage({ data: el.src.replace(/^data:/, ''), ...pos });
+        slide.addImage({ data: el.src.replace(/^data:/, ''), ...pos, transparency: look(st).transparency, rounding: st.radius >= Math.min(el.w, el.h) / 2 || undefined });
+      } else if (el.type === 'chart' && el.chart && Array.isArray(el.chart.labels) && el.chart.labels.length) {
+        const kind = CHARTS[el.chart.kind] || 'bar';
+        const labels = el.chart.labels.slice(0, 12).map((x) => String(x == null ? '' : x).slice(0, 40));
+        const values = labels.map((_, i) => Math.max(0, +((el.chart.values || [])[i]) || 0));
+        slide.addChart(pres.ChartType[kind], [{ name: 'Series 1', labels, values }], {
+          ...pos, chartColors: [solid(st.color || theme.accent), solid(theme.accent2 || theme.accent), solid(theme.muted || theme.text)],
+          showLegend: kind === 'pie' || kind === 'doughnut', legendColor: strip(theme.text), catAxisLabelColor: strip(theme.text), valAxisLabelColor: strip(theme.text),
+          showValue: kind === 'bar', dataLabelColor: strip(theme.text), holeSize: kind === 'doughnut' ? 55 : undefined,
+        });
       }
     }
     if (s.notes) slide.addNotes(String(s.notes));
