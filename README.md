@@ -238,7 +238,7 @@ No build step. The server is Node.js with Express, SQLite (built into Node) and 
 
 ## Coming next
 
-- **Coming to Pro:** Books for accounting, and a Marketing engine for ads, each included in Pro when it ships. (People, for hiring and HR, is now in Pro.)
+- **Coming to Pro:** a Marketing engine for ads, included in Pro when it ships. (People, for hiring and HR, and Books, for accounting, are now in Pro.)
 - **Cross-company chat.** Huddle works inside one workspace today. Chat and calls between different companies' workspaces are coming with paid plans, under proper licensing.
 
 ## Contact
