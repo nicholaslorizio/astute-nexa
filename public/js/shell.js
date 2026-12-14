@@ -361,6 +361,19 @@
     try { await api.post(`/api/users/${u.id}/new-password`); toast(`${u.name} is signed out and will set a new password`); done && done(); } catch (e) { fail(e); }
   }
   Nexa.newPassword = newPassword;
+  // an owner or admin fixes someone's name or job title (owners for anyone, admins for members and guests)
+  function editPerson(u, done) {
+    const name = h('input', { class: 'input', value: u.name || '', maxlength: 80, required: true });
+    const title = h('input', { class: 'input', value: u.title || '', maxlength: 80, placeholder: 'Job title (optional)' });
+    modal({ title: `Change ${u.name}'s name`, body: [h('label', { class: 'field' }, 'Name', name), h('label', { class: 'field' }, 'Job title', title),
+      h('p', { class: 'muted small', style: { margin: 0 } }, 'Their email and sign-in stay the same. The change goes in the activity log.')],
+    actions: [{ label: 'Cancel' }, { label: 'Save', kind: 'primary', submit: true, onClick: async () => {
+      const n = name.value.trim();
+      if (!n) { fail(new Error('Name cannot be empty.')); return false; }
+      try { await api.patch('/api/users/' + u.id, { name: n, title: title.value.trim() }); toast(`Saved as ${n}`); done && done(); } catch (e) { fail(e); return false; }
+    } }] });
+  }
+  Nexa.editPerson = editPerson;
 
   // Asks for the password (or, for Google and Apple accounts, the email) before something that can't be undone.
   async function dangerBox({ title, text, okLabel, extra, run }) {
@@ -703,6 +716,7 @@
         Nexa.pro.personBadge ? Nexa.pro.personBadge(u) : null,
         roleSel,
         admin && u.id !== me.id ? h('button', { class: 'btn ghost icon sm', 'aria-label': 'More', onclick: (e) => menu(e.currentTarget, [
+          (me.role === 'owner' || !['owner', 'admin'].includes(u.role)) && { label: 'Change name or title', icon: 'edit', onClick: () => editPerson(u, people) },
           u.status !== 'disabled' && { label: 'Make a password reset link', icon: 'link', onClick: () => resetLink(u) },
           u.status !== 'disabled' && (me.role === 'owner' || !['owner', 'admin'].includes(u.role)) && { label: 'Make them set a new password', icon: 'lock', onClick: () => newPassword(u, people) },
           u.two_step && (me.role === 'owner' || !['owner', 'admin'].includes(u.role)) && { label: 'Turn off two-step sign-in', icon: 'lock', onClick: () => twoStepReset(u, people) },
