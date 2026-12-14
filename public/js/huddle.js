@@ -167,6 +167,12 @@
     modal({ title: 'Edit message', body: t, actions: [{ label: 'Cancel' }, { label: 'Save', kind: 'primary', onClick: async () => { try { await api.patch('/api/messages/' + m.id, { body: t.value }); } catch (e) { fail(e); return false; } } }] });
   }
 
+  /** The newest part of the conversation on screen, as plain text, for Nexa AI. */
+  function chatText(list) {
+    const t = String((list && list.innerText) || '').trim();
+    return t.length > 12000 ? t.slice(-12000) : t;
+  }
+
   function composer(cid, parentId) {
     const ta = h('textarea', { rows: 1, placeholder: parentId ? 'Reply…' : `Message ${S.chan.kind === 'dm' ? chanLabel(S.chan) : '#' + S.chan.name}`, 'aria-label': 'Message' });
     let attach = null;
@@ -191,6 +197,8 @@
         ]);
       } }, icon('clip', 16)),
       h('button', { class: 'btn ghost icon sm', title: 'Emoji', onclick: (e) => menu(e.currentTarget, EMOJI.map((em) => ({ label: em, onClick: () => { ta.value += em; ta.focus(); } }))) }, icon('smile', 16)),
+      // Pro: Nexa AI drafts a message or a reply from the conversation on screen; it fills the box and the person sends it
+      Nexa.pro.aiButton(ta, { tasks: ['reply', 'write', 'rewrite'], context: () => chatText(parentId ? S.threadList : S.list) }),
       h('span', { class: 'grow muted small' }, 'Enter to send, Shift+Enter for a new line'),
       h('button', { class: 'btn primary sm', onclick: send }, icon('send', 14), 'Send')));
     box.addEventListener('dragover', (e) => e.preventDefault());

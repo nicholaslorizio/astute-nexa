@@ -20,3 +20,14 @@ test('aiReady can be a flag or a function checked each time', () => {
   assert.equal(p.features().aiReady, true);
   assert.equal(planWith(() => true, 'free').features().ai, false, 'writing help stays on Pro');
 });
+
+test('chat and event notes ask the add-on for an AI button, and the plain build has none', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  const pro = read('public/js/pro.js');
+  assert.match(pro, /function aiButton\(\) \{ return null; \}/);
+  assert.match(pro, /function aiBox\(ta\) \{ return ta; \}/);
+  assert.match(read('public/js/huddle.js'), /Nexa\.pro\.aiButton\(ta, /);
+  assert.match(read('public/js/cadence.js'), /Nexa\.pro\.aiBox\(desc, /);
+});
