@@ -335,6 +335,14 @@ function createServer(opts = {}) {
     return all(`SELECT a.*, u.name AS user_name, CASE WHEN json_valid(a.detail) THEN json_extract(a.detail, '$.agent_name') END AS agent_name FROM audit a LEFT JOIN users u ON u.id = a.user_id
       WHERE ${where.join(' AND ')} ORDER BY a.at DESC LIMIT ${limit}`, ...args);
   }
+  // Everyone sees their own lines of the activity log (their sign-ins, failed ones included, and what they and their
+  // AI agents changed), and nobody else's. The whole log stays with owners and admins.
+  app.get('/api/me/activity', auth.requireUser, (req, res) => {
+    const before = +req.query.before || Date.now() + 1;
+    const events = all(`SELECT a.at, a.action, a.target, a.ip, CASE WHEN json_valid(a.detail) THEN json_extract(a.detail, '$.agent_name') END AS agent_name
+      FROM audit a WHERE a.user_id = ? AND a.at < ? ORDER BY a.at DESC LIMIT 200`, req.user.id, before);
+    res.json({ events });
+  });
   app.get('/api/audit', auth.requireRole('admin'), (req, res) => {
     if (!plan.isPro() && (req.query.q || req.query.user || req.query.from || req.query.to)) throw needsPro(HttpError, 'Searching the activity log');
     res.json({ events: auditQuery(req.query, 200), searchable: plan.isPro() });
