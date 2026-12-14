@@ -4,17 +4,25 @@
   const { h, $, $$, clear, icon, logo, api, APPS, appById, appIcon, fileIcon, fileRoute, avatar, timeAgo, toast, fail, modal, menu, confirmBox, copyText, applyTheme, fmtDate } = Nexa;
 
   let deferredInstall = null;
-  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; $$('[data-install]').forEach((b) => b.classList.remove('hidden')); });
+  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; if (onPhone()) $$('[data-install]').forEach((b) => b.classList.remove('hidden')); });
   addEventListener('appinstalled', () => { deferredInstall = null; $$('[data-install]').forEach((b) => b.classList.add('hidden')); toast('Astute Nexa is installed'); });
+  // Phones and tablets: Nexa goes on the home screen from the browser, with its own icon, full screen.
+  const ua = navigator.userAgent || '';
+  const isIos = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/.test(ua);
+  const onPhone = () => isIos || isAndroid;
+  const phoneSteps = () => isIos
+    ? [h('li', {}, 'Tap ', h('b', {}, 'Share'), ' (the square with an arrow) in the browser bar.'),
+      h('li', {}, 'Scroll down and tap ', h('b', {}, 'Add to Home Screen'), ', then ', h('b', {}, 'Add'), '.'),
+      h('li', {}, 'Open Nexa from its new icon. You may need to sign in once more the first time.')]
+    : [h('li', {}, 'Tap the browser menu (the three dots).'),
+      h('li', {}, 'Tap ', h('b', {}, 'Install app'), ' or ', h('b', {}, 'Add to Home screen'), '.'),
+      h('li', {}, 'Open Nexa from its new icon.')];
   async function install() {
     if (deferredInstall) { deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; return; }
-    modal({ title: 'Install Astute Nexa', body: [
-      h('p', { style: { margin: 0 } }, 'Nexa installs as an app from your browser, with its own window and icon.'),
-      h('ul', { style: { margin: 0, paddingLeft: '18px', lineHeight: 1.8 } },
-        h('li', {}, h('b', {}, 'Chrome or Edge: '), 'click the install icon at the right of the address bar.'),
-        h('li', {}, h('b', {}, 'Safari on Mac: '), 'File, then Add to Dock.'),
-        h('li', {}, h('b', {}, 'iPhone or iPad: '), 'tap Share, then Add to Home Screen.'),
-        h('li', {}, h('b', {}, 'Android: '), 'tap the menu, then Install app.')),
+    modal({ title: 'Add Nexa to your home screen', body: [
+      h('p', { style: { margin: 0 } }, 'Nexa gets its own icon on your phone and opens full screen, like any other app.'),
+      h('ol', { style: { margin: 0, paddingLeft: '20px', lineHeight: 1.8 } }, ...phoneSteps()),
     ], actions: [{ label: 'Got it', kind: 'primary' }] });
   }
   Nexa.install = install;
@@ -39,7 +47,7 @@
           h('button', { class: 'btn ghost', style: { padding: '0 4px' }, 'aria-label': 'Account', onclick: (e) => accountMenu(e.currentTarget) }, avatar(u))),
         h('main', { class: 'main' }, h('div', { class: 'view', id: 'view' })));
       root.append(sh);
-      if (deferredInstall) $('[data-install]').classList.remove('hidden');
+      if (deferredInstall && onPhone()) $('[data-install]').classList.remove('hidden');
       refreshBadges();
     }
     const a = appById(appId);
@@ -88,7 +96,7 @@
       { label: 'Light theme', icon: 'sun', onClick: () => applyTheme('light') },
       { label: 'Dark theme', icon: 'moon', onClick: () => applyTheme('dark') },
       { label: 'Match my device', icon: 'settings', onClick: () => applyTheme('system') },
-      !standalone() && { label: 'Install as an app', icon: 'install', onClick: install },
+      onPhone() && !standalone() && { label: 'Add to home screen', icon: 'install', onClick: install },
       '-',
       { label: 'Sign out', icon: 'logout', onClick: async () => { await api.post('/api/logout'); Nexa.rt.close(); Nexa.state.user = null; location.hash = ''; location.reload(); } },
     ]);
@@ -409,9 +417,9 @@
     const chats = h('div', {});
     const apps = h('div', { class: 'col', style: { gap: '18px' } });
     const wrap = h('div', { class: 'home' },
-      (!standalone() && !sessionStorageGet('hide-install')) ? h('div', { class: 'install-banner' }, logo(34),
-        h('div', { class: 'grow' }, h('b', {}, 'Put Nexa on your dock or home screen'), h('div', { class: 'muted small' }, 'It opens in its own window and works like a desktop app.')),
-        h('button', { class: 'btn primary', onclick: install }, icon('install', 16), 'Install'),
+      (onPhone() && !standalone() && !sessionStorageGet('hide-install')) ? h('div', { class: 'install-banner' }, logo(34),
+        h('div', { class: 'grow' }, h('b', {}, 'Add Nexa to your home screen'), h('div', { class: 'muted small' }, 'It gets its own icon and opens full screen.')),
+        h('button', { class: 'btn primary', onclick: install }, icon('install', 16), isIos ? 'Show me' : 'Add'),
         h('button', { class: 'btn ghost icon', 'aria-label': 'Hide', onclick: (e) => { sessionStorageSet('hide-install', '1'); e.currentTarget.parentElement.remove(); } }, icon('close', 16))) : null,
       h('div', { class: 'hello' },
         h('div', {}, h('div', { class: 'muted' }, fmtDate(Date.now(), { weekday: 'long', month: 'long' })), h('h1', {}, `${greet}, ${u.name.split(' ')[0]}`)),
