@@ -17,6 +17,10 @@
     Nexa.state.onlineCalls = s.onlineCalls || null;
     Nexa.state.plan = s.plan || null;
     Nexa.state.planNeeded = !!s.planNeeded;
+    // apps this person's owners and admins haven't given them stay out of the menus (the server refuses them too)
+    if (!Nexa.ALL_APPS) Nexa.ALL_APPS = Nexa.APPS.slice();
+    Nexa.state.appsOff = Array.isArray(s.appsOff) ? s.appsOff : [];
+    Nexa.APPS.splice(0, Nexa.APPS.length, ...Nexa.ALL_APPS.filter((a) => !Nexa.state.appsOff.includes(a.id)));
     Nexa.pro.applyBrand(s.brand || null);
     if (s.update) watchUpdates(s.update);
     const hash = location.hash.slice(1);

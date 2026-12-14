@@ -99,6 +99,16 @@ function createServer(opts = {}) {
     if (!why) return next();
     res.status(402).json({ error: why, plan_needed: true });
   });
+  // An add-on can let owners and admins choose who uses each of its apps: hooks.appAccess(req) answers why this person
+  // can't, or null. It runs for signed-in people only (an AI agent acting for its person counts as that person), and
+  // a check that fails refuses the request rather than letting it through.
+  app.use((req, res, next) => {
+    if (!hooks.appAccess || !req.user) return next();
+    let why = null;
+    try { why = hooks.appAccess(req); } catch { why = 'Nexa could not check your access to this app. Try again in a moment.'; }
+    if (!why) return next();
+    res.status(403).json({ error: why, app_off: true });
+  });
   // After anything that may add or remove a person or an AI assistant connection, an add-on can follow the change.
   app.use((req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') res.on('finish', () => {
@@ -113,13 +123,17 @@ function createServer(opts = {}) {
   const photoV = (uid) => (one('SELECT v FROM user_photos WHERE user_id = ?', uid) || {}).v || null;
   const publicUser = (u) => u && ({ id: u.id, email: u.email, name: u.name, role: u.role, title: u.title || '', photo_v: photoV(u.id) });
 
+  const appsOffFor = (u) => { try { const a = hooks.appsOff(u); return Array.isArray(a) ? a.filter((x) => typeof x === 'string') : []; } catch { return []; } };
+
   // ---------- session & setup ----------
   app.get('/api/state', (req, res) => {
     res.json({ setupNeeded: userCount() === 0, workspace: workspaceName(), user: publicUser(req.user), forgotByEmail: !!(account && account.canEmail()), sourceUrl: SOURCE_URL, version: PKG.version,
       linkBase, sso: opts.ssoProviders || [], cloud: opts.cloud || null, onlineCalls: opts.onlineCalls || null,
       plan: req.user ? plan.features() : null, brand: brand(), workspaceSso: hooks.ssoPublicInfo ? hooks.ssoPublicInfo() : null, update: require('./updater').publicStatus(),
       // a workspace waiting on its owner to pick a paid plan (see hooks.gate)
-      planNeeded: !!(req.user && hooks.planNeeded && hooks.planNeeded()) });
+      planNeeded: !!(req.user && hooks.planNeeded && hooks.planNeeded()),
+      // the add-on apps this person's owners and admins haven't given them (see hooks.appsOff)
+      appsOff: req.user && hooks.appsOff ? appsOffFor(req.user) : [] });
   });
 
   app.post('/api/setup', wrap(async (req, res) => {

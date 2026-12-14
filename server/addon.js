@@ -41,6 +41,11 @@
 //   applyBilling(change)       a plan change for this workspace; true when something changed
 //   gate(req)                  a reason to hold this request until the owner picks a paid plan (answered 402
 //                              with plan_needed: true), or null; planNeeded() is true while the workspace waits
+//   appAccess(req)             a reason this signed-in person may not use the add-on app this request is for (answered
+//                              403 with app_off: true), or null; asked for every request after auth, so it must answer
+//                              null quickly for anything that isn't one of its apps. If it throws, the request is refused.
+//   appsOff(user)              the ids of apps (as in the browser's Nexa.APPS) this person may not use, so the menus leave
+//                              them out; /api/state carries them as appsOff
 //   enterpriseReady()          true once a larger plan's limits should apply
 // and, on the add-on itself, limitsFromEnv() for its { pro, enterprise } limits and proFeatures, for server/plan.js
 //   close()                    when the server stops
