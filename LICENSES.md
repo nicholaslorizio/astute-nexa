@@ -2,7 +2,7 @@
 
 Astute Nexa itself is licensed under the [GNU AGPL-3.0](LICENSE).
 
-Nexa uses 294 open source packages when it runs (counted from `npm ls --omit=dev`). All of them allow use inside an AGPL-3.0 project. Development-only tools are not shipped and are not listed.
+Nexa uses 295 open source packages when it runs (counted from `npm ls --omit=dev`). All of them allow use inside an AGPL-3.0 project. Development-only tools are not shipped and are not listed.
 
 ## Packages to know about
 
@@ -31,12 +31,13 @@ No package uses the GPL, LGPL, MPL, EPL or SSPL as its only license.
 | mailparser | MIT | Reading mail brought over from other apps |
 | pst-extractor | MIT | Reading Outlook data files (`.pst`) |
 | @anthropic-ai/sdk | MIT | Built-in AI writing help, for Pro workspaces |
+| qrcode-generator | MIT | The QR code you scan to add Nexa to an authenticator app |
 
 ## Counts by license
 
 | License | Packages |
 |---|---|
-| MIT | 245 |
+| MIT | 246 |
 | ISC | 15 |
 | BSD-2-Clause | 13 |
 | BSD-3-Clause | 6 |

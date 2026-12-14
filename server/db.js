@@ -237,6 +237,8 @@ function openDb(file) {
   // Mail and calendars brought in from another service (a connected account, or an imported mailbox)
   if (!cols('mail_boxes').includes('label')) db.exec('ALTER TABLE mail_boxes ADD COLUMN label TEXT');
   if (!cols('mail_messages').includes('ext_thread')) db.exec('ALTER TABLE mail_messages ADD COLUMN ext_thread TEXT');
+  // a draft's Cadence invite for a Huddle call (Share in a call), kept until the mail is sent
+  if (!cols('mail_messages').includes('invite_json')) db.exec('ALTER TABLE mail_messages ADD COLUMN invite_json TEXT');
   if (!cols('events').includes('ext_source')) db.exec('ALTER TABLE events ADD COLUMN ext_source TEXT');
   if (!cols('events').includes('ext_readonly')) db.exec('ALTER TABLE events ADD COLUMN ext_readonly INTEGER NOT NULL DEFAULT 0');
   if (!cols('events').includes('ext_response')) db.exec('ALTER TABLE events ADD COLUMN ext_response TEXT');

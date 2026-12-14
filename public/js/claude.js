@@ -93,7 +93,8 @@
   function notesCard(r) {
     const box = h('section', { class: 'card', style: { marginBottom: '18px' } }, h('h3', {}, icon('edit', 16), 'Call notes'),
       h('p', { class: 'muted small', style: { marginTop: 0 } }, r.on
-        ? 'In a call, click Notes to write down what people say. Everyone in the call sees that notes are on. Here you can save the words as a document, or ask your AI assistant to write notes with a summary, decisions and action items.'
+        ? 'In a call, click Notes to write down what people say. Everyone in the call sees that notes are on. Here you can save the words as a document, '
+          + (Nexa.pro.isPro() ? 'have Nexa AI write notes with a summary, decisions and action items, or ask your own AI assistant to.' : 'or ask your AI assistant to write notes with a summary, decisions and action items.')
         : 'An owner of this workspace has turned call notes off.'));
     if (!r.notes.length) { box.append(h('p', { class: 'muted small', style: { margin: 0 } }, 'No calls with notes yet.')); return box; }
     for (const n of r.notes) {
@@ -103,7 +104,8 @@
       h('button', { class: 'btn sm', onclick: () => show(n) }, 'Read'),
       h('button', { class: 'btn sm', onclick: async () => {
         try { const f = await api.post(`/api/calls/notes/${n.id}/doc`, {}); toast(`Saved "${f.file.title}" to Vault`); Nexa.router.go('#/write/' + f.file.id); } catch (e) { fail(e); }
-      } }, 'Save as document')));
+      } }, 'Save as document'),
+      Nexa.pro.notesAiButton(n)));
     }
     return box;
   }

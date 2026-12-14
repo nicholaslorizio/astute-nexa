@@ -406,6 +406,8 @@ function attachHuddle({ log = console, store, auth, mayConnect = null, filePerm,
   const linkPath = (token) => `${linkBase}/call/${token}`;
   /** True while the link still opens its call. */
   const linkLive = (token) => !!linkFor(token);
+  /** The channel a live link opens, or null. */
+  const linkChannel = (token) => { const l = linkFor(token); return l ? l.channel_id : null; };
   /**
    * A private channel to meet in: an email's call or a calendar event's call. The people given are its members.
    * Its name starts with prefix and gets a few random letters, so names never clash.
@@ -725,7 +727,7 @@ function attachHuddle({ log = console, store, auth, mayConnect = null, filePerm,
 
   return { attachSockets, notifyFile, kick, close, sendTo, broadcastAll, presenceMap, refreshPresence, stateOf, isMember, members,
     onMessage: (fn) => { onMessage = fn; },
-    links: { mayMakeLinks, makeLink, setLinkExpiry, endLinkToken, linkPath, linkLive, linkMade, makeRoom, addToRoom, archiveRoom } };
+    links: { mayMakeLinks, makeLink, setLinkExpiry, endLinkToken, linkPath, linkLive, linkChannel, linkMade, makeRoom, addToRoom, archiveRoom } };
 }
 
 module.exports = { cleanDiag, attachHuddle };

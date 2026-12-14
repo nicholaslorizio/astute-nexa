@@ -49,6 +49,7 @@ function createGithubStore({ repo, token, branch = 'main', dataDir, api = 'https
   const wsRoot = path.join(dataDir, 'workspaces');
   const saved = new Map(); // path in repo -> { sha1 of content, mtime key } as last restored, pulled or uploaded
   let tree = new Map(); // path in repo -> blob sha as this server last saw it on GitHub
+  const baseMeta = new Map(); // path in repo -> settings (meta table) as last restored, pulled or uploaded
   let seen = { commit: null, files: new Map() }; // the last commit read from GitHub, and its files
   let timers = [];
   let queue = Promise.resolve();
@@ -141,6 +142,7 @@ function createGithubStore({ repo, token, branch = 'main', dataDir, api = 'https
     fs.renameSync(tmp, dest);
     saved.set(p, { hash: sha1(buf), key: mtimeKey(dest), enc });
     tree.set(p, sha);
+    if (name) baseMeta.set(p, metaOf(dest));
   }
 
   /** Downloads every saved workspace into the data folder. Call before the server starts. */
@@ -180,6 +182,50 @@ function createGithubStore({ repo, token, branch = 'main', dataDir, api = 'https
     fs.rmSync(tmp, { force: true });
     return raw;
   }
+  // The settings (the meta table) of a database file, or null when it can't be read.
+  function metaOf(file) {
+    let d;
+    try {
+      d = new DatabaseSync(file, { readOnly: true });
+      return new Map(d.prepare('SELECT k, v FROM meta').all().map((r) => [r.k, r.v]));
+    } catch { return null; } finally { try { d && d.close(); } catch {} }
+  }
+  function metaOfBuffer(buf) {
+    const tmp = path.join(os.tmpdir(), `nexa-meta-${process.pid}-${crypto.randomBytes(4).toString('hex')}.db`);
+    try { fs.writeFileSync(tmp, buf, { mode: 0o600 }); return metaOf(tmp); } finally { fs.rmSync(tmp, { force: true }); }
+  }
+  // A workspace changed on both copies keeps this copy's version, but a setting changed only on the other
+  // copy (for example a key an owner saved there during a deploy) is brought in, so it isn't lost.
+  // Returns how many settings were brought in.
+  function mergeSettings(p, name, incoming) {
+    const base = baseMeta.get(p);
+    if (!base || !incoming) return 0;
+    const changes = [];
+    let here;
+    try {
+      here = metaOf(dbOf(name));
+      if (!here) return 0;
+      for (const k of new Set([...base.keys(), ...incoming.keys()])) {
+        const was = base.get(k), theirs = incoming.get(k), ours = here.get(k);
+        if (theirs !== was && ours === was) changes.push([k, theirs]);
+      }
+      if (!changes.length) return 0;
+      const d = new DatabaseSync(dbOf(name));
+      try {
+        d.exec('PRAGMA busy_timeout = 5000');
+        const put = d.prepare('INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v');
+        const del = d.prepare('DELETE FROM meta WHERE k = ?');
+        d.exec('BEGIN');
+        for (const [k, v] of changes) v === undefined ? del.run(k) : put.run(k, v);
+        d.exec('COMMIT');
+      } finally { d.close(); }
+      return changes.length;
+    } catch (e) {
+      log(`GitHub save: couldn't bring in settings for workspace ${name}: ${e.message}`);
+      return 0;
+    }
+  }
+
   /** True when a workspace was changed here since it was last restored, pulled or uploaded. */
   function changedHere(p, name) {
     const s = saved.get(p);
@@ -213,8 +259,10 @@ function createGithubStore({ repo, token, branch = 'main', dataDir, api = 'https
       // From here to the end of the loop body nothing waits, so the workspace can't change in between.
       if (fs.existsSync(dbOf(name))) {
         if (!restoring && changedHere(p, name)) {
-          log(`GitHub save: workspace ${name} changed in two places; keeping this server's copy.`);
+          const n = mergeSettings(p, name, metaOfBuffer(got.buf));
+          log(`GitHub save: workspace ${name} changed in two places; keeping this server's copy` + (n ? ` and bringing in ${n} setting${n === 1 ? '' : 's'} changed only on the other copy.` : '.'));
           tree.set(p, sha); // this server's copy replaces it on the next save
+          baseMeta.set(p, metaOfBuffer(got.buf));
           continue;
         }
         if (!release(name)) continue;
@@ -251,7 +299,7 @@ function createGithubStore({ repo, token, branch = 'main', dataDir, api = 'https
       if (s?.hash === hash && s.enc === encId) { saved.set(p, { hash, key, enc: encId }); continue; }
       const buf = sealed(zlib.gzipSync(raw, { level: 6 }));
       if (buf.length > MAX_BLOB) { log(`GitHub save: workspace ${name} is too big to save (${Math.round(buf.length / 1048576)} MB).`); continue; }
-      out.push({ path: p, buf, hash, key });
+      out.push({ path: p, buf, hash, key, meta: metaOfBuffer(raw) });
     }
     return out;
   }
@@ -294,7 +342,7 @@ function createGithubStore({ repo, token, branch = 'main', dataDir, api = 'https
       for (const f of files) tree.set(f.path, next.get(f.path));
       for (const [p] of tree) if (wsPath(p) && !next.has(p)) tree.delete(p);
       seen = { commit: c.sha, files: new Map(next) };
-      for (const f of files) saved.set(f.path, { hash: f.hash, key: f.key, enc: encId });
+      for (const f of files) { saved.set(f.path, { hash: f.hash, key: f.key, enc: encId }); if (f.meta !== undefined) baseMeta.set(f.path, f.meta); }
       return files.length;
     }
   }

@@ -259,7 +259,7 @@ function createCloud(opts = {}) {
       return fail(e.status && e.status < 500 ? e.message : 'Something went wrong on the server.');
     }
     res.setHeader('Set-Cookie', [clear, session, wsCookie(st.name, 365 * 86400)]);
-    res.writeHead(302, { Location: '/#/home' });
+    res.writeHead(302, { Location: t.ssoWaitsOnTwoStep && t.ssoWaitsOnTwoStep(session) ? '/#/two-step' : '/#/home' });
     res.end();
   }
   web.get('/sso/:p/callback', (req, res, next) => callback(req, res).catch(next));

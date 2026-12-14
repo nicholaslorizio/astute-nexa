@@ -141,7 +141,9 @@ function createServer(opts = {}) {
       // the add-on apps this person's owners and admins haven't given them (see hooks.appsOff)
       appsOff: req.user && hooks.appsOff ? appsOffFor(req.user) : [],
       // a step an owner or admin asked this person to do before anything else: 'password' or 'two_step'
-      signInStep: req.user && signIn ? signIn.needs(req.user) : null });
+      signInStep: req.user && signIn ? signIn.needs(req.user) : null,
+      // after a Google or Apple sign-in, the second step this browser still has to finish: { app, phone }
+      twoStepPending: req.user ? null : twoStep.pendingFor(req) });
   });
 
   app.post('/api/setup', wrap(async (req, res) => {
@@ -169,7 +171,9 @@ function createServer(opts = {}) {
   }));
 
   // two-step sign-in with an authenticator app (server/two-step.js)
-  const twoStep = attachTwoStep({ store, auth, audit, HttpError, app, wrap, loginLimit, secretKey: opts.secretKey || null });
+  // mail and live updates are set up further down; two-step sign-in reaches them when someone signs in
+  const twoStep = attachTwoStep({ store, auth, audit, HttpError, app, wrap, loginLimit, secretKey: opts.secretKey || null,
+    mail: () => relay, push: (uid, msg) => { if (huddle) huddle.sendTo(uid, msg); } });
   signIn = attachSignInRules({ store, auth, audit, HttpError, app, twoStep, ssoRequired });
 
   app.post('/api/login', wrap(async (req, res) => {
@@ -184,7 +188,7 @@ function createServer(opts = {}) {
     }
     if (ssoRequired(u.email, u.role)) throw ssoOnly(); // owners keep their password, so a broken setup can't lock everyone out
     const ticket = twoStep.startLogin(u.id);
-    if (ticket) return res.json({ twoStep: true, ticket }); // the password was right; the code from their app comes next
+    if (ticket) return res.json({ twoStep: true, ticket, methods: twoStep.methods(u.id) }); // the password was right; the second step comes next
     const token = auth.createSession(u.id, req.get('user-agent'));
     req.user = u;
     audit(req, 'auth.login', u.id);
@@ -194,7 +198,7 @@ function createServer(opts = {}) {
 
   app.post('/api/logout', (req, res) => {
     auth.destroySession(req);
-    res.setHeader('Set-Cookie', auth.cookieFor('', 0));
+    res.setHeader('Set-Cookie', [auth.cookieFor('', 0), twoStep.clearPending()]); // and a Google sign-in still waiting on its second step
     res.json({ ok: true });
   });
 
@@ -987,8 +991,13 @@ function createServer(opts = {}) {
         throw new HttpError(404, 'No account in this workspace uses that email. Ask an admin for an invite or the team link.');
       }
     }
+    // two-step sign-in is on: Google or Apple counts as the password, and the code or the phone's yes still comes next
+    const ticket = twoStep.startLogin(uid);
+    if (ticket) return twoStep.pendingCookie(ticket);
     return auth.cookieFor(auth.createSession(uid, ua), auth.SESSION_TTL_MS);
   }
+  /** True when the cookie ssoSignIn gave back waits on the second step of sign-in (the page then opens #/two-step). */
+  const ssoWaitsOnTwoStep = (cookie) => String(cookie || '').startsWith(auth.COOKIE + '_2s=');
 
   // ---------- static ----------
   serveAddon(app, express, addon);
@@ -1010,7 +1019,7 @@ function createServer(opts = {}) {
 
   const server = http.createServer(app);
   huddle.attachSockets(server);
-  return { app, server, store, ssoSignIn, receiveMail: relay.receiveMail,
+  return { app, server, store, ssoSignIn, ssoWaitsOnTwoStep, receiveMail: relay.receiveMail,
     applyBilling: (c) => !!(hooks.applyBilling && hooks.applyBilling(c)), syncSeats: () => (hooks.seats ? hooks.seats.sync() : Promise.resolve()),
     close: () => { huddle.close(); if (hooks.close) hooks.close(); server.close(); store.db.close(); } };
 }
