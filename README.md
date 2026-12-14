@@ -4,7 +4,7 @@
 
 <p align="center"><b>Docs, sheets, slides, chat and calls, mail, calendar and files. One workspace your team owns.</b></p>
 
-<p align="center"><a href="https://astutenexa.pro/cloud"><img src="https://img.shields.io/badge/Use_it-in_your_browser-6D4BFF?style=for-the-badge" alt="Use it in your browser"></a> <a href="#download-for-your-computer"><img src="https://img.shields.io/badge/Download-Windows_%C2%B7_Mac_%C2%B7_Linux-22C7E8?style=for-the-badge" alt="Download for Windows, Mac or Linux"></a></p>
+<p align="center"><a href="https://astutenexa.pro/cloud"><img src="https://img.shields.io/badge/Use_it-in_your_browser-6D4BFF?style=for-the-badge" alt="Use it in your browser"></a></p>
 
 <p align="center">Write · Grid · Deck · Huddle · Relay · Cadence · Vault</p>
 
@@ -14,58 +14,11 @@
 
 <p align="center">Nothing to install · make a workspace for your team and invite them with one link · chat and video calls between users<br>Basic is $15 a person a month and Pro, with every app, is $25 a person a month, with 14 days of Pro free to try.</p>
 
-<a id="download-for-your-computer"></a>
-<h3 align="center"><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/Astute-Nexa-Setup.exe">Download free for Windows</a></h3>
+## On your computer or phone
 
-<p align="center">Windows 10 and 11 · 31 MB · nothing else to install<br>Also for <a href="#mac">Mac</a> and <a href="#linux">Linux</a></p>
+Nexa runs in your browser, and you can keep it on your dock, Start menu or home screen like an app: in your workspace, open the account menu and click **Put Nexa on your dock or home screen**. It opens in its own window.
 
-1. Click **Download free for Windows** above.
-2. Open the file. If your browser asks, choose **Keep**.
-3. Windows may show "Windows protected your PC" because Nexa is new and not yet signed. Click **More info**, then **Run anyway**.
-4. Click **Next**, **Install**, **Finish**. Nexa opens in its own window and adds itself to your Start menu and desktop.
-
-Your files stay on your computer, in `%LOCALAPPDATA%\Astute Nexa`. Uninstalling Nexa keeps them.
-
-## Mac
-
-<p><b><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/Astute-Nexa-Mac-AppleSilicon.zip">Download for Mac with Apple silicon (M1 or newer)</a></b> · <b><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/Astute-Nexa-Mac-Intel.zip">Download for Mac with Intel</a></b><br>macOS 11 or newer · about 66 MB · not sure which? Apple menu &gt; About This Mac shows "Chip: Apple" or "Processor: Intel".</p>
-
-1. Open the zip, then drag **Astute Nexa** into your **Applications** folder.
-2. Double-click **Astute Nexa**. macOS warns that it can't verify the app, because Nexa is new and not yet signed. Click **Done**.
-3. Open **System Settings > Privacy & Security**, scroll down and click **Open Anyway** next to Astute Nexa, then enter your Mac password and click **Open**. You only do this once.
-
-On macOS 14 or older, Control-click the app, choose **Open**, then **Open** again. Nexa opens in its own window when Chrome, Edge or Brave is installed, and in Safari otherwise. Your files stay in `~/Library/Application Support/Astute Nexa`.
-
-## Linux
-
-- **Ubuntu, Debian, Mint, Pop!_OS:** <b><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/astute-nexa_0.2.0_amd64.deb">download the .deb</a></b> (39 MB), double-click it and click **Install**, then open Astute Nexa from your app menu.
-- **Any other 64-bit Linux:** <b><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/Astute-Nexa-Linux-x64.tar.gz">download the .tar.gz</a></b> (66 MB), unpack it and run `./install.sh` in the folder. It installs for your user with no password and adds Astute Nexa to your app menu.
-
-Nexa opens in its own window when Chrome, Chromium, Edge or Brave is installed. Your files stay in `~/.astute-nexa`.
-
-### Updates
-
-From version 0.2.0 the downloaded app updates itself. It checks GitHub when it opens and every few hours, downloads the new version in the background (about 1 MB), and shows **"Astute Nexa 0.2.1 is ready. Close this window and open Astute Nexa again to use it."** Your files are never touched. If an update ever fails to start three times, the app goes back to the version you installed.
-
-- **Installed 0.1.0 before November 30, 2026?** Download and install once more from the links above. Your files stay. After that, updates come by themselves.
-- A release that changes Nexa's building blocks (its dependencies) can't come as a small update, so the app says **needs a fresh download** with a link here instead.
-- To turn updates off, set `NEXA_UPDATES=off` before starting the app.
-- Publishing an update: change `version` in `package.json`, run `node desktop/make-update.js`, and commit `download/nexa-app.tar.gz` and `download/latest.json` to `main`. Apps pick it up within a few hours.
-
-### Email from the downloaded app
-
-Mail between people on the same computer works right away. To email anyone else, use your online workspace: in **Relay**, click **Open my online mail**. The online version sends and receives outside mail once it's set up ([deploy/MAIL.md](deploy/MAIL.md)).
-
-### Video calls from the downloaded app
-
-The downloaded app keeps everything on your computer, so nobody else can reach it. Its call buttons go through the online version instead:
-
-1. Make an online workspace at [astutenexa.pro/cloud](https://astutenexa.pro/cloud) if you don't have one.
-2. In the app, open **Huddle**, pick a conversation and click **Video call**.
-3. Type your online workspace's name once and click **Open for calls**. It opens in a new window and the app remembers it.
-4. Call anyone in that workspace, or click **Call link** there to text a link that someone can join from their phone with no account. Got a call link from someone else? Paste it in the same box and click **Join**.
-
-To chat with other people too, use the online version, or run Nexa on your own server as shown below.
+Already installed the downloaded app from an earlier version? It keeps working and your files stay where they are. The downloads are no longer offered.
 
 ---
 
