@@ -130,13 +130,13 @@ function icon(name, size = 18, extra = {}) {
 
 // ---------- apps ----------
 const APPS = [
-  { id: 'write', name: 'Write', blurb: 'Documents', color: 'var(--write)', route: '#/vault?kind=doc', kind: 'doc' },
-  { id: 'grid', name: 'Grid', blurb: 'Spreadsheets', color: 'var(--grid)', route: '#/vault?kind=sheet', kind: 'sheet' },
-  { id: 'deck', name: 'Deck', blurb: 'Presentations', color: 'var(--deck)', route: '#/vault?kind=deck', kind: 'deck' },
-  { id: 'huddle', name: 'Huddle', blurb: 'Chat and calls', color: 'var(--huddle)', route: '#/huddle' },
-  { id: 'relay', name: 'Relay', blurb: 'Mail', color: 'var(--relay)', route: '#/relay' },
-  { id: 'cadence', name: 'Cadence', blurb: 'Calendar', color: 'var(--cadence)', route: '#/cadence' },
-  { id: 'vault', name: 'Vault', blurb: 'Files', color: 'var(--vault)', route: '#/vault' },
+  { id: 'write', name: 'Write', blurb: 'Documents, opens .docx', color: 'var(--write)', route: '#/vault?kind=doc', kind: 'doc' },
+  { id: 'grid', name: 'Grid', blurb: 'Spreadsheets and charts', color: 'var(--grid)', route: '#/vault?kind=sheet', kind: 'sheet' },
+  { id: 'deck', name: 'Deck', blurb: 'Slides and presenting', color: 'var(--deck)', route: '#/vault?kind=deck', kind: 'deck' },
+  { id: 'huddle', name: 'Huddle', blurb: 'Team chat and video calls', color: 'var(--huddle)', route: '#/huddle' },
+  { id: 'relay', name: 'Relay', blurb: 'Mail with threads', color: 'var(--relay)', route: '#/relay' },
+  { id: 'cadence', name: 'Cadence', blurb: 'Calendar and invites', color: 'var(--cadence)', route: '#/cadence' },
+  { id: 'vault', name: 'Vault', blurb: 'Files and share links', color: 'var(--vault)', route: '#/vault' },
 ];
 const KIND_APP = { doc: 'write', sheet: 'grid', deck: 'deck', folder: 'vault', upload: 'vault' };
 const appById = (id) => APPS.find((a) => a.id === id);
