@@ -49,6 +49,19 @@
     }, 300);
   });
 
+  // Basic (free) or Pro at sign-up. The plans come from the paid add-on; without it the choice stays hidden.
+  const picked = () => { const r = cf.querySelector('input[name=plan]:checked'); return r ? r.value : 'basic'; };
+  fetch('/cloud/plans').then((r) => (r.ok ? r.json() : null)).then((p) => {
+    if (!p || !p.pro) return;
+    const each = p.pro.priceCents ? '$' + (p.pro.priceCents / 100).toFixed(p.pro.priceCents % 100 ? 2 : 0) + ' a person' : 'per person';
+    $('pro-price').textContent = each + ' a ' + (p.pro.interval || 'month');
+    if (p.pro.line) $('pro-line').textContent = p.pro.line;
+    $('plan-pick').hidden = false;
+    if (/[?&#]plan=pro\b/.test(location.search + location.hash)) cf.querySelector('input[value=pro]').checked = true;
+  }).catch(() => {});
+  const btnText = () => { cf.querySelector('button[type=submit]').textContent = picked() === 'pro' ? 'Make my workspace and go to checkout' : 'Make my workspace'; };
+  cf.addEventListener('change', (e) => { if (e.target.name === 'plan') btnText(); });
+
   const names = { google: 'Continue with Google', apple: 'Continue with Apple' };
   const size = (b) => (b >= 1024 ** 3 ? +(b / 1024 ** 3).toFixed(1) + ' GB' : Math.round(b / 1024 ** 2) + ' MB');
   fetch('/cloud/config').then((r) => r.json()).then((c) => {
@@ -71,6 +84,7 @@
       b.onclick = () => {
         const n = clean(cf.name.value);
         if (!cf.name.checkValidity() || !n) { cf.name.reportValidity(); return; }
+        if (picked() === 'pro') { try { sessionStorage.setItem('nexa_start_pro', '1'); } catch { /* private window */ } }
         location.href = `/sso/${p}/start?create=${encodeURIComponent(n)}&workspace=${encodeURIComponent(cf.workspace.value.trim())}`;
       };
       box.append(b);
@@ -96,6 +110,8 @@
       const r = await fetch('/cloud/create?name=' + encodeURIComponent(n), { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-nexa-csrf': '1' }, body: JSON.stringify(body) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || 'Could not make the workspace.');
+      // Pro: the workspace opens straight onto card checkout (the add-on reads this once, for the owner)
+      if (picked() === 'pro') { try { sessionStorage.setItem('nexa_start_pro', '1'); } catch { /* private window */ } }
       location.href = '/w/' + n + '#/home';
     } catch (ex) { $('create-err').textContent = ex.message; btn.disabled = false; }
   });

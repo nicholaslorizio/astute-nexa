@@ -111,6 +111,8 @@ Both have Google and Apple sign-in ready to switch on.
 
 ### Paid plans
 
+The hosted version has two plans. **Basic** is free: the whole suite, with your own data and your own AI agent. **Pro** is paid per person and can be picked when you make a workspace, so you go straight to card checkout. Every add-on needs Pro.
+
 This repository is the free suite, and it stays free and open source under the AGPL. Paid plans (Pro and Enterprise, card payments, email on your own domain, and single sign-on with directory sync) come from a separate add-on that is not part of this repository. The hosted version at [astutenexa.pro](https://astutenexa.pro/cloud) runs with it.
 
 Nexa loads an add-on from the folder named in `NEXA_ADDON`, or from a folder named `addon` next to the app. Without one, every workspace is on Free. How an add-on plugs in is written at the top of [server/addon.js](server/addon.js).
@@ -279,7 +281,12 @@ No build step. The server is Node.js with Express, SQLite (built into Node) and 
 
 ## Coming next
 
+- **Add-ons on Pro:** RMM for a team's computers, HR, Recruiting, Books for accounting, and a Marketing engine for ads. Each needs Pro.
 - **Cross-company chat.** Huddle works inside one workspace today. Chat and calls between different companies' workspaces are coming with paid plans, under proper licensing.
+
+## Contact
+
+Questions, partnerships and reseller enquiries: [nick@astutenexa.pro](mailto:nick@astutenexa.pro)
 
 ## More
 

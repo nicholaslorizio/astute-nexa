@@ -370,7 +370,7 @@
         Nexa.rt.on('call.left', (m) => { if (!C || m.channel_id !== cid) return; this.count(m.participants); this.drop(m.user_id); }),
         Nexa.rt.on('call.full', (m) => { if (C && m.channel_id === cid) { toast(`This call is full (${m.max || 8} people).${m.pro === false ? ' Pro calls hold up to 16.' : ''}`, 'bad'); this.leave(); } }),
         Nexa.rt.on('call.ending', (m) => { if (C && m.channel_id === cid) { this.clock(m.endsAt); toast('This call ends in 5 minutes. Calls on Pro have no time limit.'); } }),
-        Nexa.rt.on('call.timeup', (m) => { if (C && m.channel_id === cid) { toast(`This call reached the ${m.minutes}-minute limit on Free, so it ended. You can start a new call.`, 'bad'); this.leave(); } }),
+        Nexa.rt.on('call.timeup', (m) => { if (C && m.channel_id === cid) { toast(`This call reached the ${m.minutes}-minute limit on Basic, so it ended. You can start a new call.`, 'bad'); this.leave(); } }),
         Nexa.rt.on('call.recording', (m) => { if (C && m.channel_id === cid) this.recBadge(m.recording || []); }),
         Nexa.rt.on('call.notes', (m) => { if (C && m.channel_id === cid) this.notesState(m.notes || null); }),
         Nexa.rt.on('call.error', (m) => { if (C && m.channel_id === cid) { toast(m.error, 'bad'); if (C.rec) this.stopRecord(true); } }),

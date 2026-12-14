@@ -162,6 +162,16 @@ function startCloud({ port, host, dataDir, addon, addonOptions }) {
       }
     }
   };
+  // Open the port at once and answer with a short "starting" page until the workspaces are in, so a visitor
+  // who arrives during a start sees that instead of a host error. The health check (/cloud/config) answers 503
+  // until then, so a deploy keeps sending people to the old copy until this one is ready.
+  const http = require('node:http');
+  let handle = null;
+  const early = http.createServer((req, res) => (handle ? handle(req, res) : starting(req, res)));
+  early.on('upgrade', (req, socket) => { if (!handle) socket.destroy(); });
+  early.listen(port, host, () => console.log(`Port ${port} is open. Loading workspaces...`));
+  const startedAt = Date.now();
+  watchExit();
   const ready = store ? restore() : Promise.resolve();
   if (!String(process.env.NEXA_SECRET_KEY || '').trim()) console.log('Set NEXA_SECRET_KEY so workspaces can save their sign-in settings.');
   if (store && !String(process.env.NEXA_DATA_KEY || '').trim()) console.log('Set NEXA_DATA_KEY to lock the copy of every workspace that is kept on GitHub (see deploy/RENDER.md).');
@@ -182,8 +192,10 @@ function startCloud({ port, host, dataDir, addon, addonOptions }) {
       secretKey: process.env.NEXA_SECRET_KEY || null,
       ...servicesFromEnv(),
     });
-    const { server } = cloud;
-    server.listen(port, host, () => console.log(`Astute Nexa online is running on port ${port}. Workspaces are stored in ${dataDir}/workspaces`));
+    const server = early;
+    for (const l of cloud.server.listeners('upgrade')) server.on('upgrade', l);
+    handle = cloud.handle;
+    console.log(`Astute Nexa online is running on port ${port}, ready in ${((Date.now() - startedAt) / 1000).toFixed(1)} seconds. Workspaces are stored in ${dataDir}/workspaces`);
     if (store) {
       store.start({ release: cloud.release });
       let stopping = false;
@@ -198,6 +210,25 @@ function startCloud({ port, host, dataDir, addon, addonOptions }) {
     }
     return server;
   }).catch((e) => { console.error('Astute Nexa could not start: ' + e.message); process.exit(1); });
+}
+
+// The page a visitor gets in the few seconds while the online version starts. It reloads itself.
+function starting(req, res) {
+  const json = req.url.startsWith('/cloud/config') || req.url.startsWith('/api/') || (req.headers.accept || '').includes('application/json');
+  res.writeHead(503, { 'Content-Type': json ? 'application/json' : 'text/html; charset=utf-8', 'Retry-After': '5', 'Cache-Control': 'no-store' });
+  res.end(json ? '{"starting":true,"error":"Astute Nexa is starting. Try again in a few seconds."}'
+    : '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="4">'
+      + '<title>Astute Nexa is starting</title><body style="font:16px system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;color:#1B1F3B;background:#F6F7FB">'
+      + '<div style="text-align:center"><b style="font-size:20px">Astute Nexa is starting</b><p>This page opens by itself in a few seconds.</p></div>');
+}
+
+// Writes the exit code when the online version stops on its own, so the log tells a stop by Nexa (a code here)
+// from the host ending it (no line here). Errors already print their own stack.
+let exitWatched = false;
+function watchExit() {
+  if (exitWatched) return;
+  exitWatched = true;
+  process.on('exit', (code) => { if (code) console.error(`Astute Nexa stopped with exit code ${code}.`); });
 }
 
 function openBrowser(url) {
