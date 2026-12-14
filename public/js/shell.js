@@ -519,7 +519,7 @@
               await api.patch('/api/settings', { new_join_link: true }); people();
             } }, 'Reset') : null),
           h('label', { class: 'field', style: { marginTop: '12px' } }, 'Only allow emails at this domain', domain),
-          h('p', { class: 'muted small', style: { marginBottom: 0 } }, `${s.users} active ${s.users === 1 ? 'person' : 'people'} · Plan: ${s.plan === 'pro' ? 'Pro' : s.plan === 'free' ? 'Free' : s.plan}`, s.external_mail ? ' · Outside email is on' : ' · Outside email is off (mail stays inside the workspace)')));
+          h('p', { class: 'muted small', style: { marginBottom: 0 } }, `${s.users} active ${s.users === 1 ? 'person' : 'people'} · Plan: ${s.plan === 'pro' ? 'Pro' : s.plan === 'free' ? 'Basic' : s.plan}`, s.external_mail ? ' · Outside email is on' : ' · Outside email is off (mail stays inside the workspace)')));
       }
     }
     // an add-on (served at /addon/addon.js) can put its own cards here, such as a plan; it may load them first
