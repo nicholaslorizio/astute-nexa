@@ -85,6 +85,10 @@ Relay can send to and receive from any email address, on every plan, with free s
 
 **Two-step sign-in:** anyone who signs in with a password can turn it on in **Profile and password**. After the password, Nexa asks for the 6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password or any app that takes a setup key). Turning it on gives 10 backup codes, each good for one sign-in without the phone. Turning it on signs out your other sessions. If someone loses their phone and their backup codes, an admin can turn it off for them from **People > More > Turn off two-step sign-in** (only an owner can for an admin or owner), which signs them out everywhere. People who sign in with Google, Apple or single sign-on use that provider's second step instead. App passwords for mail, calendar and file sync don't ask for a code.
 
+**Two-step sign-in for everyone:** in the **Admin console**, an owner or admin can tick **Required** under **Two-step sign-in for everyone** (their own has to be on first). Anyone without it is then held at one screen the next time they open Nexa, signed-in pages, chat and calls included, until they turn it on. Only an owner can stop requiring it. People who sign in with Google, Apple or single sign-on do their second step there.
+
+**Make someone set a new password:** an admin opens **People** or the **Admin console**, clicks **More** next to the person, then **Make them set a new password** (only an owner can for an admin or owner). That person is signed out everywhere right away, and the next time they sign in, Nexa asks for a new password, different from the old one, before anything else. A reset link does the same job. Their AI agents and app passwords keep working; turn off the account if those must stop too. Both changes are written to the activity log.
+
 **Forgot a password?** When the server can send email (`NEXA_BREVO_API_KEY` or `NEXA_SMTP_URL`, plus `NEXA_PUBLIC_URL`), the sign-in page has **Forgot your password?**: it emails a link that works once, for one hour, at most three an hour per address, and answers the same whether or not the address has an account. Without email, an admin opens **People**, clicks **More** next to the person, then **Make a password reset link**, and sends it with **Open in my mail app** or any chat. That link works once, for 24 hours. Either way, someone with two-step sign-in still needs their code after setting a new password.
 
 **Leaving or tidying up:** an admin can remove a person from **People > More > Remove from workspace**. Anyone can delete their own account from **Profile and password**. On the online version, an owner can also delete the whole workspace there. A removed person's files, mail and events are deleted; their past chat messages stay, shown as from a former member.
@@ -234,7 +238,7 @@ No build step. The server is Node.js with Express, SQLite (built into Node) and 
 
 ## Coming next
 
-- **Coming to Pro:** HR, Recruiting, Books for accounting, and a Marketing engine for ads, each included in Pro when it ships.
+- **Coming to Pro:** Books for accounting, and a Marketing engine for ads, each included in Pro when it ships. (People, for hiring and HR, is now in Pro.)
 - **Cross-company chat.** Huddle works inside one workspace today. Chat and calls between different companies' workspaces are coming with paid plans, under proper licensing.
 
 ## Contact

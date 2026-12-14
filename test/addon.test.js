@@ -94,6 +94,40 @@ test('an add-on can hold a workspace until a plan is picked, leaving the state a
   assert.equal((await owner.get('/api/users')).status, 200);
 });
 
+test('an add-on can keep one person out of one of its apps, on the server and in the menus', async (t) => {
+  const addon = loadAddon({ NEXA_ADDON: FAKE });
+  const srv = await startServer({ addon, ...addon.fromEnv({}) });
+  t.after(() => srv.stop());
+  const owner = await setupOwner(srv);
+  const max = await addUser(srv, owner, 'max@test.example', 'member', 'Max Member');
+  const maxId = (await owner.get('/api/users')).body.users.find((u) => u.email === 'max@test.example').id;
+  assert.equal((await max.get('/api/fake')).status, 200);
+  assert.deepEqual((await max.get('/api/state')).body.appsOff, []);
+  srv.store.run("INSERT OR REPLACE INTO meta (k, v) VALUES ('fake_off', ?)", maxId);
+  const off = await max.get('/api/fake');
+  assert.equal(off.status, 403);
+  assert.equal(off.body.app_off, true);
+  assert.equal(off.body.error, 'You do not have the fake app.');
+  assert.deepEqual((await max.get('/api/state')).body.appsOff, ['fake'], 'only app ids, as text');
+  // everyone else, and the rest of Nexa, are as before
+  assert.equal((await owner.get('/api/fake')).status, 200);
+  assert.deepEqual((await owner.get('/api/state')).body.appsOff, []);
+  assert.equal((await max.get('/api/users')).status, 200);
+  // signed out, the state has nothing to leave out
+  assert.deepEqual((await srv.client().get('/api/state')).body.appsOff, []);
+});
+
+test('a failing access check refuses the request instead of letting it through', async (t) => {
+  const addon = loadAddon({ NEXA_ADDON: FAKE });
+  const srv = await startServer({ addon, ...addon.fromEnv({ FAKE_SETTING: 'broken-access' }) });
+  t.after(() => srv.stop());
+  const owner = await setupOwner(srv);
+  const r = await owner.get('/api/fake');
+  assert.equal(r.status, 403);
+  assert.equal(r.body.app_off, true);
+  assert.equal((await owner.get('/api/users')).status, 200, 'other routes are not asked about');
+});
+
 test('an add-on can add AI tools for the people it picks, and they are logged like Nexa\'s own', async (t) => {
   const addon = loadAddon({ NEXA_ADDON: FAKE });
   const srv = await startServer({ addon, ...addon.fromEnv({}) });
