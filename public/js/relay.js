@@ -161,28 +161,40 @@
     compose({ to: d.to, cc: d.cc, subject: d.subject === '(no subject)' ? '' : d.subject, body_html: d.body_html, attachments: d.attachments, draft_id: d.id, invite: d.invite });
   }
 
-  // An address box that suggests teammates as you type.
+  // An address box that suggests the workspace's members and crews (shared/recipients.js): clicking into it lists
+  // everyone, typing a name, title or address narrows it, and Enter or Tab picks the highlighted one.
   function addrInput(initial, placeholder) {
-    const inp = h('input', { class: 'input', value: (initial || []).join(', '), placeholder, autocomplete: 'off', spellcheck: false });
-    const sug = h('div', { class: 'suggest hidden' });
+    const inp = h('input', { class: 'input', value: (initial || []).join(', '), placeholder, autocomplete: 'off', spellcheck: false, role: 'combobox', 'aria-autocomplete': 'list', 'aria-expanded': 'false' });
+    const sug = h('div', { class: 'suggest hidden', role: 'listbox' });
     const wrap = h('div', { class: 'addr-input' }, inp, sug);
     let pick = 0, opts = [];
+    const crewsFor = () => (Nexa.state.user && Nexa.state.user.role !== 'guest' ? Nexa.state.crews || [] : []);
+    const hide = () => { sug.classList.add('hidden'); inp.setAttribute('aria-expanded', 'false'); };
     const draw = () => {
-      const part = inp.value.split(',').pop().trim().toLowerCase();
-      opts = part ? Nexa.state.users.filter((u) => (u.name + ' ' + u.email).toLowerCase().includes(part)).slice(0, 6) : [];
+      opts = NexaRecipients.suggest(Nexa.state.users || [], crewsFor(), inp.value);
+      if (pick >= opts.length) pick = 0;
       clear(sug).classList.toggle('hidden', !opts.length);
-      opts.forEach((u, i) => sug.append(h('div', { class: i === pick ? 'sel' : '', onmousedown: (e) => { e.preventDefault(); choose(u); } }, avatar(u, 'sm'), h('span', {}, u.name, h('span', { class: 'muted small' }, ' ' + u.email)))));
+      inp.setAttribute('aria-expanded', opts.length ? 'true' : 'false');
+      opts.forEach((o, i) => sug.append(h('div', { class: i === pick ? 'sel' : '', role: 'option', 'aria-selected': i === pick ? 'true' : 'false', onmousedown: (e) => { e.preventDefault(); choose(o); } },
+        o.kind === 'person'
+          ? [avatar(o.user, 'sm'), h('span', { class: 'ellipsis' }, o.user.name, o.user.title ? h('span', { class: 'muted small' }, ' · ' + o.user.title) : null, h('span', { class: 'muted small' }, ' ' + o.user.email))]
+          : [h('span', { class: 'crew-tag sm', 'data-color': o.crew.color }, h('i')), h('span', { class: 'ellipsis' }, o.crew.name, h('span', { class: 'muted small' }, ` @${o.crew.handle} · everyone in the crew`))])));
     };
-    const choose = (u) => { const parts = inp.value.split(','); parts[parts.length - 1] = ' ' + u.email; inp.value = parts.map((p) => p.trim()).filter(Boolean).join(', ') + ', '; pick = 0; draw(); inp.focus(); };
+    const choose = (o) => { inp.value = NexaRecipients.choose(inp.value, o.value); pick = 0; draw(); inp.focus(); };
     inp.addEventListener('input', () => { pick = 0; draw(); });
-    inp.addEventListener('blur', () => setTimeout(() => sug.classList.add('hidden'), 100));
+    inp.addEventListener('focus', () => draw());
+    inp.addEventListener('blur', () => setTimeout(hide, 100));
     inp.addEventListener('keydown', (e) => {
-      if (!opts.length || sug.classList.contains('hidden')) return;
+      const open = opts.length && !sug.classList.contains('hidden');
+      if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); hide(); return; }
+      // Enter in an address box never sends the email; with a suggestion open it picks it, otherwise it starts the next address
+      if (e.key === 'Enter' && !open) { e.preventDefault(); if (NexaRecipients.current(inp.value)) { inp.value = NexaRecipients.split(inp.value).join(', ') + ', '; draw(); } return; }
+      if (!open) return;
       if (e.key === 'ArrowDown') { e.preventDefault(); pick = (pick + 1) % opts.length; draw(); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); pick = (pick - 1 + opts.length) % opts.length; draw(); }
-      else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); choose(opts[pick]); }
+      else if (e.key === 'Enter' || (e.key === 'Tab' && NexaRecipients.current(inp.value))) { e.preventDefault(); choose(opts[pick]); }
     });
-    return { el: wrap, value: () => inp.value.split(/[,;]/).map((s) => s.trim()).filter(Boolean), input: inp };
+    return { el: wrap, value: () => NexaRecipients.split(inp.value), input: inp };
   }
 
   // when a call invite is for, on this device's clock
@@ -192,6 +204,7 @@
   }
 
   function compose(init = {}) {
+    api.get('/api/users').then((r) => { if (r && r.users) Nexa.state.users = r.users; }).catch(() => {});
     const to = addrInput(init.to, 'name@company.com'), cc = addrInput(init.cc, 'Cc'), bcc = addrInput(init.bcc, 'Bcc');
     const ccRow = h('label', { class: 'field' + (init.cc && init.cc.length ? '' : ' hidden') }, 'Cc', cc.el);
     const bccRow = h('label', { class: 'field hidden' }, 'Bcc', bcc.el);
