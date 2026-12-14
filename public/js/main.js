@@ -34,6 +34,8 @@
       Nexa.rt.close();
       if (joinTok) return Nexa.auth.join(joinTok);
       if (inviteTok) return Nexa.auth.invite(inviteTok);
+      // signed in with Google or Apple, and two-step sign-in is on: the phone or the code comes next
+      if (s.twoStepPending) return Nexa.auth.twoStep(null, s.twoStepPending);
       return Nexa.auth.login();
     }
     // a new password or two-step sign-in that an owner or admin asked for comes before anything else
@@ -45,6 +47,7 @@
     if (joinTok || inviteTok || hash === '/login') location.hash = '#/home';
     try { Nexa.state.users = (await api.get('/api/users')).users; } catch { Nexa.state.users = [s.user]; }
     Nexa.rt.connect();
+    if (Nexa.twoStepWatch) Nexa.twoStepWatch(); // this device answers "Is this you signing in?"
     if (force) document.getElementById('app').textContent = '';
     Nexa.router.resolve();
   };
@@ -52,6 +55,7 @@
   Nexa.Router.add('/home', () => { Nexa.home(); });
   Nexa.Router.add('/people', () => { Nexa.people(); });
   Nexa.Router.add('/login', () => Nexa.router.go('#/home'));
+  Nexa.Router.add('/two-step', () => Nexa.router.go('#/home'));
   Nexa.Router.add('/join/:token', () => Nexa.router.go('#/home'));
   Nexa.Router.add('/invite/:token', () => Nexa.router.go('#/home'));
   Nexa.Router.add('/reset/:token', () => Nexa.router.go('#/home'));

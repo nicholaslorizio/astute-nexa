@@ -91,7 +91,7 @@
         h('button', { class: 'btn primary big', type: 'submit' }, 'Sign in'));
       submitter(form, async (d) => {
         const r = await api.post('/api/login', d);
-        if (r && r.twoStep) return this.twoStep(r.ticket);
+        if (r && r.twoStep) return this.twoStep(r.ticket, r.methods);
         await Nexa.boot(true);
       });
       const forgot = Nexa.state.forgotByEmail
@@ -100,22 +100,68 @@
       frame([h('h2', {}, 'Welcome back'), h('p', { class: 'muted', style: { margin: 0 } }, `Sign in to ${Nexa.state.workspace}.`), ssoButtons(), form,
         h('p', { class: 'auth-foot' }, 'New here? Ask your admin for the team link, or for an invite.'), forgot, otherWorkspace()]);
     },
-    // the second step: the 6-digit code from their authenticator app, or a backup code
-    twoStep(ticket) {
-      const form = h('form', {},
-        h('label', { class: 'field' }, 'Code', h('input', { class: 'input', name: 'code', required: true, autocomplete: 'one-time-code', inputmode: 'numeric', maxlength: '12', placeholder: '123456', style: { fontSize: '20px', letterSpacing: '.2em', textAlign: 'center' } })),
-        h('button', { class: 'btn primary big', type: 'submit' }, 'Sign in'));
-      submitter(form, async (d) => {
-        const r = await api.post('/api/login/two-step', { ticket, code: d.code });
+    // the second step: a yes from their phone, the 6-digit code from their authenticator app, or a backup code.
+    // ticket is null after a Google or Apple sign-in: the server keeps it in a cookie for this browser.
+    twoStep(ticket, methods) {
+      const m = methods || { app: true, phone: false };
+      const send = (body) => api.post('/api/login/two-step', ticket ? { ticket, ...body } : body);
+      const signedIn = async (r) => {
+        if (location.hash === '#/two-step') location.hash = '#/home';
         await Nexa.boot(true);
         // signed in with a backup code: say how many are left, and when to make new ones
         if (r && typeof r.backupLeft === 'number') toast(r.backupLeft <= 3
           ? `${r.backupLeft} backup ${r.backupLeft === 1 ? 'code' : 'codes'} left. Make new ones in Profile and password.`
           : `Signed in with a backup code. ${r.backupLeft} left.`);
-      });
-      frame([h('span', { class: 'pill brand' }, icon('lock', 14), 'Two-step sign-in'), h('h2', { style: { marginTop: '14px' } }, 'Enter your code'),
-        h('p', { class: 'muted', style: { margin: 0 } }, 'Open your authenticator app and type the 6-digit code for Astute Nexa. Lost your phone? Type one of your backup codes instead.'),
-        form, h('p', { class: 'auth-foot' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); this.login(); } }, 'Back to sign in'))]);
+      };
+      const form = h('form', {},
+        h('label', { class: 'field' }, m.app ? 'Code' : 'Backup code', h('input', { class: 'input', name: 'code', required: true, autocomplete: 'one-time-code', inputmode: m.app ? 'numeric' : 'text', maxlength: '12', placeholder: m.app ? '123456' : 'xxxxx-xxxxx', style: { fontSize: '20px', letterSpacing: '.2em', textAlign: 'center' } })),
+        h('button', { class: m.phone ? 'btn big' : 'btn primary big', type: 'submit' }, 'Sign in'));
+      submitter(form, async (d) => signedIn(await send({ code: d.code })));
+
+      // this browser is itself a phone that approves this person's sign-ins: it can be the second step
+      const mine = Nexa.thisPhone.keys();
+      const here = async (btn) => {
+        btn.disabled = true;
+        for (const p of mine) {
+          try { return await signedIn(await send({ device: p.key })); } catch (e) { if (e.status !== 401 || /too long/.test(e.message)) { toast(e.message); break; } }
+        }
+        btn.disabled = false;
+        toast('This device can’t approve sign-ins for this account. Use your phone or a code.');
+      };
+      // ask the phone, show the number to tap there, and wait for its answer
+      const phoneBox = h('div', { class: 'col', style: { gap: '10px' } });
+      let waiting = 0;
+      const askPhone = async () => {
+        const run = ++waiting;
+        let r;
+        try { r = await api.post('/api/login/two-step/ask', ticket ? { ticket } : {}); } catch (e) { clear(phoneBox).append(h('p', { class: 'err' }, e.message)); return; }
+        clear(phoneBox).append(
+          h('p', { style: { margin: 0 } }, 'Open Astute Nexa on your phone and tap this number:'),
+          h('div', { style: { fontSize: '44px', fontWeight: 700, textAlign: 'center', letterSpacing: '.05em' } }, String(r.number)),
+          h('p', { class: 'muted small', style: { margin: 0 } }, 'The question shows when Nexa is open on your phone. If it was already open, it shows within a few seconds.'));
+        const until = Date.now() + r.expiresInSeconds * 1000;
+        while (run === waiting && Date.now() < until + 5000) {
+          await new Promise((res) => setTimeout(res, 2000));
+          if (run !== waiting) return;
+          let w;
+          try { w = await api.post('/api/login/two-step/wait', ticket ? { ticket } : {}); } catch (e) { clear(phoneBox).append(h('p', { class: 'err' }, e.message)); return; }
+          if (w.ok) return signedIn(w);
+          if (w.status === 'denied') { clear(phoneBox).append(h('p', { class: 'err' }, 'Your phone said no, or the wrong number was tapped.'), againBtn()); return; }
+          if (w.status === 'expired') break;
+        }
+        if (run === waiting) clear(phoneBox).append(h('p', { class: 'muted' }, 'Your phone didn’t answer in time.'), againBtn());
+      };
+      const againBtn = () => h('button', { class: 'btn primary big', type: 'button', onclick: askPhone }, icon('phone', 16), 'Ask my phone again');
+      if (m.phone) phoneBox.append(h('button', { class: 'btn primary big', type: 'button', onclick: askPhone }, icon('phone', 16), 'Approve on my phone'));
+      const hereBtn = mine.length ? h('button', { class: 'btn big', type: 'button', onclick: (e) => here(e.currentTarget) }, 'This is my phone: sign in here') : null;
+
+      const text = m.phone && m.app ? 'Approve on your phone, or type the 6-digit code from your authenticator app. Lost your phone? Type one of your backup codes.'
+        : m.phone ? 'Approve this sign-in on your phone. Lost your phone? Type one of your backup codes.'
+        : 'Open your authenticator app and type the 6-digit code for Astute Nexa. Lost your phone? Type one of your backup codes instead.';
+      frame([h('span', { class: 'pill brand' }, icon('lock', 14), 'Two-step sign-in'), h('h2', { style: { marginTop: '14px' } }, m.phone ? 'Confirm it’s you' : 'Enter your code'),
+        h('p', { class: 'muted', style: { margin: 0 } }, text),
+        m.phone ? phoneBox : null, hereBtn, m.phone ? h('div', { class: 'muted small', style: { textAlign: 'center' } }, m.app ? 'or use a code' : 'or use a backup code') : null,
+        form, h('p', { class: 'auth-foot' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); waiting++; api.post('/api/logout').catch(() => {}).then(() => this.login()); } }, 'Back to sign in'))]);
     },
     forgot(email) {
       const form = h('form', {},
@@ -188,7 +234,7 @@
           h('p', { class: 'muted', style: { margin: 0 } }, `An owner or admin of ${Nexa.state.workspace} asked you to pick a new password before you go on.`), form, out]);
       }
       frame([h('span', { class: 'pill brand' }, 'Two-step sign-in'), h('h2', { style: { marginTop: '14px' } }, `Hi ${first}`),
-        h('p', { class: 'muted', style: { margin: 0 } }, `${Nexa.state.workspace} needs two-step sign-in for everyone. After your password, Nexa asks for a code from an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator or 1Password.`),
+        h('p', { class: 'muted', style: { margin: 0 } }, `${Nexa.state.workspace} needs two-step sign-in for everyone. After your password, you approve the sign-in on your phone, or type a code from an authenticator app such as Google Authenticator, Microsoft Authenticator or 1Password.`),
         h('button', { class: 'btn primary big', type: 'button', onclick: () => Nexa.twoStepOn(() => Nexa.boot(true)) }, icon('lock', 16), 'Turn on two-step sign-in'), out]);
     },
     dead(msg) {
