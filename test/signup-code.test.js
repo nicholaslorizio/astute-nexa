@@ -139,3 +139,18 @@ test('Brevo gets the plain-text copy too', async () => {
   assert.equal(sent.textContent, 'hi');
   assert.equal(sent.htmlContent, '<p>hi</p>');
 });
+
+test('sign-up: the news and offers choice comes through the code step', async (t) => {
+  const mail = fakeTransport();
+  const cloud = await startCloud({ verifyEmail: true, mailTransport: mail });
+  t.after(() => cloud.stop());
+  const first = await cloud.post('/cloud/create?name=omega', { ...details(), marketingOptOut: true });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  const ok = await cloud.post('/cloud/create?name=omega', { ...details(), marketingOptOut: true, ticket: first.body.ticket, code: codeIn(mail.sent[0]) });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  const owners = cloud.contacts();
+  assert.equal(owners.length, 1);
+  assert.equal(owners[0].email, 'olive@example.com');
+  assert.equal(owners[0].marketingOptOut, true);
+  assert.ok(owners[0].marketingChangedAt, "the choice is dated");
+});
