@@ -62,9 +62,11 @@
   /** An AI button for a text box (chat, event notes). None here: the box stands alone. */
   function aiButton() { return null; }
   function aiBox(ta) { return ta; }
+  /** Nexa AI writing up call notes. None here: notes are saved as they were said. */
+  function notesAiButton() { return null; }
 
   /** Connecting someone's own mail or calendar account, at the foot of Relay's and Cadence's sidebars. Not on Free. */
   function accountsPanel() { return null; }
 
-  Nexa.pro = { accountsPanel, plan, isPro, applyBrand, brandLogo, peopleCards, personBadge, agentBadge, auditTools, fontSelect, stockPicker, creditText, aiPanel, aiButton, aiBox, PRO_LINE };
+  Nexa.pro = { accountsPanel, plan, isPro, applyBrand, brandLogo, peopleCards, personBadge, agentBadge, auditTools, fontSelect, stockPicker, creditText, aiPanel, aiButton, aiBox, notesAiButton, PRO_LINE };
 })();
