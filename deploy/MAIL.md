@@ -14,6 +14,11 @@ Both work on every plan. A workspace can email 25 outside addresses a day (`NEXA
 - **Sending.** Nexa sends through Brevo's web API or your SMTP account. The From name is the person's
   name, the From address is `NEXA_MAIL_FROM`, and **Reply-To** is that person's own Nexa address. Vault uploads up
   to 10 MB go along as attachments.
+- **Sign-up codes (online version).** With sending on, a new workspace's owner who signs up with email and
+  password gets a 6-digit code from `NEXA_MAIL_FROM` and types it before the workspace is made. The code works for
+  10 minutes. Google and Apple sign-ups skip it, since those come with a confirmed address. `NEXA_VERIFY_EMAIL=0`
+  turns it off. For the code to reach inboxes, the sending domain needs SPF, DKIM and DMARC records (Brevo lists them
+  under Senders, Domains).
 - **Who gets email.** Mail to someone who has an account in the workspace stays inside Nexa and lands
   in their Relay inbox, not their outside inbox, and Relay says so after sending. Mail to your own
   sign-in address goes out by email, so sending yourself a test reaches your real inbox.

@@ -190,6 +190,8 @@ function startCloud({ port, host, dataDir, addon, addonOptions }) {
       addonOptions,
       // locks single sign-on client secrets; the cloud backs workspaces up to GitHub, so the key lives only in the environment
       secretKey: process.env.NEXA_SECRET_KEY || null,
+      // a new owner confirms their email with a code, whenever outside mail is on; NEXA_VERIFY_EMAIL=0 turns it off
+      verifyEmail: process.env.NEXA_VERIFY_EMAIL !== '0',
       ...servicesFromEnv(),
     });
     const server = early;
