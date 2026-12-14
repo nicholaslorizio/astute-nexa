@@ -55,14 +55,22 @@
   async function loadChannels() {
     const r = await api.get('/api/channels');
     S.channels = r.channels; S.browse = r.browse;
-    Nexa.state.online = new Set(r.online);
+    Nexa.setPresence(r.presence || Object.fromEntries((r.online || []).map((uid) => [uid, 'online'])), r.dots_off);
     const me = Nexa.state.user;
     clear(S.side);
-    const chans = r.channels.filter((c) => c.kind !== 'dm').sort((a, b) => a.name.localeCompare(b.name));
+    const chans = r.channels.filter((c) => c.kind !== 'dm' && !c.crew_id).sort((a, b) => a.name.localeCompare(b.name));
+    // each crew's always-open room, with the crew's color
+    const rooms = r.channels.filter((c) => c.crew_id).map((c) => ({ c, crew: Nexa.crews.byId(c.crew_id) || { name: c.name, color: 'blue' } })).sort((a, b) => a.crew.name.localeCompare(b.crew.name));
     const dms = r.channels.filter((c) => c.kind === 'dm').sort((a, b) => (b.last_at || 0) - (a.last_at || 0));
     S.side.append(h('div', { class: 'sect' }, 'Channels', me.role !== 'guest' ? h('button', { class: 'btn ghost icon sm', title: 'New channel', onclick: newChannel }, icon('plus', 14)) : null));
     for (const c of chans) S.side.append(h('a', { class: 'h-item' + (c.id === S.id ? ' on' : '') + (c.unread ? ' unread' : ''), href: '#/huddle/' + c.id, onclick: () => S.root.classList.remove('list') }, icon(c.kind === 'private' ? 'lock' : 'hash', 15), h('span', { class: 'grow ellipsis' }, c.name),
       c.in_call ? h('span', { title: 'Call in progress', style: { color: 'var(--ok)' } }, icon('video', 14)) : null, c.unread ? h('span', { class: 'badge' }, c.unread) : null));
+    if (rooms.length) {
+      S.side.append(h('div', { class: 'sect' }, 'Crews'));
+      for (const { c, crew } of rooms) S.side.append(h('a', { class: 'h-item' + (c.id === S.id ? ' on' : '') + (c.unread ? ' unread' : ''), href: '#/huddle/' + c.id, onclick: () => S.root.classList.remove('list') },
+        h('span', { class: 'crew-dot', 'data-color': crew.color }), h('span', { class: 'grow ellipsis' }, crew.name),
+        c.in_call ? h('span', { title: 'Someone is in the room', style: { color: 'var(--ok)' } }, icon('video', 14)) : null, c.unread ? h('span', { class: 'badge' }, c.unread) : null));
+    }
     if (S.browse.length) S.side.append(h('button', { class: 'h-item', style: { border: 0, background: 'none', width: '100%' }, onclick: browse }, icon('search', 15), h('span', { class: 'muted' }, `Browse ${S.browse.length} more`)));
     S.side.append(h('div', { class: 'sect' }, 'Direct messages', h('button', { class: 'btn ghost icon sm', title: 'New message', onclick: newDm }, icon('plus', 14))));
     for (const c of dms) {
@@ -88,7 +96,8 @@
       h('div', { class: 'grow' }, h('h3', {}, chanLabel(c)), c.topic ? h('div', { class: 'muted small ellipsis' }, c.topic) : null),
       callBadge,
       member ? h('button', { class: 'btn sm', onclick: () => Nexa.call.start(id, chanLabel(c), false) }, icon('phone', 15), 'Audio') : null,
-      member ? h('button', { class: 'btn primary sm', onclick: () => Nexa.call.start(id, chanLabel(c), true) }, icon('video', 15), 'Video call') : null,
+      // a crew's room is always open: anyone in the crew drops in, no invite needed
+      member ? h('button', { class: 'btn primary sm', title: c.crew_id ? 'Join the room by video. Anyone in the crew can drop in.' : null, onclick: () => Nexa.call.start(id, chanLabel(c), true) }, icon('video', 15), c.crew_id ? 'Drop in' : 'Video call') : null,
       member && Nexa.state.user.role !== 'guest' ? h('button', { class: 'btn sm', title: 'Make a link someone without an account can use to join a call here', onclick: () => Nexa.call.invite(id) }, icon('link', 15), 'Call link') : null,
       h('button', { class: 'btn ghost icon sm', 'aria-label': 'Channel options', onclick: (e) => chanMenu(e.currentTarget, c, member) }, icon('more', 16)));
     S.list = h('div', { class: 'msgs' });
@@ -142,7 +151,7 @@
     const el = h('div', { class: 'msg' + (cont ? ' cont' : ''), 'data-mid': m.id },
       avatar(u),
       h('div', { class: 'grow', style: { minWidth: 0 } },
-        cont ? null : h('div', {}, h('span', { class: 'who' }, u.name), h('span', { class: 'time' }, fmtTime(m.created_at)), m.edited_at ? h('span', { class: 'time' }, '(edited)') : null),
+        cont ? null : h('div', {}, h('span', { class: 'who' }, u.name), u.id !== 'nexa' ? Nexa.crews.tags(u.id) : null, h('span', { class: 'time' }, fmtTime(m.created_at)), m.edited_at ? h('span', { class: 'time' }, '(edited)') : null),
         m.deleted ? h('div', { class: 'body muted' }, 'This message was deleted.') : h('div', { class: 'body' }, linkify(m.body)),
         m.file ? h('a', { class: 'file-chip', href: fileRoute(m.file), target: m.file.kind === 'upload' ? '_blank' : null }, fileIcon(m.file), h('div', {}, h('b', {}, m.file.title), h('div', { class: 'muted small' }, m.file.kind === 'upload' ? Nexa.fmtSize(m.file.size) : Nexa.appById(Nexa.KIND_APP[m.file.kind]).name))) : null,
         reacts,
@@ -224,11 +233,12 @@
     const me = Nexa.state.user;
     menu(anchor, [
       c.kind !== 'dm' && { label: 'Members', icon: 'people', onClick: () => members(c) },
-      c.kind !== 'dm' && member && { label: 'Add people', icon: 'plus', onClick: () => addPeople(c) },
+      c.kind !== 'dm' && member && !c.crew_id && { label: 'Add people', icon: 'plus', onClick: () => addPeople(c) },
+      c.crew_id && { label: 'Who is in this crew', icon: 'people', onClick: () => Nexa.router.go('#/people') },
       c.kind !== 'dm' && ['owner', 'admin'].includes(me.role) && { label: 'Edit topic', icon: 'edit', onClick: async () => { const t = await Nexa.promptBox('Channel topic', 'Topic', c.topic || ''); if (t !== null) { await api.patch('/api/channels/' + c.id, { topic: t }).catch(fail); openChannel(c.id); } } },
       { label: 'Plan a meeting here', icon: 'cadence', onClick: () => { Nexa.router.go('#/cadence'); setTimeout(() => Nexa.apps.cadence.newEvent({ title: c.kind === 'dm' ? 'Catch up' : `#${c.name} sync`, huddle: true }), 300); } },
-      c.kind !== 'dm' && member && c.name !== 'general' && '-',
-      c.kind !== 'dm' && member && c.name !== 'general' && { label: 'Leave channel', icon: 'logout', danger: true, onClick: async () => { await api.post(`/api/channels/${c.id}/leave`).catch(fail); Nexa.router.go('#/huddle'); } },
+      c.kind !== 'dm' && member && c.name !== 'general' && !c.crew_id && '-',
+      c.kind !== 'dm' && member && c.name !== 'general' && !c.crew_id && { label: 'Leave channel', icon: 'logout', danger: true, onClick: async () => { await api.post(`/api/channels/${c.id}/leave`).catch(fail); Nexa.router.go('#/huddle'); } },
     ]);
   }
   async function members(c) {

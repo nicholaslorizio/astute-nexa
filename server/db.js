@@ -241,6 +241,29 @@ function openDb(file) {
   if (!cols('events').includes('ext_readonly')) db.exec('ALTER TABLE events ADD COLUMN ext_readonly INTEGER NOT NULL DEFAULT 0');
   if (!cols('events').includes('ext_response')) db.exec('ALTER TABLE events ADD COLUMN ext_response TEXT');
   if (!cols('events').includes('ext_organizer')) db.exec('ALTER TABLE events ADD COLUMN ext_organizer TEXT');
+  // Crews: groups of people in the workspace (server/crews.js); each one's Huddle room is a channel that names it
+  if (!cols('channels').includes('crew_id')) db.exec('ALTER TABLE channels ADD COLUMN crew_id TEXT');
+  // the status a person picked for themselves: '' (automatic), 'busy', 'away' or 'offline' (appear offline)
+  db.exec(`CREATE TABLE IF NOT EXISTS crews (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  handle TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  color TEXT NOT NULL DEFAULT 'blue',
+  channel_id TEXT REFERENCES channels(id) ON DELETE SET NULL,
+  link_token TEXT,
+  link_enabled INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS crew_members (
+  crew_id TEXT NOT NULL REFERENCES crews(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  joined_at INTEGER NOT NULL,
+  PRIMARY KEY (crew_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS crew_members_user ON crew_members(user_id);`);
+if (!cols('users').includes('presence')) db.exec("ALTER TABLE users ADD COLUMN presence TEXT NOT NULL DEFAULT ''");
   const tx = (fn) => {
     db.exec('BEGIN');
     try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }

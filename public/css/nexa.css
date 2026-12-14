@@ -110,6 +110,27 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-weight: 550;
 .avatar.agent img { border-radius: 30%; }
 .avatar .dot { position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--bg-2); background: var(--text-3); }
 .avatar .dot.on { background: var(--ok); }
+.avatar .dot.busy { background: var(--bad); }
+.avatar .dot.away { background: var(--warn); }
+/* crews: a color tag next to people's names, the dot beside a crew's room in Huddle, and the People card */
+[data-color] { --crew: #3B82F6; }
+[data-color=teal] { --crew: #14B8A6; } [data-color=green] { --crew: #22C55E; } [data-color=amber] { --crew: #F59E0B; }
+[data-color=orange] { --crew: #F97316; } [data-color=red] { --crew: #EF4444; } [data-color=pink] { --crew: #EC4899; } [data-color=purple] { --crew: #8B5CF6; }
+.crew-tags { display: inline-flex; gap: 4px; margin-left: 6px; vertical-align: middle; }
+.crew-tag { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 18px;
+  color: var(--text); background: color-mix(in srgb, var(--crew, var(--text-3)) 16%, transparent); border: 1px solid color-mix(in srgb, var(--crew, var(--text-3)) 35%, transparent); white-space: nowrap; }
+.crew-tag i { width: 7px; height: 7px; border-radius: 50%; background: var(--crew); }
+.crew-tag.sm { font-size: 11px; padding: 0 6px; line-height: 16px; font-weight: 600; }
+.crew-tag.more { --crew: var(--text-3); }
+.crew-dot { flex: none; width: 10px; height: 10px; margin: 0 2px; border-radius: 3px; background: var(--crew); }
+.crew { padding: 12px 0; border-top: 1px solid var(--line); }
+.crew:first-child { border-top: 0; padding-top: 0; }
+.crew-people { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; }
+.crew-link { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.crew-link .input { flex: 1 1 240px; min-width: 0; }
+.crew-swatches { gap: 8px; flex-wrap: wrap; }
+.crew-swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; background: var(--crew); cursor: pointer; outline-offset: 2px; }
+.crew-swatch.on { border-color: var(--text); box-shadow: inset 0 0 0 2px var(--bg-2); }
 .main { position: relative; overflow: hidden; display: flex; }
 .view { flex: 1; min-width: 0; overflow: auto; }
 

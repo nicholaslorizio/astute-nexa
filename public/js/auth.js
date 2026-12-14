@@ -143,6 +143,23 @@
         h('p', { class: 'muted', style: { margin: 0 } }, 'Make your account and you’ll land straight in the team chat.'), ssoButtons({ join: token }), form,
         h('p', { class: 'auth-foot' }, h('a', { href: '#/login' }, 'Already have an account? Sign in'))]);
     },
+    // a crew's invite link (server/crews.js): make a member account and land in that crew's room
+    crewJoin(token, info) {
+      const form = h('form', {},
+        field('Your name', { name: 'name', autocomplete: 'name' }),
+        field(info.domain ? `Email (@${info.domain})` : 'Email', { name: 'email', type: 'email', autocomplete: 'email', placeholder: info.domain ? `you@${info.domain}` : 'you@company.com' }),
+        pwField(),
+        h('button', { class: 'btn primary big', type: 'submit' }, `Join ${info.crew.name}`));
+      submitter(form, async (d) => {
+        const r = await api.post('/api/crew-join/' + encodeURIComponent(token), d);
+        try { sessionStorage.removeItem('nexa_crew'); } catch { /* storage blocked */ }
+        location.hash = r && r.channel_id ? '#/huddle/' + r.channel_id : '#/home';
+        await Nexa.boot(true);
+      });
+      frame([Nexa.crews.tag(info.crew), h('h2', { style: { marginTop: '14px' } }, `Join ${info.crew.name} at ${info.workspace}`),
+        h('p', { class: 'muted', style: { margin: 0 } }, 'Make your account and you’ll land straight in the crew’s room.'), form,
+        h('p', { class: 'auth-foot' }, h('a', { href: '#/login' }, 'Already have an account? Sign in'), ' and you’ll come back here to join.')]);
+    },
     async invite(token) {
       let info;
       try { info = await api.get('/api/invites/' + encodeURIComponent(token)); } catch (e) { return this.dead(e.message); }
