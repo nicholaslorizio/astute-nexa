@@ -90,6 +90,7 @@
       Nexa.crews.statusItem(anchor),
       { label: 'Profile and password', icon: 'settings', onClick: profile },
       { label: 'Two-step sign-in', icon: 'lock', onClick: () => twoStepPanel() },
+      { label: 'My activity', icon: 'shield', onClick: () => myActivity() },
       { label: membersLabel(), icon: 'people', onClick: () => Nexa.router.go('#/people') },
       ['owner', 'admin'].includes(u.role) && { label: 'Admin console', icon: 'shield', onClick: () => Nexa.router.go('#/admin') },
       u.role !== 'guest' && { label: 'Connect an AI assistant', icon: 'sparkle', onClick: () => Nexa.router.go('#/claude') },
@@ -102,6 +103,18 @@
       '-',
       { label: 'Sign out', icon: 'logout', onClick: async () => { await api.post('/api/logout'); Nexa.rt.close(); Nexa.state.user = null; location.hash = ''; location.reload(); } },
     ]);
+  }
+  // Your own lines of the activity log: sign-ins and what you (or your AI agents) changed. Owners and admins see everyone's on People.
+  async function myActivity() {
+    const box = h('div', { style: { maxHeight: '360px', overflow: 'auto' } }, h('p', { class: 'muted small' }, 'Loading…'));
+    modal({ title: 'My activity', body: [h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Your sign-ins and the changes you and your AI agents made in this workspace. Only you, and the workspace’s owners and admins, can see this.'), box] });
+    let r;
+    try { r = await api.get('/api/me/activity'); } catch (e) { box.textContent = ''; box.append(h('p', { class: 'muted small' }, 'Nexa couldn’t load your activity. Try again in a moment.')); return; }
+    box.textContent = '';
+    if (!r.events.length) box.append(h('p', { class: 'muted small' }, 'Nothing yet.'));
+    for (const ev of r.events) box.append(h('div', { class: 'audit-row' }, h('span', { class: 'muted' }, new Date(ev.at).toLocaleString()),
+      h('span', {}, ev.agent_name ? `${ev.agent_name} (your agent)` : 'You'),
+      h('span', { class: 'ellipsis' }, ev.action.replace(/[._]/g, ' '), ev.ip ? h('span', { class: 'muted' }, ' · ' + ev.ip) : null)));
   }
   function profile() {
     const u = Nexa.state.user;
