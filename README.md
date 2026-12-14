@@ -2,7 +2,7 @@
 
 <h1 align="center">Astute Nexa</h1>
 
-<p align="center"><b>Docs, sheets, slides, chat and calls, mail, calendar and files. One workspace your team owns.</b></p>
+<p align="center"><b>A business operations platform (BOP): docs, sheets, slides, chat and calls, mail, calendar and files. One workspace your team owns.</b></p>
 
 <p align="center"><a href="https://astutenexa.pro/cloud"><img src="https://img.shields.io/badge/Use_it-in_your_browser-6D4BFF?style=for-the-badge" alt="Use it in your browser"></a></p>
 
