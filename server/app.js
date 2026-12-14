@@ -400,18 +400,31 @@ function createServer(opts = {}) {
     }
     return null;
   }
+  const DECK_TYPES = ['text', 'shape', 'image', 'icon', 'chart'];
+  const DECK_ANIMS = ['fade', 'rise', 'zoom', 'wipe', 'pop'];
+  function cleanChart(c) {
+    c = c && typeof c === 'object' ? c : {};
+    const labels = (Array.isArray(c.labels) ? c.labels : []).slice(0, 12).map((x) => String(x == null ? '' : x).slice(0, 40));
+    return { kind: ['bar', 'line', 'pie', 'donut'].includes(c.kind) ? c.kind : 'bar', labels,
+      values: labels.map((_, i) => { const v = +((Array.isArray(c.values) ? c.values : [])[i]); return Number.isFinite(v) ? v : 0; }) };
+  }
   function cleanDeck(d) {
     const slides = Array.isArray(d.slides) ? d.slides.slice(0, 500) : [];
     return {
       theme: typeof d.theme === 'string' ? d.theme.slice(0, 30) : 'aurora',
       slides: slides.map((s) => ({
-        id: String(s.id || '').slice(0, 40), bg: typeof s.bg === 'string' ? s.bg.slice(0, 20) : undefined,
+        id: String(s.id || '').slice(0, 40), bg: typeof s.bg === 'string' ? s.bg.slice(0, 80) : undefined, // 80 so a two-color gradient background isn't cut off
         notes: plainText(s.notes, 20000), transition: typeof s.transition === 'string' ? s.transition.slice(0, 20) : undefined,
         elements: (Array.isArray(s.elements) ? s.elements : []).slice(0, 200).map((e) => ({
-          id: String(e.id || '').slice(0, 40), type: ['text', 'shape', 'image'].includes(e.type) ? e.type : 'text',
+          id: String(e.id || '').slice(0, 40), type: DECK_TYPES.includes(e.type) ? e.type : 'text',
           x: +e.x || 0, y: +e.y || 0, w: +e.w || 100, h: +e.h || 50, r: +e.r || 0,
           text: e.text !== undefined ? plainText(e.text, 20000) : undefined,
           src: typeof e.src === 'string' && /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(e.src) ? e.src : undefined,
+          // icons, charts, entrance animations and the brand mark used to be dropped here, so they vanished on save
+          name: e.type === 'icon' && typeof e.name === 'string' && /^[a-z0-9-]{1,40}$/i.test(e.name) ? e.name : undefined,
+          chart: e.type === 'chart' ? cleanChart(e.chart) : undefined,
+          anim: typeof e.anim === 'string' && DECK_ANIMS.includes(e.anim) ? e.anim : undefined,
+          brand: e.brand === true ? true : undefined,
           style: e.style && typeof e.style === 'object' ? JSON.parse(JSON.stringify(e.style)) : {},
         })),
       })),
@@ -779,7 +792,7 @@ function createServer(opts = {}) {
   plan = createPlan({ getMeta, setMeta, enforced: opts.requirePlan ?? (addon ? !!(opts.cloud || opts.billing) : true),
     limits: { ...limitsFromEnv(), ...(addon && addon.limitsFromEnv ? addon.limitsFromEnv() : {}), ...(opts.planLimits || {}) },
     proFeatures: (addon && addon.proFeatures) || [],
-    aiReady: !!(opts.ai && (opts.ai.apiKey || opts.ai.client)), enterprise: () => !!(hooks.enterpriseReady && hooks.enterpriseReady()) });
+    aiReady: () => !!(opts.ai && (opts.ai.apiKey || opts.ai.client)) || !!(hooks.aiReady && hooks.aiReady()), enterprise: () => !!(hooks.enterpriseReady && hooks.enterpriseReady()) });
   brand = () => {
     if (!plan.isPro()) return null;
     const logo = getMeta('brand_logo') || null, color = getMeta('brand_color') || null;
