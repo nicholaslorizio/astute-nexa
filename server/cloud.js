@@ -161,7 +161,11 @@ function createCloud(opts = {}) {
     const origin = publicUrl || (/^[a-z0-9.-]+(:\d{1,5})?$/i.test(host) ? `${secure ? 'https' : 'http'}://${host}` : '');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache');
-    res.end(fs.readFileSync(startFile, 'utf8').replaceAll('{{origin}}', origin));
+    const html = fs.readFileSync(startFile, 'utf8').replaceAll('{{origin}}', origin);
+    // The start page alone runs Impact.com's tracking snippet: allowed by its exact hash, and its loader only from Impact's CDN.
+    const inline = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${crypto.createHash('sha256').update(m[1]).digest('base64')}'`);
+    if (inline.length) res.setHeader('Content-Security-Policy', `default-src 'self'; script-src 'self' ${inline.join(' ')} https://utt.impactcdn.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'`);
+    res.end(html);
   });
   web.use('/cloud', express.static(path.join(__dirname, '..', 'cloud-web'), { index: 'index.html', maxAge: 0 }));
 
@@ -288,7 +292,9 @@ function createCloud(opts = {}) {
     if (opts.addon && opts.addon.cloud && opts.addon.cloud({ req, res, path: p, exists, load, opts })) return;
     const mi = p.match(/^\/mail\/inbound\/([^/]{1,200})$/);
     if (mi && req.method === 'POST') { let s = ''; try { s = decodeURIComponent(mi[1]); } catch { /* bad address */ } return inboundMail(req, res, s); }
-    if (p === '/' && !exists(cookies(req)[WS_COOKIE])) return redirect(res, '/cloud/');
+    // The bare address shows the start page itself (200, not a redirect), so site checks that read only
+    // this one response, such as an affiliate network's verification tag, find what the start page holds.
+    if (p === '/' && !exists(cookies(req)[WS_COOKIE])) { req.url = '/cloud/' + u.search; return web(req, res); }
     if (p === '/w' || p === '/w/') return redirect(res, '/cloud/', wsCookie('', 0));
     if (p === '/cloud/create' && req.method === 'POST') {
       if (req.headers['x-nexa-csrf'] !== '1') { res.writeHead(403, { 'Content-Type': 'application/json' }); return res.end('{"error":"Missing request header."}'); }
