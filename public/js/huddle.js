@@ -344,14 +344,17 @@
       C = { cid, label, stream, ice, peers: new Map(), guests: new Set(), muted: false, video: !!video, screen: null, offs: [] };
       const grid = h('div', { class: 'call-grid' });
       const btn = (ic, title, fn, cls = '') => h('button', { class: 'btn ' + cls, title, 'aria-label': title, onclick: fn }, icon(ic, 18));
-      const micB = btn('mic', 'Mute', () => this.toggleMic()), camB = btn('video', 'Camera', () => this.toggleCam()), shareB = btn('screen', 'Share screen', () => this.toggleScreen());
+      const micB = btn('mic', 'Mute', () => this.toggleMic()), camB = btn('video', 'Camera', () => this.toggleCam()), shareB = h('button', { class: 'btn share-screen', title: 'Share your screen, a window or a tab with everyone in the call', 'aria-label': 'Share screen', 'aria-pressed': 'false', onclick: () => this.toggleScreen() }, icon('screen', 18), C.shareL = h('span', {}, 'Share screen'));
+      // phones and some browsers can't share a screen: say so instead of hiding the button
+      const canShare = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+      if (!canShare) { shareB.classList.add('off'); shareB.title = 'Sharing your screen works from Nexa in a computer browser'; }
       C.el = h('div', { class: 'call' }, h('div', { class: 'row', style: { color: '#fff', padding: '10px 16px' } }, h('b', {}, label), h('span', { class: 'muted small', 'data-count': '' }), h('span', { class: 'grow' }),
         h('button', { class: 'btn ghost sm', style: { color: '#fff' }, onclick: () => C.el.classList.toggle('mini') }, 'Minimize')), grid,
-        h('div', { class: 'call-bar' }, micB, camB, navigator.mediaDevices.getDisplayMedia ? shareB : null, btn('hand', 'Raise hand', () => { C.hand = !C.hand; this.state(); toast(C.hand ? 'Hand raised' : 'Hand lowered'); }),
+        h('div', { class: 'call-bar' }, micB, camB, shareB, btn('hand', 'Raise hand', () => { C.hand = !C.hand; this.state(); toast(C.hand ? 'Hand raised' : 'Hand lowered'); }),
           window.MediaRecorder && navigator.mediaDevices.getDisplayMedia ? (C.recB = h('button', { class: 'btn', title: Nexa.pro.isPro() ? 'Record this call' : 'Recording calls is part of Pro', 'aria-label': 'Record', onclick: () => this.toggleRecord() }, icon('play', 18), 'Record')) : null,
           (C.notesB = h('button', { class: 'btn', title: 'Take call notes', 'aria-label': 'Call notes', onclick: () => this.toggleNotes() }, icon('edit', 18), 'Notes')),
           (C.chatB = h('button', { class: 'btn chat-btn', title: 'Chat with everyone in this call', 'aria-label': 'Chat', 'aria-expanded': 'false', onclick: () => { C.el.classList.remove('mini'); C.chat.toggle(); } }, icon('chat', 18), 'Chat', C.chatN = h('span', { class: 'chat-n', hidden: true }))),
-          h('button', { class: 'btn invite', title: 'Email an invite to this call', onclick: () => this.invite(cid) }, icon('share', 18), 'Share'), h('button', { class: 'btn leave', onclick: () => this.leave() }, icon('phone', 18), 'Leave')));
+          h('button', { class: 'btn invite', title: 'Email an invite to this call', 'aria-label': 'Invite', onclick: () => this.invite(cid) }, icon('share', 18), 'Invite'), h('button', { class: 'btn leave', onclick: () => this.leave() }, icon('phone', 18), 'Leave')));
       C.el.querySelector('.row').insertBefore(C.clockEl = h('span', { class: 'muted small', style: { marginLeft: '8px' } }), C.el.querySelector('.row .grow'));
       C.el.querySelector('.row').insertBefore(C.recEl = h('span', { class: 'pill', hidden: true, style: { marginLeft: '8px', background: '#e5484d', color: '#fff' } }), C.el.querySelector('.row .grow'));
       C.notesBar = h('div', { class: 'notes-bar', hidden: true, role: 'status' });
@@ -790,11 +793,16 @@
     },
     async toggleScreen() {
       if (C.screen) return this.stopScreen();
-      try { C.screen = await navigator.mediaDevices.getDisplayMedia({ video: true }); } catch { return; }
+      if (!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia)) return toast('Sharing your screen works from Nexa in a computer browser. This browser can\'t share one.', 'bad');
+      try { C.screen = await navigator.mediaDevices.getDisplayMedia({ video: true }); } catch (err) {
+        if (err && err.name === 'NotAllowedError' && /system|permission/i.test(err.message || '')) toast('Your computer blocked screen sharing. Allow your browser to record the screen in your system settings, then try again.', 'bad');
+        return; // otherwise the person closed the picker
+      }
       const st = C.screen.getVideoTracks()[0];
       for (const p of C.peers.values()) { const s = p.pc.getSenders().find((x) => x.track && x.track.kind === 'video'); if (s) s.replaceTrack(st); else p.pc.addTrack(st, C.stream); }
       st.onended = () => this.stopScreen();
-      C.shareB.classList.add('on');
+      C.shareB.classList.add('on'); C.shareB.setAttribute('aria-pressed', 'true'); C.shareL.textContent = 'Stop sharing';
+      toast('Everyone in the call can see what you share.');
       this.tile('me', 'You (sharing)', new MediaStream([st, ...C.stream.getAudioTracks()]), true).querySelector('video').style.transform = '';
     },
     stopScreen() {
@@ -802,7 +810,7 @@
       C.screen.getTracks().forEach((t) => t.stop()); C.screen = null;
       const cam = C.stream.getVideoTracks()[0];
       for (const p of C.peers.values()) { const s = p.pc.getSenders().find((x) => x.track && x.track.kind === 'video'); if (s) s.replaceTrack(cam || null); }
-      C.shareB.classList.remove('on');
+      C.shareB.classList.remove('on'); C.shareB.setAttribute('aria-pressed', 'false'); C.shareL.textContent = 'Share screen';
       this.tile('me', 'You', C.stream, true);
     },
     // Every step runs even when one before it fails, and the call is always cleared at the end, so a

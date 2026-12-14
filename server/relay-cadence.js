@@ -355,7 +355,7 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
     const url = String(v.url || '').slice(0, 500);
     const base = siteUrl(req) + linkBase + '/call/';
     const token = url.startsWith(base) ? url.slice(base.length) : '';
-    if (!/^[A-Za-z0-9_-]{30,64}$/.test(token)) throw new HttpError(400, 'The invite\'s call link isn\'t right. Remove the invite, then press Share in the call again.');
+    if (!/^[A-Za-z0-9_-]{30,64}$/.test(token)) throw new HttpError(400, 'The invite\'s call link isn\'t right. Remove the invite, then press Invite in the call again.');
     const start = +v.start_at, end = +v.end_at;
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || end - start > DAY) throw new HttpError(400, 'The invite needs an end time after its start time, on the same day.');
     const out = { channel_id: String(v.channel_id || '').slice(0, 64), url, title: plainText(v.title, 200).trim() || `Video call with ${req.user.name}`,
@@ -363,7 +363,7 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
     if (!strict) return out;
     const L = huddle.links;
     const cid = L && L.linkChannel ? L.linkChannel(token) : null;
-    if (!cid || cid !== out.channel_id) throw new HttpError(400, 'The call link in this invite has ended. Remove the invite, then press Share in the call again.');
+    if (!cid || cid !== out.channel_id) throw new HttpError(400, 'The call link in this invite has ended. Remove the invite, then press Invite in the call again.');
     if (!isMember(cid, req.user.id)) throw new HttpError(403, 'You are not in this call\'s channel any more, so you can\'t invite people to it.');
     if (out.event_id) {
       const e = callEvent(cid, req.user.id);
