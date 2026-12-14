@@ -547,9 +547,9 @@
           homeCard('cadence', 'Coming up', ['#/cadence', 'Calendar'], soon),
           apps,
           homeCard('huddle', 'Conversations', ['#/huddle', 'Huddle'], chats),
-          ['owner', 'admin'].includes(u.role) ? h('section', { class: 'card' }, h('h3', {}, icon('people', 16), 'Bring your team'),
-            h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Anyone with your team link can make an account in seconds.'),
-            h('a', { class: 'btn', href: '#/people' }, icon('link', 16), 'Get the team link')) : null)),
+          ['owner', 'admin'].includes(u.role) ? h('section', { class: 'card' }, h('h3', {}, icon('people', 16), 'Bring your crew'),
+            h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Anyone with your join link can make an account in seconds.'),
+            h('a', { class: 'btn', href: '#/people' }, icon('link', 16), 'Get the join link')) : null)),
       h('footer', { class: 'home-foot muted small' }, `Astute Nexa ${Nexa.state.version || ''} · Free software under AGPL-3.0`,
         Nexa.state.sourceUrl ? [' · ', h('a', { href: Nexa.state.sourceUrl, target: '_blank', rel: 'noopener' }, 'Source code')] : null,
         Nexa.state.cloud ? [' · ', h('a', { href: '/w/' }, 'Switch workspace'), ' · ', h('a', { href: '/cloud/privacy.html', target: '_blank', rel: 'noopener' }, 'Privacy'), ' · ', h('a', { href: '/cloud/terms.html', target: '_blank', rel: 'noopener' }, 'Terms')] : null));
@@ -627,15 +627,15 @@
         const linkInput = h('input', { class: 'input', readonly: true, value: link });
         const toggle = h('input', { type: 'checkbox', checked: s.join_enabled, disabled: me.role !== 'owner' });
         const domain = h('input', { class: 'input', placeholder: 'Any email (or type company.com)', value: s.join_domain, disabled: me.role !== 'owner' });
-        toggle.addEventListener('change', async () => { try { await api.patch('/api/settings', { join_enabled: toggle.checked }); toast(toggle.checked ? 'Team link is on' : 'Team link is off'); } catch (e) { fail(e); toggle.checked = !toggle.checked; } });
+        toggle.addEventListener('change', async () => { try { await api.patch('/api/settings', { join_enabled: toggle.checked }); toast(toggle.checked ? 'Join link is on' : 'Join link is off'); } catch (e) { fail(e); toggle.checked = !toggle.checked; } });
         domain.addEventListener('change', async () => { try { await api.patch('/api/settings', { join_domain: domain.value }); toast('Saved'); } catch (e) { fail(e); } });
         wrap.append(h('section', { class: 'card', style: { marginBottom: '18px' } },
-          h('h3', {}, icon('link', 16), 'Team link', h('span', { class: 'grow' }), h('label', { class: 'check small' }, toggle, 'On')),
+          h('h3', {}, icon('link', 16), 'Join link', h('span', { class: 'grow' }), h('label', { class: 'check small' }, toggle, 'On')),
           h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Share this link in an email or chat. Anyone who opens it can make a member account with their name, email and a password.'),
           h('div', { class: 'copy-box' }, linkInput, h('button', { class: 'btn', onclick: () => copyText(link) }, icon('copy', 16), 'Copy'),
             h('a', { class: 'btn', title: 'Open your own mail app with the link filled in', href: mailLink('', `Join ${Nexa.state.workspace} on Astute Nexa`, `Hi,\n\nJoin ${Nexa.state.workspace} on Astute Nexa for our docs, chat, video calls, mail and calendar. Make your account here:\n\n${link}\n`) }, icon('relay', 16), 'Email it'),
             me.role === 'owner' ? h('button', { class: 'btn', title: 'Make a new link and turn off the old one', onclick: async () => {
-              if (!(await confirmBox('Make a new team link?', 'The old link will stop working right away.', 'Make new link'))) return;
+              if (!(await confirmBox('Make a new join link?', 'The old link will stop working right away.', 'Make new link'))) return;
               await api.patch('/api/settings', { new_join_link: true }); people();
             } }, 'Reset') : null),
           h('label', { class: 'field', style: { marginTop: '12px' } }, 'Only allow emails at this domain', domain),
@@ -835,7 +835,7 @@
   }
   function invite(done) {
     const email = h('input', { class: 'input', type: 'email', required: true, placeholder: 'name@company.com' });
-    const role = h('select', { class: 'select' }, h('option', { value: 'member' }, 'Member: full access to team chat and shared files'), h('option', { value: 'guest' }, 'Guest: only what is shared with them'), Nexa.state.user.role === 'owner' ? h('option', { value: 'admin' }, 'Admin: can manage people') : null);
+    const role = h('select', { class: 'select' }, h('option', { value: 'member' }, 'Member: full access to crew chat and shared files'), h('option', { value: 'guest' }, 'Guest: only what is shared with them'), Nexa.state.user.role === 'owner' ? h('option', { value: 'admin' }, 'Admin: can manage people') : null);
     const cost = h('p', { class: 'muted small', style: { margin: 0 } });
     let billing = null;
     const showCost = () => { cost.textContent = seatNote(billing, role.value); };

@@ -78,7 +78,7 @@ Relay can send to and receive from any email address, on every plan, with free s
 
 1. Open Nexa. The first person to arrive sets up the workspace: your name, email and a password. That makes you the owner.
 2. Leave **Add a sample doc, budget and deck** ticked if you want something to look around in.
-3. Go to **People**, copy the **team link** and send it to your team. Anyone with the link makes an account in seconds. You can limit it to your email domain or turn it off.
+3. Go to **People**, copy the **join link** and send it to your crew. Anyone with the link makes an account in seconds. You can limit it to your email domain or turn it off.
 4. Still on **People**, group people into **crews**, such as Design or Night shift. Each crew gets a color tag next to its people's names, an `@handle` that reaches all of them in Huddle and Relay, a room in Huddle that is always open to drop into, and an invite link the owner can share, turn off or reset. A crew link only ever makes someone a member.
 5. Or invite someone by email from **People**. Invites can make them a member, an admin or a guest.
 

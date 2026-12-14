@@ -35,7 +35,7 @@
         c.disabled ? stat(c.disabled, 'turned off') : null, ov.invites.length ? stat(ov.invites.length, ov.invites.length === 1 ? 'invite waiting' : 'invites waiting') : null));
 
     wrap.append(await peopleCard(me), await twoStepCard(), invitesCard(ov, me), permissionsCard(ov), ...(await Promise.resolve(Nexa.pro.adminCards ? Nexa.pro.adminCards(me) : []).catch(() => [])), await claudeCard(me),
-      h('p', { class: 'muted small', style: { marginTop: '18px' } }, 'The team link, public file links, plan and the activity log are on ',
+      h('p', { class: 'muted small', style: { marginTop: '18px' } }, 'The join link, public file links, plan and the activity log are on ',
         h('a', { href: '#/people' }, 'People'), '. Every change here is written to the activity log.'));
   }
 

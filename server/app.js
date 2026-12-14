@@ -832,10 +832,10 @@ function createServer(opts = {}) {
     res.json({ ok: true });
   });
   app.get('/api/join/:token', (req, res) => {
-    if (!joinAllowed(req.params.token)) return res.status(404).json({ error: 'This team link is not valid any more. Ask your admin for a new one.' });
+    if (!joinAllowed(req.params.token)) return res.status(404).json({ error: 'This join link is not valid any more. Ask your admin for a new one.' });
     res.json({ workspace: workspaceName(), domain: getMeta('join_domain') || '' });
   });
-  // a new account made from a link an owner shared: always a member, never an admin. Used by the team link and by
+  // a new account made from a link an owner shared: always a member, never an admin. Used by the join link and by
   // each crew's invite link (server/crews.js), which also puts the person straight into that crew.
   function signUpByLink(req, res, { valid, gone, auditAs, after }) {
     const key = 'join|' + (req.ip || '');
@@ -864,7 +864,7 @@ function createServer(opts = {}) {
     return uid;
   }
   app.post('/api/join/:token', wrap(async (req, res) => {
-    signUpByLink(req, res, { valid: () => joinAllowed(req.params.token), gone: 'This team link is not valid any more. Ask your admin for a new one.', auditAs: 'user.joined_by_link' });
+    signUpByLink(req, res, { valid: () => joinAllowed(req.params.token), gone: 'This join link is not valid any more. Ask your admin for a new one.', auditAs: 'user.joined_by_link' });
     res.status(201).json({ ok: true });
   }));
 
@@ -942,7 +942,7 @@ function createServer(opts = {}) {
       uid = A.id('u');
       tx(() => {
         if (userCount() > 0) throw new HttpError(409, 'This workspace is already set up.');
-        run("INSERT OR REPLACE INTO meta (k, v) VALUES ('workspace', ?)", plainText(setup.workspace || (nm.split(/\s+/)[0] + '’s team'), 80));
+        run("INSERT OR REPLACE INTO meta (k, v) VALUES ('workspace', ?)", plainText(setup.workspace || (nm.split(/\s+/)[0] + '’s crew'), 80));
         run('INSERT INTO users (id, email, name, pass_hash, role, created_at, email_checked) VALUES (?,?,?,?,?,?,1)', uid, email, nm, A.SSO_ONLY, 'owner', Date.now());
         run("INSERT OR REPLACE INTO meta (k, v) VALUES ('join_token', ?)", require('node:crypto').randomBytes(18).toString('base64url'));
         run("INSERT OR REPLACE INTO meta (k, v) VALUES ('join_enabled', '1')");
@@ -978,7 +978,7 @@ function createServer(opts = {}) {
         });
         fake.user = { id: uid }; audit(fake, 'user.joined', uid, { via: 'sso' });
       } else if (join) {
-        if (!joinAllowed(String(join))) throw new HttpError(404, 'This team link is not valid any more. Ask your admin for a new one.');
+        if (!joinAllowed(String(join))) throw new HttpError(404, 'This join link is not valid any more. Ask your admin for a new one.');
         const domain = getMeta('join_domain');
         if (domain && !email.toLowerCase().endsWith('@' + domain)) throw bad(`Use your @${domain} account to join this workspace.`);
         uid = A.id('u');
@@ -988,7 +988,7 @@ function createServer(opts = {}) {
         });
         fake.user = { id: uid }; audit(fake, 'user.joined_by_link', uid, { via: 'sso' });
       } else {
-        throw new HttpError(404, 'No account in this workspace uses that email. Ask an admin for an invite or the team link.');
+        throw new HttpError(404, 'No account in this workspace uses that email. Ask an admin for an invite or the join link.');
       }
     }
     // two-step sign-in is on: Google or Apple counts as the password, and the code or the phone's yes still comes next
