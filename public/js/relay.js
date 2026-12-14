@@ -158,7 +158,7 @@
   async function editDraft(t) {
     const r = await api.get('/api/mail/threads/' + t.thread_id);
     const d = r.messages[r.messages.length - 1];
-    compose({ to: d.to, cc: d.cc, subject: d.subject === '(no subject)' ? '' : d.subject, body_html: d.body_html, attachments: d.attachments, draft_id: d.id });
+    compose({ to: d.to, cc: d.cc, subject: d.subject === '(no subject)' ? '' : d.subject, body_html: d.body_html, attachments: d.attachments, draft_id: d.id, invite: d.invite });
   }
 
   // An address box that suggests teammates as you type.
@@ -185,6 +185,12 @@
     return { el: wrap, value: () => inp.value.split(/[,;]/).map((s) => s.trim()).filter(Boolean), input: inp };
   }
 
+  // when a call invite is for, on this device's clock
+  function inviteWhen(v) {
+    if (v.now) return `Now, ${fmtTime(v.start_at)} to ${fmtTime(v.end_at)}`;
+    return `${fmtDate(v.start_at)}, ${fmtTime(v.start_at)} to ${fmtTime(v.end_at)}`;
+  }
+
   function compose(init = {}) {
     const to = addrInput(init.to, 'name@company.com'), cc = addrInput(init.cc, 'Cc'), bcc = addrInput(init.bcc, 'Bcc');
     const ccRow = h('label', { class: 'field' + (init.cc && init.cc.length ? '' : ' hidden') }, 'Cc', cc.el);
@@ -195,6 +201,20 @@
     const attBox = h('div', { class: 'row', style: { flexWrap: 'wrap' } });
     const drawAtts = () => { clear(attBox); for (const f of atts) attBox.append(h('span', { class: 'file-chip' }, fileIcon(f), f.title, h('button', { class: 'btn ghost icon sm', type: 'button', 'aria-label': 'Remove attachment', onclick: () => { atts = atts.filter((x) => x !== f); drawAtts(); } }, icon('close', 13)))); };
     drawAtts();
+    // A Cadence invite for a Huddle call (Share in a call). It goes with the mail when it's sent.
+    let invite = init.invite || null;
+    const inviteBox = h('div');
+    const drawInvite = () => {
+      clear(inviteBox);
+      if (!invite) return;
+      const url = invite.url;
+      inviteBox.append(h('div', { class: 'file-chip', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+        icon('cadence', 16),
+        h('div', { style: { flex: '1', minWidth: '160px' } }, h('b', {}, 'Cadence invite: ' + invite.title), h('div', { class: 'muted small' }, inviteWhen(invite))),
+        h('button', { class: 'btn ghost sm', type: 'button', title: 'Copy the call link instead of emailing it', onclick: () => Nexa.copyText(url) }, icon('copy', 14), 'Copy link'),
+        navigator.share ? h('button', { class: 'btn ghost sm', type: 'button', title: 'Share the call link another way', onclick: () => navigator.share({ title: invite.title, text: 'Tap to join my video call:', url }).catch(() => {}) }, icon('share', 14), 'Share…') : null,
+        h('button', { class: 'btn ghost icon sm', type: 'button', 'aria-label': 'Remove the invite', title: 'Send the email without the invite', onclick: () => { invite = null; drawInvite(); autosave(); } }, icon('close', 13))));
+    };
     const ex = (c, v) => (e) => { e.preventDefault(); document.execCommand(c, false, v); body.focus(); };
     // where the cursor is in the message, so a button that waits on the server can still insert there
     const keepCaret = () => { const s = getSelection(); return s.rangeCount && body.contains(s.anchorNode) ? s.getRangeAt(0).cloneRange() : null; };
@@ -242,13 +262,14 @@
       });
     };
     let draftId = init.draft_id || null, sent = false;
-    const payload = (draft) => ({ to: to.value(), cc: cc.value(), bcc: bcc.value(), subject: subject.value, body_html: body.innerHTML, attachments: atts.map((f) => f.id), reply_to: init.reply_to, draft, draft_id: draftId });
+    const payload = (draft) => ({ to: to.value(), cc: cc.value(), bcc: bcc.value(), subject: subject.value, body_html: body.innerHTML, attachments: atts.map((f) => f.id), reply_to: init.reply_to, draft, draft_id: draftId, ...(invite ? { invite } : {}) });
     const hasContent = () => to.value().length || subject.value.trim() || body.innerText.trim();
     const saveDraft = async () => { if (sent || !hasContent()) return; try { const r = await api.post('/api/mail', payload(true)); draftId = r.id; } catch { /* drafts are best effort */ } };
     const autosave = Nexa.debounce(saveDraft, 2500);
     [subject, body, to.input].forEach((el) => el.addEventListener('input', autosave));
+    drawInvite();
     modal({ title: init.reply_to ? 'Reply' : 'New email', wide: true,
-      body: [h('label', { class: 'field' }, 'To', to.el), ccRow, bccRow, h('label', { class: 'field' }, 'Subject', subject), bar, body, attBox],
+      body: [h('label', { class: 'field' }, 'To', to.el), ccRow, bccRow, h('label', { class: 'field' }, 'Subject', subject), inviteBox, bar, body, attBox],
       onClose: () => { autosave.cancel(); if (!sent && hasContent()) saveDraft().then(() => { toast('Saved to Drafts'); if (R && R.folder === 'drafts') load(); }); },
       actions: [
         draftId ? { label: 'Discard draft', kind: 'danger', onClick: async () => { sent = true; await api.del('/api/mail/' + draftId).catch(() => {}); if (R) load(); } } : null,
@@ -274,6 +295,7 @@
     if (r.emailed && r.emailed.length) parts.push(`Emailed ${r.emailed.join(', ')}.`);
     if (r.inside && r.inside.length) parts.push(`${r.inside.join(', ')} ${r.inside.length === 1 ? 'is' : 'are'} in this workspace, so ${r.inside.length === 1 ? 'it' : 'they'} got it in Relay, not by email.`);
     if (r.not_attached && r.not_attached.length) parts.push(`Outside people got it without ${r.not_attached.join(', ')}, since only Vault uploads up to 10 MB go along.`);
+    if (r.invite) parts.push(r.invite.via ? `The invite is on your Cadence calendar, and your ${r.invite.via} calendar sends it to outside guests.` : 'The invite is on your Cadence calendar and theirs.');
     return parts.length ? 'Sent. ' + parts.join(' ') : 'Sent';
   }
 
