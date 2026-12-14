@@ -38,6 +38,8 @@
 //                              { type: 'mail.state' | 'mail.deleted' | 'event.saved' | 'event.deleted' | 'event.rsvp', ... };
 //                              attachApps gets relay (importMail, setMailState, removeMail, upsertEvent, deleteEvent, ...) to file
 //                              what it brings in (see server/relay-cadence.js)
+//   aiReady()                  true when the add-on can answer writing help for this workspace (for example with the
+//                              workspace's own AI key), so the AI buttons in Write, Grid and Relay turn on
 //   applyBilling(change)       a plan change for this workspace; true when something changed
 //   gate(req)                  a reason to hold this request until the owner picks a paid plan (answered 402
 //                              with plan_needed: true), or null; planNeeded() is true while the workspace waits
@@ -49,6 +51,9 @@
 // Nexa.pro.mailTools({ messages, last, reload }) when it exists, and shows the node it returns above a conversation.
 // Write, Grid and Deck call Nexa.pro.editorTools({ file, appId, canEdit, save, insert, showBanner, reload }) when it
 // exists, and show the node it returns in the editor's header; insert(html) puts HTML at the cursor (Write only).
+// Write, Grid and Relay call Nexa.pro.aiPanel({ tasks, getText(task), onInsert(text, replace), at }) for writing help: Write with
+// write, rewrite, summarize and ask; Grid with sheet and ask, at being the cell the answer goes in; Relay with reply, write
+// and rewrite, where getText('reply') is the conversation being answered.
 // Vault calls Nexa.pro.vaultTabs() when it exists, and adds each { name, icon, href } it returns after its own tabs.
 // Relay and Cadence call Nexa.pro.accountsPanel({ app: 'relay' | 'cadence', reload }) when it exists, and show the node it
 // returns at the foot of their sidebar (connecting a mail or calendar account).

@@ -755,7 +755,7 @@ function createServer(opts = {}) {
   plan = createPlan({ getMeta, setMeta, enforced: opts.requirePlan ?? (addon ? !!(opts.cloud || opts.billing) : true),
     limits: { ...limitsFromEnv(), ...(addon && addon.limitsFromEnv ? addon.limitsFromEnv() : {}), ...(opts.planLimits || {}) },
     proFeatures: (addon && addon.proFeatures) || [],
-    aiReady: !!(opts.ai && (opts.ai.apiKey || opts.ai.client)), enterprise: () => !!(hooks.enterpriseReady && hooks.enterpriseReady()) });
+    aiReady: () => !!(opts.ai && (opts.ai.apiKey || opts.ai.client)) || !!(hooks.aiReady && hooks.aiReady()), enterprise: () => !!(hooks.enterpriseReady && hooks.enterpriseReady()) });
   brand = () => {
     if (!plan.isPro()) return null;
     const logo = getMeta('brand_logo') || null, color = getMeta('brand_color') || null;

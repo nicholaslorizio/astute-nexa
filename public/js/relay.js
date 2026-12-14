@@ -84,6 +84,7 @@
     let r;
     try { r = await api.get('/api/mail/threads/' + tid); } catch (e) { return fail(e); }
     const msgs = r.messages; const last = msgs[msgs.length - 1];
+    R.thread = msgs;
     const me = Nexa.state.user;
     const act = (ic, label, fn) => h('button', { class: 'btn ghost sm', title: label, onclick: fn }, icon(ic, 15), label);
     // an add-on can add its own tools for this conversation, such as filing it somewhere
@@ -94,6 +95,7 @@
       h('div', { class: 'row', style: { marginBottom: '8px', flexWrap: 'wrap' } },
         h('button', { class: 'btn ghost icon sm r-back', 'aria-label': 'Back to the list', onclick: () => { R.open = null; $$('.item.on', R.list).forEach((i) => i.classList.remove('on')); load(); } }, icon('back', 18)),
         act('reply', 'Reply', () => reply(last, false)), act('reply', 'Reply all', () => reply(last, true)), act('send', 'Forward', () => forward(last)),
+        act('sparkle', 'Reply with AI', () => reply(last, last.to.length + last.cc.length > 1, true)),
         h('span', { class: 'grow' }),
         act('star', last.starred ? 'Unstar' : 'Star', async () => { await api.patch('/api/mail/' + last.id, { starred: !last.starred }).catch(fail); openThread(tid); load(); }),
         R.folder !== 'archive' && !R.folder.startsWith('label:') ? act('archive', 'Archive', () => move(last, 'archive')) : act('inbox', 'Move to inbox', () => move(last, 'inbox')),
@@ -136,11 +138,21 @@
 
   const quote = (m) => `<p><br></p><p>On ${escapeHtml(new Date(m.created_at).toLocaleString())}, ${escapeHtml(m.from_name)} wrote:</p><blockquote>${m.body_html}</blockquote>`;
   const re = (s) => (/^re:/i.test(s) ? s : 'Re: ' + s);
-  function reply(m, all) {
+  function reply(m, all, ai) {
     const me = Nexa.state.user.email;
     const to = m.mine || m.from_addr === me ? m.to : [m.from_addr];
     const cc = all ? [...m.to, ...m.cc].filter((a) => a !== me && !to.includes(a)) : [];
-    compose({ to, cc, subject: re(m.subject), body_html: quote(m), reply_to: m.id });
+    compose({ to, cc, subject: re(m.subject), body_html: quote(m), reply_to: m.id, context: threadText(R && R.thread), ai });
+  }
+  // The conversation as plain text, newest last, for Nexa AI to answer. It is only read to draft a reply.
+  function threadText(msgs) {
+    if (!msgs || !msgs.length) return '';
+    return msgs.slice(-8).map((m) => {
+      const t = document.createElement('template'); t.innerHTML = m.body_html || '';
+      t.content.querySelectorAll('blockquote').forEach((q) => q.remove()); // earlier messages quoted again
+      const text = (t.content.textContent || '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n\n').trim().slice(0, 6000);
+      return `From: ${m.from_name} <${m.from_addr}>\nSent: ${new Date(m.created_at).toLocaleString()}\nSubject: ${m.subject}\n\n${text}`;
+    }).join('\n\n---\n\n');
   }
   function forward(m) { compose({ subject: /^fwd:/i.test(m.subject) ? m.subject : 'Fwd: ' + m.subject, body_html: `<p><br></p><p>Forwarded message from ${escapeHtml(m.from_name)} &lt;${escapeHtml(m.from_addr)}&gt;:</p><blockquote>${m.body_html}</blockquote>`, attachments: m.attachments }); }
   async function editDraft(t) {
@@ -197,6 +209,7 @@
     const bar = h('div', { class: 'row', style: { gap: '2px', flexWrap: 'wrap' } },
       tool('bold', 'Bold', ex('bold')), tool('italic', 'Italic', ex('italic')), tool('underline', 'Underline', ex('underline')), tool('list', 'Bullets', ex('insertUnorderedList')), tool('olist', 'Numbers', ex('insertOrderedList')),
       tool('link', 'Link', async (e) => { e.preventDefault(); const u = await Nexa.promptBox('Add a link', 'Web address', 'https://'); if (u && /^(https?:|mailto:)/i.test(u)) { body.focus(); document.execCommand('createLink', false, u); } }),
+      tool('sparkle', init.context ? 'Write the reply with Nexa AI' : 'Write with Nexa AI', () => aiWrite()),
       tool('smile', 'Emoji', (e) => Nexa.emojiPicker(e.currentTarget, (em) => { insertAtCaret(escapeHtml(em)); })),
       tool('video', 'Add a Huddle call link', async () => {
         if (Nexa.state.onlineCalls) return Nexa.call.online();
@@ -212,6 +225,22 @@
       ])),
       h('span', { class: 'grow' }),
       h('button', { class: 'btn ghost sm', type: 'button', onclick: (e) => { ccRow.classList.remove('hidden'); bccRow.classList.remove('hidden'); e.currentTarget.remove(); } }, 'Cc / Bcc'));
+    // Nexa AI (Pro) writes or rewrites text into this message. It only fills the message in: sending is always the person's own press.
+    const selText = () => { const s = getSelection(); return s.rangeCount && body.contains(s.anchorNode) ? s.toString() : ''; };
+    const aiWrite = () => {
+      const at = keepCaret();
+      Nexa.pro.aiPanel({
+        tasks: init.context ? ['reply', 'write', 'rewrite'] : ['write', 'rewrite'],
+        getText: (task) => (task === 'reply' ? init.context : task === 'rewrite' ? selText() || body.innerText : body.innerText),
+        onInsert: (text, replace) => {
+          let rg = at;
+          if (rg && !replace) { rg = rg.cloneRange(); rg.collapse(false); }
+          if (!rg) { rg = document.createRange(); rg.setStart(body, 0); rg.collapse(true); } // a reply goes above the quoted message
+          const html = String(text).split(/\n{2,}/).map((p) => '<p>' + escapeHtml(p).replace(/\n/g, '<br>') + '</p>').join('');
+          insertAtCaret(html, rg);
+        },
+      });
+    };
     let draftId = init.draft_id || null, sent = false;
     const payload = (draft) => ({ to: to.value(), cc: cc.value(), bcc: bcc.value(), subject: subject.value, body_html: body.innerHTML, attachments: atts.map((f) => f.id), reply_to: init.reply_to, draft, draft_id: draftId });
     const hasContent = () => to.value().length || subject.value.trim() || body.innerText.trim();
@@ -234,6 +263,7 @@
         } },
       ].filter(Boolean) });
     setTimeout(() => (to.value().length ? body : to.input).focus(), 50);
+    if (init.ai) setTimeout(aiWrite, 80);
   }
 
   // says where the mail went: by email, inside Nexa, or nowhere but Sent
