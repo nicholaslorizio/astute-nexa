@@ -398,6 +398,26 @@ test('cloud: Google and Apple sign-in, off until switched on', async (t) => {
     assert.equal((await max.get('/api/state')).body.user.name, 'Max M');
   });
 
+  await t.test('with two-step sign-in on, Google opens the code screen instead of signing straight in', async () => {
+    const { totp, STEP_MS } = require('../server/two-step');
+    const max = browser(cloud.base); await max.get('/w/zeta');
+    assert.equal((await google(max, '', { email: 'max@zeta.example' })).status, 302);
+    let s = await max.post('/api/me/two-step/start', {});
+    if (s.body.emailSent) throw new Error('this test expects no outside mail in the cloud stand-in');
+    assert.equal(s.status, 200, JSON.stringify(s.body));
+    const secret = s.body.secret.replace(/\s/g, '');
+    const step = Math.floor(Date.now() / STEP_MS);
+    assert.equal((await max.post('/api/me/two-step/on', { code: totp(secret, step) })).status, 200);
+    const b = browser(cloud.base); await b.get('/w/zeta');
+    const r = await google(b, '', { email: 'max@zeta.example' });
+    assert.equal(r.headers.get('location'), '/#/two-step');
+    s = (await b.get('/api/state')).body;
+    assert.equal(s.user, null);
+    assert.deepEqual(s.twoStepPending, { app: true, phone: false });
+    assert.equal((await b.post('/api/login/two-step', { code: totp(secret, step + 1) })).status, 200);
+    assert.equal((await b.get('/api/state')).body.user.email, 'max@zeta.example');
+  });
+
   await t.test('join with the team link and Apple, which posts back', async () => {
     const settings = (await owner.get('/api/settings')).body;
     const join = settings.join_token || (settings.settings && settings.settings.join_token);

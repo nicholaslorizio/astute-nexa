@@ -7,7 +7,7 @@ const A = require('./auth');
 // what a signed-in person may still reach while they finish a step
 const OPEN = [
   ['GET', /^\/api\/state$/], ['GET', /^\/api\/me$/], ['PATCH', /^\/api\/me$/], ['POST', /^\/api\/logout$/],
-  ['GET', /^\/api\/me\/two-step$/], ['POST', /^\/api\/me\/two-step\/(start|on)$/],
+  ['GET', /^\/api\/me\/two-step$/], ['POST', /^\/api\/me\/two-step\/(start|on|phone)$/],
 ];
 
 function attachSignInRules({ store, auth, audit, HttpError, app, twoStep, ssoRequired }) {

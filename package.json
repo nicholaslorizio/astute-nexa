@@ -22,6 +22,7 @@
     "nodemailer": "^10.6.1",
     "pptxgenjs": "^4.0.1",
     "pst-extractor": "^1.12.0",
+    "qrcode-generator": "^2.0.4",
     "sanitize-html": "^2.18.2",
     "ws": "^8.23.0"
   },
