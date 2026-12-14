@@ -43,6 +43,8 @@ function createBrevoTransport(apiKey, { fetch: doFetch = (...a) => fetch(...a), 
         ...(msg.replyTo ? { replyTo: parseAddress(msg.replyTo) } : {}),
         subject: String(msg.subject || '(no subject)'),
         htmlContent: String(msg.html || '<p></p>'),
+        // a plain-text copy beside the HTML, when the mail has one: spam filters like mail that has both
+        ...(msg.text ? { textContent: String(msg.text) } : {}),
         ...(Object.keys(headers).length ? { headers } : {}),
         ...(atts.length ? { attachment: atts.map((a) => ({ name: a.filename, content: Buffer.from(a.content).toString('base64') })) } : {}),
       };

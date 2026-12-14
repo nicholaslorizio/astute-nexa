@@ -12,6 +12,7 @@ const express = require('express');
 const { createServer } = require('./app');
 const A = require('./auth');
 const { normalizeInbound } = require('./inbound-format');
+const { createSignupCodes } = require('./signup-code');
 
 const WS_COOKIE = 'nexa_ws';
 const SSO_COOKIE = 'nexa_sso';
@@ -67,6 +68,15 @@ function createCloud(opts = {}) {
   const ssoList = publicUrl ? Object.keys(sso) : [];
   const createLimit = A.rateLimiter(opts.createsPerIpPerDay || 3, 24 * 3600 * 1000);
   const ssoLimit = A.rateLimiter(30, 15 * 60 * 1000);
+  // With verifyEmail and a way to send mail, a sign-up with email and password gets a code by email first
+  // (server/signup-code.js). Google and Apple sign-ups already come with a confirmed address.
+  let signupCodes = null;
+  if (opts.verifyEmail && (opts.mailTransport || opts.smtpUrl)) {
+    const transport = opts.mailTransport || require('nodemailer').createTransport(opts.smtpUrl);
+    let host = 'localhost';
+    try { if (publicUrl) host = new URL(publicUrl).hostname; } catch { /* keep localhost */ }
+    signupCodes = createSignupCodes({ transport, from: opts.smtpFrom || 'no-reply@' + host, ...(opts.signupCodes || {}) });
+  }
 
   // A secret for signing the short-lived sign-in cookie, made once and kept with the data.
   const secretFile = path.join(dataDir, 'cloud-secret');
@@ -145,7 +155,7 @@ function createCloud(opts = {}) {
     // the workspace this browser opened last, so the start page can offer to sign back in to it
     const last = cookies(req)[WS_COOKIE];
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ sso: ssoList, full: count() >= maxWorkspaces, workspaceBytes: opts.workspaceQuotaBytes ?? 1024 ** 3, current: exists(last) ? last : null });
+    res.json({ sso: ssoList, full: count() >= maxWorkspaces, workspaceBytes: opts.workspaceQuotaBytes ?? 1024 ** 3, current: exists(last) ? last : null, emailCode: !!signupCodes });
   });
   // Shows a visitor the address the server sees for them (theirs alone), to check the proxy setting.
   web.get('/cloud/ip', (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json({ ip: clientIp(req), proxies: hops }); });
@@ -161,7 +171,11 @@ function createCloud(opts = {}) {
     const origin = publicUrl || (/^[a-z0-9.-]+(:\d{1,5})?$/i.test(host) ? `${secure ? 'https' : 'http'}://${host}` : '');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache');
-    res.end(fs.readFileSync(startFile, 'utf8').replaceAll('{{origin}}', origin));
+    const html = fs.readFileSync(startFile, 'utf8').replaceAll('{{origin}}', origin);
+    // The start page alone runs Impact.com's tracking snippet: allowed by its exact hash, and its loader only from Impact's CDN.
+    const inline = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${crypto.createHash('sha256').update(m[1]).digest('base64')}'`);
+    if (inline.length) res.setHeader('Content-Security-Policy', `default-src 'self'; script-src 'self' ${inline.join(' ')} https://utt.impactcdn.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'`);
+    res.end(html);
   });
   web.use('/cloud', express.static(path.join(__dirname, '..', 'cloud-web'), { index: 'index.html', maxAge: 0 }));
 
@@ -245,7 +259,7 @@ function createCloud(opts = {}) {
       return fail(e.status && e.status < 500 ? e.message : 'Something went wrong on the server.');
     }
     res.setHeader('Set-Cookie', [clear, session, wsCookie(st.name, 365 * 86400)]);
-    res.writeHead(302, { Location: '/#/home' });
+    res.writeHead(302, { Location: t.ssoWaitsOnTwoStep && t.ssoWaitsOnTwoStep(session) ? '/#/two-step' : '/#/home' });
     res.end();
   }
   web.get('/sso/:p/callback', (req, res, next) => callback(req, res).catch(next));
@@ -280,6 +294,53 @@ function createCloud(opts = {}) {
     });
   }
 
+  // ---------- making a workspace with email and password ----------
+  const json = (res, status, obj) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+  // the new workspace's own setup (server/app.js /api/setup) makes the owner and signs them in
+  function setup(req, res, name) {
+    const t = load(name);
+    res.on('finish', () => { if (res.statusCode >= 400) remove(name); });
+    req.url = '/api/setup';
+    req.nexaCloudCreate = true;
+    return t.app(req, res);
+  }
+  function readJson(req, limit = 64 * 1024) {
+    return new Promise((resolve) => {
+      const chunks = []; let size = 0, over = false;
+      req.on('data', (c) => { size += c.length; if (size > limit) over = true; else chunks.push(c); });
+      req.on('end', () => { if (over) return resolve(null); try { const v = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); resolve(v && typeof v === 'object' && !Array.isArray(v) ? v : null); } catch { resolve(null); } });
+      req.on('error', () => resolve(null));
+    });
+  }
+  // First call (no code): checks the details and emails a code. Second call: the same details with the ticket
+  // and the code, and the workspace is made. /cloud/create/resend sends a new code for a ticket.
+  async function createWithCode(req, res, p, name) {
+    const body = await readJson(req);
+    if (!body) return json(res, 400, { error: 'Send the sign-up details as JSON.' });
+    const ip = clientIp(req);
+    try {
+      if (p === '/cloud/create/resend') return json(res, 200, await signupCodes.resend({ ticket: body.ticket, ip }));
+      const why = canCreate(name, ip, false);
+      if (why) return json(res, 400, { error: why });
+      if (body.code === undefined) {
+        if (!A.validEmail(String(body.email || '').trim())) return json(res, 400, { error: 'Enter a valid email.' });
+        const pw = A.passwordProblem(body.password); if (pw) return json(res, 400, { error: pw });
+        if (!body.name || !String(body.name).trim()) return json(res, 400, { error: 'Enter your name.' });
+        const { ticket } = await signupCodes.start({ name, email: body.email, ip });
+        return json(res, 200, { verify: true, ticket, email: String(body.email).trim() });
+      }
+      signupCodes.check({ ticket: body.ticket, name, email: body.email, code: body.code });
+    } catch (e) {
+      return json(res, e.status || 500, { error: e.status ? e.message : 'Something went wrong on the server.' });
+    }
+    const why = canCreate(name, ip);
+    if (why) return json(res, 400, { error: why });
+    // the body is read already: the setup route takes it from here (body-parser skips a finished request)
+    const { ticket, code, ...details } = body; // eslint-disable-line no-unused-vars
+    req.body = details;
+    return setup(req, res, name);
+  }
+
   // ---------- routing between the start page and workspaces ----------
   function handle(req, res) {
     const u = new URL(req.url, 'http://x');
@@ -288,19 +349,19 @@ function createCloud(opts = {}) {
     if (opts.addon && opts.addon.cloud && opts.addon.cloud({ req, res, path: p, exists, load, opts })) return;
     const mi = p.match(/^\/mail\/inbound\/([^/]{1,200})$/);
     if (mi && req.method === 'POST') { let s = ''; try { s = decodeURIComponent(mi[1]); } catch { /* bad address */ } return inboundMail(req, res, s); }
-    if (p === '/' && !exists(cookies(req)[WS_COOKIE])) return redirect(res, '/cloud/');
+    // The bare address shows the start page itself (200, not a redirect), so site checks that read only
+    // this one response, such as an affiliate network's verification tag, find what the start page holds.
+    if (p === '/' && !exists(cookies(req)[WS_COOKIE])) { req.url = '/cloud/' + u.search; return web(req, res); }
     if (p === '/w' || p === '/w/') return redirect(res, '/cloud/', wsCookie('', 0));
-    if (p === '/cloud/create' && req.method === 'POST') {
+    if ((p === '/cloud/create' || p === '/cloud/create/resend') && req.method === 'POST') {
       if (req.headers['x-nexa-csrf'] !== '1') { res.writeHead(403, { 'Content-Type': 'application/json' }); return res.end('{"error":"Missing request header."}'); }
       try { if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) throw 0; } catch { res.writeHead(403, { 'Content-Type': 'application/json' }); return res.end('{"error":"Cross-site request blocked."}'); }
       const name = u.searchParams.get('name') || '';
+      if (signupCodes) { createWithCode(req, res, p, name).catch((e) => { if (!opts.quiet) console.error(e); if (!res.headersSent) json(res, 500, { error: 'Something went wrong on the server.' }); }); return; }
+      if (p !== '/cloud/create') { res.writeHead(404, { 'Content-Type': 'application/json' }); return res.end('{"error":"Not found."}'); }
       const why = canCreate(name, clientIp(req));
       if (why) { res.writeHead(400, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: why })); }
-      const t = load(name);
-      res.on('finish', () => { if (res.statusCode >= 400) remove(name); });
-      req.url = '/api/setup';
-      req.nexaCloudCreate = true;
-      return t.app(req, res);
+      return setup(req, res, name);
     }
     if (p.startsWith('/cloud/') || p === '/cloud' || p.startsWith('/sso/')) return web(req, res);
     // Claude and other MCP clients look for sign-in details here, with the workspace's address after it (RFC 8414 and 9728)

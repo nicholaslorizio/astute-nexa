@@ -2,7 +2,7 @@
 'use strict';
 (function () {
   const { api } = Nexa;
-  const PUBLIC = [/^\/join\/([\w-]+)/, /^\/invite\/([\w-]+)/, /^\/reset\/([\w-]+)/];
+  const PUBLIC = [/^\/join\/([\w-]+)/, /^\/invite\/([\w-]+)/, /^\/reset\/([\w-]+)/, /^\/crew\/([\w-]+)/];
 
   Nexa.boot = async function boot(force) {
     let s;
@@ -27,6 +27,7 @@
     const [, joinTok] = hash.match(PUBLIC[0]) || [];
     const [, inviteTok] = hash.match(PUBLIC[1]) || [];
     const [, resetTok] = hash.match(PUBLIC[2]) || [];
+    const [, crewTok] = hash.match(PUBLIC[3]) || [];
     if (s.setupNeeded) return Nexa.auth.setup();
     // a reset link opens the reset page even when someone else is signed in on this browser
     if (resetTok) { Nexa.rt.close(); return Nexa.auth.reset(resetTok); }
@@ -34,6 +35,9 @@
       Nexa.rt.close();
       if (joinTok) return Nexa.auth.join(joinTok);
       if (inviteTok) return Nexa.auth.invite(inviteTok);
+      // signed in with Google or Apple, and two-step sign-in is on: the phone or the code comes next
+      if (s.twoStepPending) return Nexa.auth.twoStep(null, s.twoStepPending);
+      if (crewTok) return Nexa.crews.joinScreen(crewTok);
       return Nexa.auth.login();
     }
     // a new password or two-step sign-in that an owner or admin asked for comes before anything else
@@ -44,7 +48,13 @@
     if (next && /^(\/w\/[A-Za-z0-9_-]+)?\/oauth\/authorize\?[^#]*$/.test(next)) { location.href = next; return; }
     if (joinTok || inviteTok || hash === '/login') location.hash = '#/home';
     try { Nexa.state.users = (await api.get('/api/users')).users; } catch { Nexa.state.users = [s.user]; }
+    await Nexa.crews.load();
+    // someone who opened a crew's invite link, then signed in instead of making an account, comes back to join it
+    let crewNext = null;
+    try { crewNext = sessionStorage.getItem('nexa_crew'); } catch { /* storage blocked */ }
+    if (crewNext && /^[\w-]+$/.test(crewNext) && !crewTok) location.hash = '#/crew/' + crewNext;
     Nexa.rt.connect();
+    if (Nexa.twoStepWatch) Nexa.twoStepWatch(); // this device answers "Is this you signing in?"
     if (force) document.getElementById('app').textContent = '';
     Nexa.router.resolve();
   };
@@ -52,9 +62,11 @@
   Nexa.Router.add('/home', () => { Nexa.home(); });
   Nexa.Router.add('/people', () => { Nexa.people(); });
   Nexa.Router.add('/login', () => Nexa.router.go('#/home'));
+  Nexa.Router.add('/two-step', () => Nexa.router.go('#/home'));
   Nexa.Router.add('/join/:token', () => Nexa.router.go('#/home'));
   Nexa.Router.add('/invite/:token', () => Nexa.router.go('#/home'));
   Nexa.Router.add('/reset/:token', () => Nexa.router.go('#/home'));
+  Nexa.Router.add('/crew/:token', ({ token }) => { Nexa.crews.joinHere(token); });
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     addEventListener('load', () => navigator.serviceWorker?.register?.('/sw.js')?.catch(() => {}));

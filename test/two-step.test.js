@@ -50,7 +50,7 @@ test('two-step sign-in asks for a code after the password, and each code works o
   const owner = await setupOwner(srv);
   assert.equal((await owner.post('/api/me/two-step/start', { password: 'wrong' })).status, 403);
   const { secret, step, codes } = await turnOn(owner);
-  assert.deepEqual((await owner.get('/api/me/two-step')).body, { on: true, backupLeft: 10, canUse: true });
+  assert.deepEqual((await owner.get('/api/me/two-step')).body, { on: true, app: true, phones: [], backupLeft: 10, canUse: true, password: true, emailConfirm: false });
   // the secret is stored locked
   const row = srv.store.one('SELECT totp_secret FROM users WHERE email = ?', 'olive@test.example');
   assert.match(row.totp_secret, /^g1:/);
@@ -204,4 +204,224 @@ test('without outside mail the login page keeps the ask-your-admin note', async 
   const c = srv.client();
   assert.equal((await c.get('/api/state')).body.forgotByEmail, false);
   assert.equal((await c.post('/api/password/forgot', { email: 'olive@test.example' })).status, 400);
+});
+
+// ---------- a QR code to scan, Google and Apple sign-ins, and approving on a phone ----------
+const { qrDataUrl, deviceName } = require('../server/two-step');
+const sidOf = (setCookie) => String(setCookie).split(';')[0];
+async function asSso(srv, c, email) {
+  srv.store.run("UPDATE users SET pass_hash = 'sso$none' WHERE email = ?", email);
+  c.cookie = sidOf(srv.ssoSignIn({ email, ua: 'test' }));
+}
+
+test('setup shows a QR code an authenticator app can scan, with the text key beside it', async () => {
+  const srv = await startServer();
+  const owner = await setupOwner(srv);
+  const s = await owner.post('/api/me/two-step/start', { password: PW });
+  assert.equal(s.status, 200);
+  assert.match(s.body.qr, /^data:image\/svg\+xml;base64,/);
+  assert.match(Buffer.from(s.body.qr.split(',')[1], 'base64').toString(), /<svg[\s\S]*<\/svg>/);
+  assert.match(s.body.secret, /^[A-Z2-7]{4}( [A-Z2-7]{1,4})+$/);
+  assert.match(qrDataUrl('otpauth://totp/x?secret=AB'), /^data:image\/svg/);
+  assert.equal(deviceName('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1'), 'Safari on iPhone');
+  assert.equal(deviceName('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36'), 'Chrome on Windows');
+  await srv.stop();
+});
+
+test('someone who signs in with Google can turn on two-step sign-in, confirming with an emailed code', async () => {
+  const transport = fakeTransport();
+  const srv = await startServer({ mailTransport: transport, smtpFrom: 'team@x.example', publicUrl: 'https://nexa.test/' });
+  const owner = await setupOwner(srv);
+  await asSso(srv, owner, 'olive@test.example');
+  const info = (await owner.get('/api/me/two-step')).body;
+  assert.equal(info.canUse, true);
+  assert.equal(info.password, false);
+  assert.equal(info.emailConfirm, true);
+  const ask = await owner.post('/api/me/two-step/start', {});
+  assert.equal(ask.status, 200);
+  assert.equal(ask.body.emailSent, true);
+  const mail = transport.sent.at(-1);
+  assert.equal(mail.to, 'olive@test.example');
+  const code = mail.subject.match(/(\d{6})/)[1];
+  const wrong = await owner.post('/api/me/two-step/start', { emailCode: code === '000000' ? '111111' : '000000' });
+  assert.equal(wrong.status, 403);
+  const s = await owner.post('/api/me/two-step/start', { emailCode: code });
+  assert.equal(s.status, 200, JSON.stringify(s.body));
+  assert.ok(s.body.qr);
+  const secret = s.body.secret.replace(/\s/g, '');
+  const on = await owner.post('/api/me/two-step/on', { code: totp(secret, stepNow()) });
+  assert.equal(on.status, 200);
+  assert.equal(on.body.backupCodes.length, 10);
+  // the code works once
+  assert.equal((await owner.post('/api/me/two-step/start', { emailCode: code })).status, 400); // the app is set up already
+  await srv.stop();
+});
+
+test('without outside mail, a Google sign-in from the last 30 minutes confirms it is you', async () => {
+  const srv = await startServer();
+  const owner = await setupOwner(srv);
+  await asSso(srv, owner, 'olive@test.example');
+  assert.equal((await owner.post('/api/me/two-step/start', {})).status, 200);
+  srv.store.run('UPDATE sessions SET created_at = ?', Date.now() - 31 * 60 * 1000);
+  const old = await owner.post('/api/me/two-step/start', {});
+  assert.equal(old.status, 403);
+  assert.match(old.body.error, /sign back in/);
+  await srv.stop();
+});
+
+test('with two-step on, Google sign-in still asks for the code before it signs in', async () => {
+  const srv = await startServer();
+  const owner = await setupOwner(srv);
+  await asSso(srv, owner, 'olive@test.example');
+  const s = await owner.post('/api/me/two-step/start', {});
+  const secret = s.body.secret.replace(/\s/g, '');
+  const step = stepNow();
+  await owner.post('/api/me/two-step/on', { code: totp(secret, step) });
+
+  const pending = srv.ssoSignIn({ email: 'olive@test.example', ua: 'test' });
+  assert.ok(srv.ssoWaitsOnTwoStep(pending));
+  assert.match(pending, /HttpOnly/);
+  const browser = srv.client();
+  browser.cookie = sidOf(pending);
+  const st = (await browser.get('/api/state')).body;
+  assert.equal(st.user, null);
+  assert.deepEqual(st.twoStepPending, { app: true, phone: false });
+  assert.equal((await browser.get('/api/me')).status, 401);
+  const bad = await browser.post('/api/login/two-step', { code: '000000' });
+  assert.equal(bad.status, 401);
+  const r = await browser.post('/api/login/two-step', { code: totp(secret, step + 1) });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.ok(r.headers.getSetCookie().some((c) => /^nexa_sid_2s=;/.test(c)), 'the waiting cookie is cleared');
+  assert.equal((await browser.get('/api/me')).body.user.email, 'olive@test.example');
+  // without two-step, Google signs straight in
+  assert.ok(!srv.ssoWaitsOnTwoStep('nexa_sid=abc; Path=/'));
+  await srv.stop();
+});
+
+test('a phone with Nexa open approves a sign-in when the right number is tapped', async () => {
+  const srv = await startServer();
+  const owner = await setupOwner(srv);
+  // the phone: already signed in, it becomes the way to approve
+  const phone = srv.client();
+  await phone.post('/api/login', { email: 'olive@test.example', password: PW });
+  const add = await phone.post('/api/me/two-step/phone', { password: PW }, { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Version/17.0 Mobile/15E148 Safari/604.1' });
+  assert.equal(add.status, 200, JSON.stringify(add.body));
+  assert.equal(add.body.name, 'Safari on iPhone');
+  assert.equal(add.body.backupCodes.length, 10);
+  const key = add.body.key;
+  const info = (await phone.get('/api/me/two-step')).body;
+  assert.equal(info.on, true);
+  assert.equal(info.app, false);
+  assert.equal(info.phones.length, 1);
+  assert.equal((await owner.get('/api/me')).status, 401, 'turning it on signs other browsers out');
+  assert.equal((await phone.get('/api/me')).status, 200, 'but not the phone that turned it on');
+
+  // a laptop signs in: password, then the phone
+  const laptop = srv.client();
+  const login = await laptop.post('/api/login', { email: 'olive@test.example', password: PW });
+  assert.equal(login.body.twoStep, true);
+  assert.deepEqual(login.body.methods, { app: false, phone: true });
+  const ticket = login.body.ticket;
+  const first = await laptop.post('/api/login/two-step/ask', { ticket });
+  assert.equal(first.status, 200);
+  assert.ok(first.body.number >= 10 && first.body.number <= 99);
+  // the phone sees the question only with its own key
+  assert.deepEqual((await phone.get('/api/me/two-step/asks')).body.asks, []);
+  let asks = (await phone.get('/api/me/two-step/asks', undefined, { 'x-nexa-device': key })).body.asks;
+  assert.equal(asks.length, 1);
+  assert.equal(asks[0].choices.length, 3);
+  assert.ok(asks[0].choices.includes(first.body.number));
+  assert.equal((await laptop.post('/api/login/two-step/wait', { ticket })).body.status, 'waiting');
+  // a wrong number turns it away
+  const wrongPick = asks[0].choices.find((n) => n !== first.body.number);
+  const no = await phone.post('/api/me/two-step/asks/' + asks[0].id, { pick: wrongPick }, { 'x-nexa-device': key });
+  assert.equal(no.body.approved, false);
+  assert.equal((await laptop.post('/api/login/two-step/wait', { ticket })).body.status, 'denied');
+  assert.equal((await laptop.get('/api/me')).status, 401);
+  // asked again, the right number signs the laptop in
+  const again = await laptop.post('/api/login/two-step/ask', { ticket });
+  asks = (await phone.get('/api/me/two-step/asks', undefined, { 'x-nexa-device': key })).body.asks;
+  assert.equal(asks.length, 1);
+  const yes = await phone.post('/api/me/two-step/asks/' + asks[0].id, { pick: again.body.number }, { 'x-nexa-device': key });
+  assert.equal(yes.body.approved, true);
+  const done = await laptop.post('/api/login/two-step/wait', { ticket });
+  assert.equal(done.status, 200);
+  assert.equal(done.body.ok, true);
+  assert.equal((await laptop.get('/api/me')).body.user.email, 'olive@test.example');
+  // the ticket is used up
+  assert.equal((await laptop.post('/api/login/two-step/wait', { ticket })).status, 401);
+  await srv.stop();
+});
+
+test('No on the phone turns a sign-in away, and nobody else can answer for the phone', async () => {
+  const srv = await startServer();
+  const owner = await setupOwner(srv);
+  const max = await addUser(srv, owner, 'max@test.example');
+  const key = (await owner.post('/api/me/two-step/phone', { password: PW })).body.key;
+  const maxKey = (await max.post('/api/me/two-step/phone', { password: PW })).body.key;
+  const laptop = srv.client();
+  const ticket = (await laptop.post('/api/login', { email: 'olive@test.example', password: PW })).body.ticket;
+  const n = (await laptop.post('/api/login/two-step/ask', { ticket })).body.number;
+  // Max's phone sees nothing of Olive's sign-in, and can't answer it
+  assert.deepEqual((await max.get('/api/me/two-step/asks', undefined, { 'x-nexa-device': maxKey })).body.asks, []);
+  // Olive's key in Max's browser doesn't belong to Max
+  assert.equal((await max.get('/api/me/two-step/asks', undefined, { 'x-nexa-device': key })).body.phone, false);
+  const id = (await owner.get('/api/me/two-step/asks', undefined, { 'x-nexa-device': key })).body.asks[0].id;
+  assert.equal((await max.post('/api/me/two-step/asks/' + id, { pick: n }, { 'x-nexa-device': maxKey })).status, 404);
+  const deny = await owner.post('/api/me/two-step/asks/' + id, { deny: true }, { 'x-nexa-device': key });
+  assert.equal(deny.body.approved, false);
+  assert.equal((await laptop.post('/api/login/two-step/wait', { ticket })).body.status, 'denied');
+  // a person with no phone can't be asked
+  assert.equal((await srv.client().post('/api/login/two-step/ask', { ticket: 'nope' })).status, 401);
+  await srv.stop();
+});
+
+test('the phone itself signs back in with its own key, and the last phone can only go with Turn off', async () => {
+  const srv = await startServer();
+  const owner = await setupOwner(srv);
+  const add = (await owner.post('/api/me/two-step/phone', { password: PW })).body;
+  await owner.post('/api/logout');
+  owner.cookie = '';
+  const t1 = (await owner.post('/api/login', { email: 'olive@test.example', password: PW })).body.ticket;
+  assert.equal((await owner.post('/api/login/two-step', { ticket: t1, device: 'x'.repeat(43) })).status, 401);
+  const r = await owner.post('/api/login/two-step', { ticket: t1, device: add.key });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  // the only way left can't be removed by itself
+  const rm = await owner.delete('/api/me/two-step/phone/' + add.id);
+  assert.equal(rm.status, 400);
+  // with an authenticator app as well, it can
+  const s = await owner.post('/api/me/two-step/start', { password: PW });
+  const secret = s.body.secret.replace(/\s/g, '');
+  const on = await owner.post('/api/me/two-step/on', { code: totp(secret, stepNow()) });
+  assert.equal(on.body.backupCodes, null, 'adding the app keeps the backup codes already given');
+  assert.equal((await owner.delete('/api/me/two-step/phone/' + add.id)).status, 200);
+  assert.equal((await owner.get('/api/me/two-step')).body.phones.length, 0);
+  await srv.stop();
+});
+
+test('turning off from the phone needs the password, and clears phones and codes', async () => {
+  const srv = await startServer();
+  const owner = await setupOwner(srv);
+  const key = (await owner.post('/api/me/two-step/phone', { password: PW })).body.key;
+  assert.equal((await owner.post('/api/me/two-step/off', { password: 'wrong' }, { 'x-nexa-device': key })).status, 403);
+  assert.equal((await owner.post('/api/me/two-step/off', { password: PW, code: '123456' })).status, 403);
+  assert.equal((await owner.post('/api/me/two-step/off', { password: PW }, { 'x-nexa-device': key })).status, 200);
+  const info = (await owner.get('/api/me/two-step')).body;
+  assert.equal(info.on, false);
+  assert.equal(info.backupLeft, 0);
+  assert.equal(srv.store.one('SELECT COUNT(*) AS n FROM two_step_devices').n, 0);
+  await srv.stop();
+});
+
+test('someone the workspace requires two-step for can add a phone to meet it', async () => {
+  const srv = await startServer();
+  const owner = await setupOwner(srv);
+  const max = await addUser(srv, owner, 'max@test.example');
+  await turnOn(owner);
+  assert.equal((await owner.put('/api/settings/two-step', { required: true })).status, 200);
+  assert.equal((await max.get('/api/files')).status, 403);
+  const add = await max.post('/api/me/two-step/phone', { password: PW });
+  assert.equal(add.status, 200, JSON.stringify(add.body));
+  assert.equal((await max.get('/api/state')).body.signInStep, null);
+  await srv.stop();
 });

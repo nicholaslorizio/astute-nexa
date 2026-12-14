@@ -14,11 +14,12 @@ const { normalizeInbound } = require('./inbound-format');
 const INV = require('./invites');
 
 const DAY = 86400000;
+const HOUR = 3600000;
 
 const ATTACH_OUT_MAX = 10 * 1024 * 1024; // what most mail servers accept, counted before encoding
 const ALIAS = /^[a-z0-9]{6,24}$/;
 
-function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, smtpUrl, smtpFrom, transport: injected = null, inbound = null,
+function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, crews = null, smtpUrl, smtpFrom, transport: injected = null, inbound = null,
   mailbox = null, plan = null, insertFile = null, vaultRef = () => null, maxUpload = 100 * 1024 * 1024, domains = null,
   siteUrl = (req) => `${req.protocol}://${req.get('host')}`, linkBase = '', accounts = null }) {
   const { one, all, run, tx } = store;
@@ -89,6 +90,7 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
       to: JSON.parse(m.to_list), cc: JSON.parse(m.cc_list), body_html: m.body_html, created_at: m.created_at,
       external_status: m.external_status, folder: box && box.folder, is_read: box ? !!box.is_read : true, starred: box ? !!box.starred : false,
       attachments: atts, mine: !!viewer && m.from_user === viewer,
+      invite: viewer && m.from_user === viewer && m.invite_json ? JSON.parse(m.invite_json) : null,
     };
   }
 
@@ -139,7 +141,9 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
 
   app.post('/api/mail', auth.requireUser, wrap(async (req, res) => {
     const b = req.body || {};
-    const to = splitAddrs(b.to), cc = splitAddrs(b.cc), bcc = splitAddrs(b.bcc);
+    // "@design" sends to everyone in that crew (server/crews.js)
+    const ex = (l) => (crews ? crews.expandAddrs(l, req.user) : l);
+    const to = ex(splitAddrs(b.to)), cc = ex(splitAddrs(b.cc)), bcc = ex(splitAddrs(b.bcc));
     const subject = plainText(b.subject, 300).trim();
     const body = sanitizeDocHtml(b.body_html || '');
     const draft = !!b.draft;
@@ -173,6 +177,8 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
       const left = Math.max(0, mailCap() - usedToday('mail_out_day'));
       throw new HttpError(429, `This workspace can email ${mailCap()} outside addresses a day${plan && !plan.isPro() ? ' on Free' : ''}, and has ${left} left today. The count resets at midnight UTC.`);
     }
+    // a Cadence invite for a Huddle call, from Share in the call: checked in full only when the mail is sent
+    const invite = readInvite(req, b.invite, { strict: !draft });
     const atts = Array.isArray(b.attachments) ? b.attachments.slice(0, 20) : [];
     // Sending a file gives the people it goes to view access, so only its owner or an editor can do that,
     // the same rule as sharing a file in a Huddle channel. Someone who can only view a file can still
@@ -202,9 +208,9 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
         const d = one("SELECT message_id FROM mail_boxes WHERE message_id = ? AND user_id = ? AND folder = 'drafts'", b.draft_id, req.user.id);
         if (d) run('DELETE FROM mail_messages WHERE id = ?', d.message_id);
       }
-      run(`INSERT INTO mail_messages (id, thread_id, from_user, from_addr, from_name, subject, body_html, to_list, cc_list, created_at, external_status, msg_id)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, mid, threadId, req.user.id, fromAddr, req.user.name, subject || '(no subject)', body,
-        JSON.stringify(to), JSON.stringify(cc), now, !draft && external.length ? 'sending' : null, msgId);
+      run(`INSERT INTO mail_messages (id, thread_id, from_user, from_addr, from_name, subject, body_html, to_list, cc_list, created_at, external_status, msg_id, invite_json)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, mid, threadId, req.user.id, fromAddr, req.user.name, subject || '(no subject)', body,
+        JSON.stringify(to), JSON.stringify(cc), now, !draft && external.length ? 'sending' : null, msgId, draft && invite ? JSON.stringify(invite) : null);
       run('INSERT INTO mail_boxes (message_id, user_id, folder, is_read) VALUES (?,?,?,1)', mid, req.user.id, draft ? 'drafts' : 'sent');
       for (const fid of atts) run('INSERT OR IGNORE INTO mail_attachments (message_id, file_id) VALUES (?,?)', mid, fid);
       if (!draft) {
@@ -219,6 +225,8 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
         }
       }
     });
+    // The invite goes on the sender's Cadence calendar, and on the calendars of the people from the workspace it reaches.
+    const shared = !draft && invite ? shareInvite(req, invite, [...to, ...cc]) : null;
     if (!draft) {
       for (const [uid] of internal) if (uid !== req.user.id) huddle.sendTo(uid, { t: 'mail.new', from: req.user.name, subject: subject || '(no subject)', thread_id: threadId });
       audit(req, 'mail.sent', mid, { internal: internal.size, external: external.length });
@@ -237,6 +245,8 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
         const msg = { from: sender.from, replyTo: sender.replyTo,
           to: to.filter((a) => external.includes(a)), cc: cc.filter((a) => external.includes(a)), bcc: bcc.filter((a) => external.includes(a)),
           subject: subject || '(no subject)', html: body, messageId: msgId, attachments,
+          // outside calendars (Google, Outlook, Apple) show it as an invite with Yes, Maybe and No
+          ...(shared && shared.ics ? { icalEvent: { method: 'REQUEST', filename: 'invite.ics', content: shared.ics } } : {}),
           ...(parentMsgId ? { inReplyTo: parentMsgId, references: [parentMsgId] } : {}) };
         try {
           if (linked) {
@@ -248,7 +258,7 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
             addToday('mail_out_day', external.length);
           }
           run("UPDATE mail_messages SET external_status = 'sent' WHERE id = ?", mid);
-          if (left.length) return res.status(201).json({ id: mid, thread_id: threadId, not_attached: left, inside, emailed: external });
+          if (left.length) return res.status(201).json({ id: mid, thread_id: threadId, not_attached: left, inside, emailed: external, ...(shared ? { invite: shared.out } : {}) });
         } catch (e) {
           run("UPDATE mail_messages SET external_status = 'failed' WHERE id = ?", mid);
           const where = linked ? `${linked.label} refused the message: ` : 'The outside mail server refused the message: ';
@@ -256,7 +266,7 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
         }
       }
     }
-    res.status(201).json(draft ? { id: mid, thread_id: threadId } : { id: mid, thread_id: threadId, inside, emailed: external, ...(selfOnly ? { self_only: true } : {}) });
+    res.status(201).json(draft ? { id: mid, thread_id: threadId } : { id: mid, thread_id: threadId, inside, emailed: external, ...(selfOnly ? { self_only: true } : {}), ...(shared ? { invite: shared.out } : {}) });
   }));
 
   app.patch('/api/mail/:id', auth.requireUser, (req, res) => {
@@ -309,6 +319,92 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
     audit(req, 'call.link_made', room.id, { from: 'relay' });
     res.json({ url: siteUrl(req) + l.path, path: l.path, channel_id: room.id, channel_name: room.name, expiresAt: l.expiresAt });
   });
+
+  // ---------- Share in a Huddle call: a Relay email with a Cadence invite ----------
+  // Share opens a new email in Relay with a join link and a Cadence invite for the call. The person adds who
+  // it goes to and sends it themselves. When it's sent, the invite goes on their Cadence calendar (and the
+  // calendars of people in the workspace it reaches), and outside people get it as a calendar invite.
+  const isMember = (cid, uid) => !!one('SELECT 1 AS x FROM channel_members WHERE channel_id = ? AND user_id = ?', cid, uid);
+  // When the call is a Cadence event's own call that this person organizes and that hasn't ended, the invite is for that event.
+  const callEvent = (cid, uid) => one("SELECT * FROM events WHERE call_channel = ? AND owner_id = ? AND ext_readonly = 0 AND recurrence = 'none' AND end_at > ? ORDER BY start_at LIMIT 1", cid, uid, Date.now());
+  app.post('/api/mail/call-invite', auth.requireUser, (req, res) => {
+    const L = huddle.links;
+    if (!L) throw new HttpError(404, 'Calls are not available here.');
+    const cid = String((req.body || {}).channel_id || '');
+    const c = one('SELECT id, archived FROM channels WHERE id = ?', cid);
+    if (!c || !isMember(cid, req.user.id)) throw new HttpError(404, 'Channel not found.');
+    if (c.archived) throw new HttpError(400, 'This channel is archived.');
+    L.mayMakeLinks(req.user);
+    if (!L.linkMade(req.user.id)) throw new HttpError(429, 'Too many call links. Wait a while, then try again.');
+    const e = callEvent(cid, req.user.id);
+    const now = Date.now();
+    // a call happening now is booked from this minute for an hour
+    const start = e ? e.start_at : Math.floor(now / 60000) * 60000;
+    const end = e ? e.end_at : start + HOUR;
+    const l = e ? L.makeLink(cid, req.user.id, { ttlMs: Math.max(e.end_at + DAY - now, DAY), reusable: true }) : L.makeLink(cid, req.user.id);
+    audit(req, 'call.link_made', cid, { from: 'share' });
+    res.json({ url: siteUrl(req) + l.path, channel_id: cid, title: e ? e.title : `Video call with ${req.user.name}`, start_at: start, end_at: end,
+      event_id: e ? e.id : null, now: !e, expiresAt: l.expiresAt });
+  });
+  /**
+   * The invite from a Relay email, or null. strict (when the mail is sent): its call link must still work,
+   * and the sender must be in the call's channel. A draft keeps whatever invite it had, so it can be sent later.
+   */
+  function readInvite(req, v, { strict }) {
+    if (!v || typeof v !== 'object') return null;
+    const url = String(v.url || '').slice(0, 500);
+    const base = siteUrl(req) + linkBase + '/call/';
+    const token = url.startsWith(base) ? url.slice(base.length) : '';
+    if (!/^[A-Za-z0-9_-]{30,64}$/.test(token)) throw new HttpError(400, 'The invite\'s call link isn\'t right. Remove the invite, then press Share in the call again.');
+    const start = +v.start_at, end = +v.end_at;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || end - start > DAY) throw new HttpError(400, 'The invite needs an end time after its start time, on the same day.');
+    const out = { channel_id: String(v.channel_id || '').slice(0, 64), url, title: plainText(v.title, 200).trim() || `Video call with ${req.user.name}`,
+      start_at: start, end_at: end, tz: TZ.validTz(v.tz) ? v.tz : null, event_id: typeof v.event_id === 'string' ? v.event_id.slice(0, 64) : null, now: !!v.now };
+    if (!strict) return out;
+    const L = huddle.links;
+    const cid = L && L.linkChannel ? L.linkChannel(token) : null;
+    if (!cid || cid !== out.channel_id) throw new HttpError(400, 'The call link in this invite has ended. Remove the invite, then press Share in the call again.');
+    if (!isMember(cid, req.user.id)) throw new HttpError(403, 'You are not in this call\'s channel any more, so you can\'t invite people to it.');
+    if (out.event_id) {
+      const e = callEvent(cid, req.user.id);
+      if (!e || e.id !== out.event_id) out.event_id = null;
+    }
+    return out;
+  }
+  /**
+   * Puts the invite on Cadence: on the call's own event when it has one, otherwise as a new event, with the
+   * people the mail goes to (To and Cc, never Bcc) as its guests. Returns the calendar invite for the outside
+   * mail, unless a connected calendar (Outlook or Google) sends invites itself.
+   */
+  function shareInvite(req, inv, addrs) {
+    let eid = inv.event_id, invited = [];
+    const now = Date.now();
+    tx(() => {
+      if (eid) {
+        const had = all('SELECT addr FROM event_attendees WHERE event_id = ?', eid).map((r) => r.addr);
+        const seen = new Set();
+        const both = [...had, ...addrs].filter((a) => { const k = a.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+        invited = saveAttendees(eid, both, req.user.id);
+      } else {
+        eid = A.id('ev');
+        run(`INSERT INTO events (id, owner_id, title, description, location, start_at, end_at, all_day, recurrence, repeat_until, tz, color, huddle, created_at, updated_at)
+          VALUES (?,?,?,?,?,?,?,0,'none',NULL,?,NULL,0,?,?)`, eid, req.user.id, inv.title, '', `Huddle video call: ${inv.url}`, inv.start_at, inv.end_at, inv.tz, now, now);
+        invited = saveAttendees(eid, addrs, req.user.id);
+      }
+    });
+    const e = one('SELECT * FROM events WHERE id = ?', eid);
+    // the people from the workspace join a scheduled call from its own channel
+    if (inv.event_id && e.huddle && e.call_channel && huddle.links) huddle.links.addToRoom(e.call_channel, invited);
+    for (const uid of invited) huddle.sendTo(uid, { t: 'event.invite', from: req.user.name, title: e.title, id: eid });
+    audit(req, inv.event_id ? 'event.shared' : 'event.created', eid, { attendees: invited.length, from: 'call_share' });
+    const via = calendarSends(req.user.id);
+    tellAccount(req.user, { type: 'event.saved', id: eid, callUrl: inv.url, notify: !!via });
+    const out = { event_id: eid, ...(via ? { via } : {}) };
+    if (via) return { out, ics: null };
+    const everyone = all('SELECT a.addr, a.response, u.name FROM event_attendees a LEFT JOIN users u ON u.id = a.user_id WHERE a.event_id = ?', eid);
+    const ics = INV.inviteIcs(e, { method: 'REQUEST', organizer: { name: req.user.name, email: senderFor(req.user).replyTo }, attendees: everyone, callUrl: inv.url });
+    return { out, ics };
+  }
 
   // ---------- Cadence ----------
   function eventRow(e, uid) {

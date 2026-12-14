@@ -39,6 +39,9 @@ function attachHuddle({ log = console, store, auth, mayConnect = null, filePerm,
   const callChats = new Map(); // channelId -> chat sent inside the call, kept only while the call is on
   let wss;
 
+  // a crew's room follows the crew: people come and go by joining or leaving the crew (server/crews.js)
+  const CREW_ROOM = "This is a crew's room. It follows the crew, so change who is in the crew on the People page.";
+  let onMessage = null;
   const isMember = (cid, uid) => !!one('SELECT 1 AS x FROM channel_members WHERE channel_id = ? AND user_id = ?', cid, uid);
   const members = (cid) => all('SELECT user_id FROM channel_members WHERE channel_id = ?', cid).map((r) => r.user_id);
   function sendTo(uid, msg) {
@@ -57,7 +60,43 @@ function attachHuddle({ log = console, store, auth, mayConnect = null, filePerm,
   };
   // to the people in a call only (members of the channel who aren't in it don't get its chat)
   const roomSend = (cid, msg) => { const room = calls.get(cid); if (room) for (const id of room.keys()) sendTo(id, msg); };
-  const online = () => [...sockets.keys()];
+  // Status dots: online, busy or away for each person signed in now. A person picks their own status (automatic,
+  // busy, away, or appear offline), an idle browser shows as away, and an owner can turn the dots off for everyone.
+  // Nobody can make someone else show as online.
+  const CHOICES = ['', 'busy', 'away', 'offline'];
+  const dotsOff = () => (one("SELECT v FROM meta WHERE k = 'presence_dots'") || {}).v === 'off';
+  const choiceOf = (uid) => (one('SELECT presence FROM users WHERE id = ?', uid) || {}).presence || '';
+  function stateOf(uid) {
+    const set = sockets.get(uid);
+    if (!set || !set.size || guests.has(uid) || dotsOff()) return null;
+    const c = choiceOf(uid);
+    if (c === 'offline') return null;
+    if (c === 'busy') return 'busy';
+    if (c === 'away' || [...set].every((w) => w.idle)) return 'away';
+    return 'online';
+  }
+  function presenceMap() {
+    const out = {};
+    if (dotsOff()) return out;
+    for (const uid of sockets.keys()) { const st = stateOf(uid); if (st) out[uid] = st; }
+    return out;
+  }
+  const online = () => Object.keys(presenceMap());
+  const shown = new Map(); // userId -> the state everyone was last told
+  function pushPresence(uid) {
+    if (guests.has(uid)) return;
+    const st = stateOf(uid);
+    if ((shown.get(uid) || null) === st) return;
+    if (st) shown.set(uid, st); else shown.delete(uid);
+    broadcastAll({ t: 'presence', user_id: uid, online: !!st, state: st });
+  }
+  // after an owner turns the dots on or off: everyone gets the whole picture again
+  function refreshPresence() {
+    shown.clear();
+    const map = presenceMap();
+    for (const [uid, st] of Object.entries(map)) shown.set(uid, st);
+    broadcastAll({ t: 'presence.all', presence: map, dots_off: dotsOff() });
+  }
 
   function channelFor(req, min = 'member') {
     const c = one('SELECT * FROM channels WHERE id = ?', req.params.id);
@@ -89,10 +128,21 @@ function attachHuddle({ log = console, store, auth, mayConnect = null, filePerm,
     const browse = req.user.role === 'guest' ? [] : all(`SELECT id, name, topic, (SELECT COUNT(*) FROM channel_members WHERE channel_id = channels.id) AS member_count
       FROM channels WHERE kind = 'public' AND archived = 0 AND id NOT IN (SELECT channel_id FROM channel_members WHERE user_id = ?) ORDER BY name`, req.user.id);
     res.json({
-      channels: mine.map((c) => ({ id: c.id, name: c.name, topic: c.topic, kind: c.kind, unread: c.unread, last_at: c.last_at,
+      channels: mine.map((c) => ({ id: c.id, name: c.name, topic: c.topic, kind: c.kind, crew_id: c.crew_id || undefined, unread: c.unread, last_at: c.last_at,
         people: c.kind === 'dm' ? dmNames(c) : undefined, in_call: calls.has(c.id) ? calls.get(c.id).size : 0 })),
-      browse, online: online(),
+      browse, online: online(), presence: presenceMap(), dots_off: dotsOff(),
     });
+  });
+
+  // a person's own status: automatic, busy, away, or appear offline. Only ever their own.
+  app.put('/api/me/presence', auth.requireUser, (req, res) => {
+    if (req.user.role === 'guest') throw new HttpError(403, 'Guests have no status.');
+    const choice = String((req.body && req.body.choice) || '');
+    if (!CHOICES.includes(choice)) throw new HttpError(400, 'Pick automatic, busy, away or appear offline.');
+    run('UPDATE users SET presence = ? WHERE id = ?', choice, req.user.id);
+    pushPresence(req.user.id);
+    for (const w of sockets.get(req.user.id) || []) if (w.readyState === 1) w.send(JSON.stringify({ t: 'presence.mine', choice }));
+    res.json({ choice, state: stateOf(req.user.id) });
   });
 
   app.post('/api/channels', auth.requireUser, (req, res) => {
@@ -119,6 +169,7 @@ function attachHuddle({ log = console, store, auth, mayConnect = null, filePerm,
     const { topic, archived } = req.body || {};
     if (topic !== undefined) run('UPDATE channels SET topic = ? WHERE id = ?', plainText(topic, 250), c.id);
     if (archived !== undefined) {
+      if (c.crew_id) throw new HttpError(400, CREW_ROOM);
       if (c.created_by !== req.user.id && A.RANK[req.user.role] < A.RANK.admin) throw new HttpError(403, 'Only the creator or an admin can archive a channel.');
       run('UPDATE channels SET archived = ? WHERE id = ?', archived ? 1 : 0, c.id);
       audit(req, 'channel.archived', c.id);
@@ -136,6 +187,7 @@ function attachHuddle({ log = console, store, auth, mayConnect = null, filePerm,
   app.post('/api/channels/:id/members', auth.requireUser, (req, res) => {
     const c = channelFor(req);
     if (c.kind === 'dm') throw new HttpError(400, 'Start a new group message instead.');
+    if (c.crew_id) throw new HttpError(400, CREW_ROOM);
     const ids = Array.isArray(req.body && req.body.user_ids) ? req.body.user_ids : [];
     for (const uid of ids) if (one("SELECT id FROM users WHERE id = ? AND status = 'active'", uid)) {
       run('INSERT OR IGNORE INTO channel_members (channel_id, user_id, joined_at) VALUES (?,?,?)', c.id, uid, Date.now());
@@ -149,6 +201,7 @@ function attachHuddle({ log = console, store, auth, mayConnect = null, filePerm,
   });
   app.post('/api/channels/:id/leave', auth.requireUser, (req, res) => {
     const c = channelFor(req);
+    if (c.crew_id) throw new HttpError(400, CREW_ROOM);
     run('DELETE FROM channel_members WHERE channel_id = ? AND user_id = ?', c.id, req.user.id);
     res.json({ ok: true });
   });
@@ -205,6 +258,8 @@ function attachHuddle({ log = console, store, auth, mayConnect = null, filePerm,
     run('UPDATE channel_members SET last_read = ? WHERE channel_id = ? AND user_id = ?', now, c.id, req.user.id);
     const m = messageRow({ ...one('SELECT * FROM messages WHERE id = ?', mid), user_name: req.user.name });
     broadcast(c.id, { t: 'message.new', message: m });
+    // @crew mentions reach every member of that crew who can read this channel (server/crews.js)
+    if (onMessage && body) { try { onMessage({ user: req.user, channel: c, message: m, body }); } catch (e) { log.error('Mention failed:', e.message); } }
     res.status(201).json({ message: m });
   });
 
@@ -351,6 +406,8 @@ function attachHuddle({ log = console, store, auth, mayConnect = null, filePerm,
   const linkPath = (token) => `${linkBase}/call/${token}`;
   /** True while the link still opens its call. */
   const linkLive = (token) => !!linkFor(token);
+  /** The channel a live link opens, or null. */
+  const linkChannel = (token) => { const l = linkFor(token); return l ? l.channel_id : null; };
   /**
    * A private channel to meet in: an email's call or a calendar event's call. The people given are its members.
    * Its name starts with prefix and gets a few random letters, so names never clash.
@@ -458,8 +515,8 @@ function attachHuddle({ log = console, store, auth, mayConnect = null, filePerm,
         guests.add(user.id);
         ws.send(JSON.stringify({ t: 'hello', user_id: user.id, name: user.name, guest: true, channel_id: user.cid }));
       } else {
-        if (first) broadcastAll({ t: 'presence', user_id: user.id, online: true });
-        ws.send(JSON.stringify({ t: 'hello', user_id: user.id, online: online() }));
+        pushPresence(user.id);
+        ws.send(JSON.stringify({ t: 'hello', user_id: user.id, online: online(), presence: presenceMap(), dots_off: dotsOff(), choice: choiceOf(user.id) }));
       }
       // Call setup sends a burst of network candidates (more with a TURN relay), so call signals get
       // their own, larger allowance and cannot crowd out or be crowded out by chat traffic.
@@ -489,9 +546,11 @@ function attachHuddle({ log = console, store, auth, mayConnect = null, filePerm,
           set.delete(ws);
           if (!set.size) {
             sockets.delete(user.id);
-            if (user.guest) guests.delete(user.id); else broadcastAll({ t: 'presence', user_id: user.id, online: false });
+            if (user.guest) guests.delete(user.id); else pushPresence(user.id);
           }
         }
+        // the last busy tab closing can turn away back to online
+        else if (!user.guest) pushPresence(user.id);
       });
     });
   }
@@ -553,6 +612,8 @@ function attachHuddle({ log = console, store, auth, mayConnect = null, filePerm,
       case 'call.diag': callDiag(ws, user, cid, msg); break;
       case 'call.chat': callChat(user, cid, msg); break;
       case 'ping': ws.send(JSON.stringify({ t: 'pong' })); break;
+      // the browser says whether its person has stepped away (no typing or moving for a while)
+      case 'idle': ws.idle = !!msg.idle; pushPresence(user.id); break;
       default: break;
     }
   }
@@ -664,8 +725,9 @@ function attachHuddle({ log = console, store, auth, mayConnect = null, filePerm,
   let closing = false;
   const close = () => { closing = true; for (const t of endTimers.values()) clearTimeout(t); for (const cid of [...callTimers.keys()]) callEnded(cid); if (wss) { for (const c of wss.clients) c.terminate(); wss.close(); } };
 
-  return { attachSockets, notifyFile, kick, close, sendTo, broadcastAll,
-    links: { mayMakeLinks, makeLink, setLinkExpiry, endLinkToken, linkPath, linkLive, linkMade, makeRoom, addToRoom, archiveRoom } };
+  return { attachSockets, notifyFile, kick, close, sendTo, broadcastAll, presenceMap, refreshPresence, stateOf, isMember, members,
+    onMessage: (fn) => { onMessage = fn; },
+    links: { mayMakeLinks, makeLink, setLinkExpiry, endLinkToken, linkPath, linkLive, linkChannel, linkMade, makeRoom, addToRoom, archiveRoom } };
 }
 
 module.exports = { cleanDiag, attachHuddle };

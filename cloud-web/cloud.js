@@ -7,6 +7,7 @@
   const tabs = { new: $('tab-new'), open: $('tab-open') };
   function show(which) {
     for (const k of Object.keys(tabs)) { tabs[k].setAttribute('aria-selected', String(k === which)); $(k).hidden = k !== which; }
+    $('verify').hidden = true;
   }
   tabs.new.onclick = () => show('new');
   tabs.open.onclick = () => show('open');
@@ -139,14 +140,57 @@
     const body = { name: person, email: cf.email.value.trim(), password: cf.password.value,
       workspace: solo() ? person : cf.workspace.value.trim() || (person.split(/\s+/)[0] + '’s team'), sampleContent: cf.sample.checked, solo: solo() };
     try {
-      const r = await fetch('/cloud/create?name=' + encodeURIComponent(n), { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-nexa-csrf': '1' }, body: JSON.stringify(body) });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error || 'Could not make the workspace.');
-      // a paid plan: the workspace opens straight onto card checkout (the add-on reads this once, for the owner)
-      remember();
-      location.href = '/w/' + n + '#/home';
+      const j = await create(n, body);
+      // the server emailed a code first: the workspace is made once the code checks out
+      if (j.verify) { btn.disabled = false; askCode(n, body, j); return; }
+      done(n);
     } catch (ex) { $('create-err').textContent = ex.message; btn.disabled = false; }
   });
+
+  const create = async (n, body, path = '/cloud/create') => {
+    const r = await fetch(path + '?name=' + encodeURIComponent(n), { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-nexa-csrf': '1' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'Could not make the workspace.');
+    return j;
+  };
+  // a paid plan: the workspace opens straight onto card checkout (the add-on reads this once, for the owner)
+  const done = (n) => { remember(); location.href = '/w/' + n + '#/home'; };
+
+  // The code step: the same details go again with the ticket and the code from the email.
+  let pendingCode = null;
+  function askCode(n, body, j) {
+    pendingCode = { n, body, ticket: j.ticket };
+    $('verify-email').textContent = j.email || body.email;
+    $('verify-err').textContent = ''; $('resend-note').textContent = '';
+    const vf = $('verify-form'); vf.reset();
+    $('new').hidden = true; $('verify').hidden = false;
+    vf.elements.namedItem('code').focus();
+  }
+  $('verify-back').onclick = (e) => {
+    e.preventDefault(); pendingCode = null;
+    $('verify').hidden = true; $('new').hidden = false; cf.email.focus();
+  };
+  $('verify-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!pendingCode) return;
+    const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true;
+    $('verify-err').textContent = '';
+    const code = e.target.elements.namedItem('code').value.replace(/\D/g, '');
+    try {
+      await create(pendingCode.n, { ...pendingCode.body, ticket: pendingCode.ticket, code });
+      done(pendingCode.n);
+    } catch (ex) { $('verify-err').textContent = ex.message; btn.disabled = false; }
+  });
+  $('resend').onclick = async () => {
+    if (!pendingCode) return;
+    const b = $('resend'); b.disabled = true;
+    $('verify-err').textContent = ''; $('resend-note').textContent = '';
+    try {
+      await create(pendingCode.n, { ticket: pendingCode.ticket }, '/cloud/create/resend');
+      $('resend-note').textContent = 'A new code is on its way. The old one no longer works.';
+    } catch (ex) { $('verify-err').textContent = ex.message; }
+    setTimeout(() => { b.disabled = false; }, 30000);
+  };
 
   $('open-form').addEventListener('submit', async (e) => {
     e.preventDefault();

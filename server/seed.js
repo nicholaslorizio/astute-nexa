@@ -23,13 +23,13 @@ function files(store, ownerId) {
 
   add('doc', 'Welcome to Astute Nexa', { html: [
     '<h1>Welcome to Astute Nexa</h1>',
-    '<p>Everything your team needs to write, plan, present and talk, in one place with one sign-in.</p>',
+    '<p>Everything your crew needs to write, plan, present and talk, in one place with one sign-in.</p>',
     '<h2>Your apps</h2>',
     '<ul><li><strong>Write</strong> for documents</li><li><strong>Grid</strong> for spreadsheets and budgets</li>',
     '<li><strong>Deck</strong> for presentations</li><li><strong>Huddle</strong> for chat and video calls</li>',
     '<li><strong>Relay</strong> for mail and <strong>Cadence</strong> for your calendar</li><li><strong>Vault</strong> for every file</li></ul>',
     '<h2>Three things to try</h2>',
-    '<ol><li>Invite a teammate from <em>People</em>.</li><li>Import a .docx, .xlsx or .pptx file you already have.</li><li>Start a video call in the #general channel.</li></ol>',
+    '<ol><li>Invite someone to your crew from <em>People</em>.</li><li>Import a .docx, .xlsx or .pptx file you already have.</li><li>Start a video call in the #general channel.</li></ol>',
     '<blockquote>Tip: press <code>Ctrl</code> + <code>K</code> anywhere to search across files and messages.</blockquote>',
   ].join('') });
 

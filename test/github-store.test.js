@@ -162,6 +162,59 @@ test('during a deploy, the old and new copies keep each other’s saves', async 
   }
 });
 
+test('during a deploy, a setting saved on the old copy is kept even when the workspace changed on both', async () => {
+  const gh = await fakeGithub();
+  gh.seed();
+  const quiet = () => {};
+  const dirs = [];
+  const tmp = (n) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'nexa-gh-' + n + '-')); dirs.push(d); return d; };
+  const store = (dataDir) => createGithubStore({ repo: 'nick/nexa-data', token: 'tok', dataDir, api: gh.api, log: quiet });
+  const open = (dataDir) => new DatabaseSync(path.join(dataDir, 'workspaces', 'astute', 'nexa.db'));
+  const meta = (dataDir) => { const d = open(dataDir); const m = Object.fromEntries(d.prepare('SELECT k, v FROM meta').all().map((r) => [r.k, r.v])); d.close(); return m; };
+  const setMeta = (dataDir, k, v) => { const d = open(dataDir); d.prepare('INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').run(k, v); d.close(); };
+  const add = (dataDir, text) => { const d = open(dataDir); d.prepare('INSERT INTO t (v) VALUES (?)').run(text); d.close(); };
+  try {
+    const a = tmp('old');
+    const oldCopy = store(a);
+    await oldCopy.restore();
+    const db = makeWorkspace(a, 'astute', 'hello');
+    db.exec('CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT)');
+    db.prepare('INSERT INTO meta (k, v) VALUES (?, ?)').run('plan', 'pro');
+    db.prepare('INSERT INTO meta (k, v) VALUES (?, ?)').run('brand', 'blue');
+    db.close();
+    await oldCopy.save();
+
+    const b = tmp('new');
+    const newCopy = store(b);
+    await newCopy.restore();
+    newCopy.start({ release: () => true, fastMs: 1e9, fastForMs: 1e9 });
+
+    // During the deploy an owner saves a key on the old copy, and both copies change other things.
+    setMeta(a, 'ai_key', 'sealed-key');
+    setMeta(a, 'brand', 'red');
+    add(a, 'old side');
+    setMeta(b, 'brand', 'green');
+    add(b, 'new side');
+    await oldCopy.stop();
+    await newCopy.save();
+
+    const m = meta(b);
+    assert.equal(m.ai_key, 'sealed-key', 'the key saved on the old copy is kept');
+    assert.equal(m.brand, 'green', 'a setting changed on both copies keeps the running copy’s value');
+    assert.equal(m.plan, 'pro');
+    assert.deepEqual(read(b, 'astute'), ['hello', 'new side'], 'other data keeps the running copy’s version');
+    await newCopy.stop();
+
+    // A later restart finds the key too.
+    const c = tmp('later');
+    await store(c).restore();
+    assert.equal(meta(c).ai_key, 'sealed-key');
+  } finally {
+    for (const d of dirs) fs.rmSync(d, { recursive: true, force: true });
+    gh.server.close();
+  }
+});
+
 test('if GitHub cannot be reached at start, the error says to try again rather than stop', async () => {
   const s = createGithubStore({ repo: 'nick/nexa-data', token: 'tok', dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'nexa-gh-down-')), api: 'http://127.0.0.1:9', log: () => {}, sleep: async () => {} });
   const e = await s.restore().then(() => null, (x) => x);

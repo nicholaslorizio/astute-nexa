@@ -26,6 +26,7 @@ const { attachAdmin } = require('./admin');
 const { attachMcp } = require('./mcp');
 const { attachProposals } = require('./proposals');
 const { attachCallNotes } = require('./callnotes');
+const { attachCrews } = require('./crews');
 const { serveAddon } = require('./addon');
 const NexaHome = require('../shared/home');
 
@@ -140,7 +141,9 @@ function createServer(opts = {}) {
       // the add-on apps this person's owners and admins haven't given them (see hooks.appsOff)
       appsOff: req.user && hooks.appsOff ? appsOffFor(req.user) : [],
       // a step an owner or admin asked this person to do before anything else: 'password' or 'two_step'
-      signInStep: req.user && signIn ? signIn.needs(req.user) : null });
+      signInStep: req.user && signIn ? signIn.needs(req.user) : null,
+      // after a Google or Apple sign-in, the second step this browser still has to finish: { app, phone }
+      twoStepPending: req.user ? null : twoStep.pendingFor(req) });
   });
 
   app.post('/api/setup', wrap(async (req, res) => {
@@ -171,7 +174,9 @@ function createServer(opts = {}) {
   }));
 
   // two-step sign-in with an authenticator app (server/two-step.js)
-  const twoStep = attachTwoStep({ store, auth, audit, HttpError, app, wrap, loginLimit, secretKey: opts.secretKey || null });
+  // mail and live updates are set up further down; two-step sign-in reaches them when someone signs in
+  const twoStep = attachTwoStep({ store, auth, audit, HttpError, app, wrap, loginLimit, secretKey: opts.secretKey || null,
+    mail: () => relay, push: (uid, msg) => { if (huddle) huddle.sendTo(uid, msg); } });
   signIn = attachSignInRules({ store, auth, audit, HttpError, app, twoStep, ssoRequired });
 
   app.post('/api/login', wrap(async (req, res) => {
@@ -186,7 +191,7 @@ function createServer(opts = {}) {
     }
     if (ssoRequired(u.email, u.role)) throw ssoOnly(); // owners keep their password, so a broken setup can't lock everyone out
     const ticket = twoStep.startLogin(u.id);
-    if (ticket) return res.json({ twoStep: true, ticket }); // the password was right; the code from their app comes next
+    if (ticket) return res.json({ twoStep: true, ticket, methods: twoStep.methods(u.id) }); // the password was right; the second step comes next
     const token = auth.createSession(u.id, req.get('user-agent'));
     req.user = u;
     audit(req, 'auth.login', u.id);
@@ -196,7 +201,7 @@ function createServer(opts = {}) {
 
   app.post('/api/logout', (req, res) => {
     auth.destroySession(req);
-    res.setHeader('Set-Cookie', auth.cookieFor('', 0));
+    res.setHeader('Set-Cookie', [auth.cookieFor('', 0), twoStep.clearPending()]); // and a Google sign-in still waiting on its second step
     res.json({ ok: true });
   });
 
@@ -811,11 +816,11 @@ function createServer(opts = {}) {
   }
   app.get('/api/settings', auth.requireRole('admin'), (req, res) => {
     res.json({ workspace: workspaceName(), join_enabled: getMeta('join_enabled') === '1', join_token: getMeta('join_token'),
-      join_domain: getMeta('join_domain') || '', plan: getMeta('plan') || 'free', external_mail: !!(opts.smtpUrl || opts.mailTransport),
+      join_domain: getMeta('join_domain') || '', status_dots: getMeta('presence_dots') !== 'off', plan: getMeta('plan') || 'free', external_mail: !!(opts.smtpUrl || opts.mailTransport),
       features: plan.features(), policies: plan.policies(), brand: plan.isPro() ? { logo: getMeta('brand_logo') || null, color: getMeta('brand_color') || null } : null,
       users: one("SELECT COUNT(*) AS n FROM users WHERE status = 'active'").n,
-      // made with "Just me" and nobody invited yet
-      solo: getMeta('solo') === '1',
+      // made with "Just me" and no teammate has joined yet (by email invite, the join link or a crew link)
+      solo: getMeta('solo') === '1' && one("SELECT COUNT(*) AS n FROM users WHERE status = 'active' AND role != 'guest'").n <= 1,
       // an add-on adds its own fields, such as billing
       ...(hooks.settings ? hooks.settings() : {}) });
   });
@@ -829,18 +834,22 @@ function createServer(opts = {}) {
       if (d && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(d)) throw bad('Enter a domain like example.com, or leave it empty.');
       setMeta('join_domain', d);
     }
+    // status dots (online, busy, away) for everyone in the workspace, or for nobody
+    if (b.status_dots !== undefined) { setMeta('presence_dots', b.status_dots ? 'on' : 'off'); huddle.refreshPresence(); }
     if (b.new_join_link) setMeta('join_token', require('node:crypto').randomBytes(18).toString('base64url'));
-    audit(req, 'settings.updated', null, { join_enabled: b.join_enabled, join_domain: b.join_domain, new_join_link: !!b.new_join_link });
+    audit(req, 'settings.updated', null, { join_enabled: b.join_enabled, join_domain: b.join_domain, new_join_link: !!b.new_join_link, status_dots: b.status_dots });
     res.json({ ok: true });
   });
   app.get('/api/join/:token', (req, res) => {
-    if (!joinAllowed(req.params.token)) return res.status(404).json({ error: 'This team link is not valid any more. Ask your admin for a new one.' });
+    if (!joinAllowed(req.params.token)) return res.status(404).json({ error: 'This join link is not valid any more. Ask your admin for a new one.' });
     res.json({ workspace: workspaceName(), domain: getMeta('join_domain') || '' });
   });
-  app.post('/api/join/:token', wrap(async (req, res) => {
+  // a new account made from a link an owner shared: always a member, never an admin. Used by the join link and by
+  // each crew's invite link (server/crews.js), which also puts the person straight into that crew.
+  function signUpByLink(req, res, { valid, gone, auditAs, after }) {
     const key = 'join|' + (req.ip || '');
     if (!loginLimit(key)) throw new HttpError(429, 'Too many sign-ups from here. Try again in 15 minutes.');
-    if (!joinAllowed(req.params.token)) throw new HttpError(404, 'This team link is not valid any more. Ask your admin for a new one.');
+    if (!valid()) throw new HttpError(404, gone);
     const { name, email, password } = req.body || {};
     if (!A.validEmail(email)) throw bad('Enter a valid email.');
     const domain = getMeta('join_domain');
@@ -857,9 +866,14 @@ function createServer(opts = {}) {
       }
     });
     req.user = { id: uid };
-    audit(req, 'user.joined_by_link', uid);
+    audit(req, auditAs, uid);
+    if (after) after(uid);
     const token = auth.createSession(uid, req.get('user-agent'));
     res.setHeader('Set-Cookie', auth.cookieFor(token, auth.SESSION_TTL_MS));
+    return uid;
+  }
+  app.post('/api/join/:token', wrap(async (req, res) => {
+    signUpByLink(req, res, { valid: () => joinAllowed(req.params.token), gone: 'This join link is not valid any more. Ask your admin for a new one.', auditAs: 'user.joined_by_link' });
     res.status(201).json({ ok: true });
   }));
 
@@ -878,7 +892,9 @@ function createServer(opts = {}) {
   // ---------- Huddle REST ----------
   const callNotes = attachCallNotes({ store, auth, audit, HttpError, app, plan, getMeta, setMeta, insertFile });
   const huddle = attachHuddle({ store, auth, mayConnect: (u) => !signIn.needs(u), filePerm, audit, HttpError, plainText, app, wrap, ice: opts.ice, linkBase, callLinks: opts.callLinks, plan, brand, callNotes });
-  const relay = attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, smtpUrl: opts.smtpUrl, smtpFrom: opts.smtpFrom, transport: opts.mailTransport,
+  // crews: groups of people, each with a color tag, an @handle, an always-open Huddle room and an invite link
+  const crews = attachCrews({ store, auth, audit, HttpError, app, wrap, huddle, plainText, signUpByLink, workspaceName, getMeta, loginLimit });
+  const relay = attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, crews, smtpUrl: opts.smtpUrl, smtpFrom: opts.smtpFrom, transport: opts.mailTransport,
     inbound: opts.inbound || null, mailbox: opts.cloud ? opts.cloud.name : null, plan, insertFile, vaultRef: () => vault, maxUpload, domains: hooks.mailDomains || null, siteUrl, linkBase,
     // a connected mail and calendar account (the add-on's sync), looked up when used: the add-on sets it up in attachApps below
     accounts: {
@@ -894,7 +910,7 @@ function createServer(opts = {}) {
   const proposals = attachProposals({ store, auth, audit, HttpError, app, wrap, plan, seats: () => hooks.seats || null, isRemoved, plainText, getMeta, setMeta });
   // the add-on's own apps; directory sync reaches accounts through these, as account.js is attached just below
   let account = null;
-  if (hooks.attachApps) hooks.attachApps({ ...ctx, huddle, vault, callNotes, insertFile, maxUpload, relay: relay.syncApi,
+  if (hooks.attachApps) hooks.attachApps({ ...ctx, huddle, crews, vault, callNotes, insertFile, maxUpload, relay: relay.syncApi,
     removePerson: (...a) => account.removePerson(...a), accountRemoved: (...a) => account.isRemoved(...a) });
   // Home: the add-on's own sections (what needs this person in its apps), checked so they are only words, counts and
   // links inside the app, and so an add-on that fails can't break the page people land on
@@ -935,7 +951,7 @@ function createServer(opts = {}) {
       uid = A.id('u');
       tx(() => {
         if (userCount() > 0) throw new HttpError(409, 'This workspace is already set up.');
-        run("INSERT OR REPLACE INTO meta (k, v) VALUES ('workspace', ?)", plainText(setup.workspace || (setup.solo ? nm : nm.split(/\s+/)[0] + '’s team'), 80));
+        run("INSERT OR REPLACE INTO meta (k, v) VALUES ('workspace', ?)", plainText(setup.workspace || (setup.solo ? nm : nm.split(/\s+/)[0] + '’s crew'), 80));
         run('INSERT INTO users (id, email, name, pass_hash, role, created_at, email_checked) VALUES (?,?,?,?,?,?,1)', uid, email, nm, A.SSO_ONLY, 'owner', Date.now());
         run("INSERT OR REPLACE INTO meta (k, v) VALUES ('join_token', ?)", require('node:crypto').randomBytes(18).toString('base64url'));
         run("INSERT OR REPLACE INTO meta (k, v) VALUES ('join_enabled', ?)", setup.solo ? '0' : '1');
@@ -972,7 +988,7 @@ function createServer(opts = {}) {
         });
         fake.user = { id: uid }; audit(fake, 'user.joined', uid, { via: 'sso' });
       } else if (join) {
-        if (!joinAllowed(String(join))) throw new HttpError(404, 'This team link is not valid any more. Ask your admin for a new one.');
+        if (!joinAllowed(String(join))) throw new HttpError(404, 'This join link is not valid any more. Ask your admin for a new one.');
         const domain = getMeta('join_domain');
         if (domain && !email.toLowerCase().endsWith('@' + domain)) throw bad(`Use your @${domain} account to join this workspace.`);
         uid = A.id('u');
@@ -982,11 +998,16 @@ function createServer(opts = {}) {
         });
         fake.user = { id: uid }; audit(fake, 'user.joined_by_link', uid, { via: 'sso' });
       } else {
-        throw new HttpError(404, 'No account in this workspace uses that email. Ask an admin for an invite or the team link.');
+        throw new HttpError(404, 'No account in this workspace uses that email. Ask an admin for an invite or the join link.');
       }
     }
+    // two-step sign-in is on: Google or Apple counts as the password, and the code or the phone's yes still comes next
+    const ticket = twoStep.startLogin(uid);
+    if (ticket) return twoStep.pendingCookie(ticket);
     return auth.cookieFor(auth.createSession(uid, ua), auth.SESSION_TTL_MS);
   }
+  /** True when the cookie ssoSignIn gave back waits on the second step of sign-in (the page then opens #/two-step). */
+  const ssoWaitsOnTwoStep = (cookie) => String(cookie || '').startsWith(auth.COOKIE + '_2s=');
 
   // ---------- static ----------
   serveAddon(app, express, addon);
@@ -1008,7 +1029,7 @@ function createServer(opts = {}) {
 
   const server = http.createServer(app);
   huddle.attachSockets(server);
-  return { app, server, store, ssoSignIn, receiveMail: relay.receiveMail,
+  return { app, server, store, ssoSignIn, ssoWaitsOnTwoStep, receiveMail: relay.receiveMail,
     applyBilling: (c) => !!(hooks.applyBilling && hooks.applyBilling(c)), syncSeats: () => (hooks.seats ? hooks.seats.sync() : Promise.resolve()),
     close: () => { huddle.close(); if (hooks.close) hooks.close(); server.close(); store.db.close(); } };
 }

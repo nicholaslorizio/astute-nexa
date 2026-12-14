@@ -72,6 +72,10 @@ function createAuth(store, { secureCookies, cookieName }) {
   function cookieFor(token, maxAgeMs) {
     return `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(maxAgeMs / 1000)}${secureCookies ? '; Secure' : ''}`;
   }
+  /** Another HttpOnly cookie with this workspace's settings (an empty value with maxAge 0 clears it). */
+  function namedCookie(name, value, maxAgeMs) {
+    return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(maxAgeMs / 1000)}${secureCookies ? '; Secure' : ''}`;
+  }
   function userFromToken(token) {
     if (!token) return null;
     const row = one(`SELECT u.id, u.email, u.name, u.role, u.status, u.title, s.expires_at
@@ -104,7 +108,7 @@ function createAuth(store, { secureCookies, cookieName }) {
     if (RANK[req.user.role] < RANK[min]) return res.status(403).json({ error: 'Your role does not allow this.' });
     next();
   };
-  return { createSession, cookieFor, userFromToken, userFromRequest, userById, destroySession, destroyUserSessions, attach, requireUser, requireRole, COOKIE, SESSION_TTL_MS };
+  return { createSession, cookieFor, namedCookie, userFromToken, userFromRequest, userById, destroySession, destroyUserSessions, attach, requireUser, requireRole, COOKIE, SESSION_TTL_MS };
 }
 
 module.exports = { SSO_ONLY, createAuth, hashPassword, verifyPassword, passwordProblem, validEmail, id, sha256, rateLimiter, parseCookies, ROLES, RANK };

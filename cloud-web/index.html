@@ -6,6 +6,10 @@
 <title>Astute Nexa online</title>
 <meta name="description" content="Make an Astute Nexa workspace for your team on Basic or Pro: docs, sheets, slides, chat and video calls, mail, calendar and files in your browser.">
 <meta name="theme-color" content="#6D4BFF">
+<!-- Impact.com affiliate program: proves this site is ours -->
+<meta name='impact-site-verification' value='dc2ef268-fcef-4c3a-a0c2-e85bed12e512'>
+<!-- Impact.com tracking script, as Impact gave it. The server allows it by its hash (server/cloud.js). -->
+<script type="text/javascript">(function(i,m,p,a,c,t){c.ire_o=p;c[p]=c[p]||function(){(c[p].a=c[p].a||[]).push(arguments)};t=a.createElement(m);var z=a.getElementsByTagName(m)[0];t.async=1;t.src=i;z.parentNode.insertBefore(t,z)})('https://utt.impactcdn.com/P-A8452880-b9b2-489f-b92b-b2a5f634f0f01.js','script','impactStat',document,window);impactStat('transformLinks');impactStat('trackImpression');</script>
 <!-- Link previews (LinkedIn, X, Facebook, Slack). The server fills in {{origin}}: these sites need full addresses. -->
 <link rel="canonical" href="{{origin}}/cloud/">
 <meta property="og:type" content="website">
@@ -23,7 +27,13 @@
 <meta name="twitter:title" content="Astute Nexa: your whole office in your browser">
 <meta name="twitter:description" content="Docs, sheets, slides, chat and video calls, mail, calendar and files in one free workspace your team owns.">
 <meta name="twitter:image" content="{{origin}}/icons/og-image.png">
+<!-- So "Add to Home Screen" from this page also gets the Nexa name and icon. -->
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Nexa">
+<link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="192x192" href="/icons/icon-192.png">
 <link rel="stylesheet" href="/css/nexa.css">
 <style>
   .tabs { display: flex; gap: 6px; margin: 18px 0 4px; }
@@ -102,6 +112,19 @@
         <button class="btn primary big" type="submit">Make my workspace</button>
       </form>
       <p class="auth-foot">Already have a workspace? <a href="#open" id="to-open">Sign in</a></p>
+    </section>
+
+    <section id="verify" hidden>
+      <h2>Check your email</h2>
+      <p class="muted" style="margin:0">We sent a 6-digit code to <b id="verify-email"></b>. Type it here to finish making your workspace.</p>
+      <form id="verify-form">
+        <label class="field">Code <input class="input" name="code" required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" placeholder="123456" style="font-size:20px;letter-spacing:4px"></label>
+        <p class="small bad" id="verify-err" role="alert"></p>
+        <button class="btn primary big" type="submit">Confirm and make my workspace</button>
+      </form>
+      <p class="small muted" style="margin-top:12px">Didn’t get it? Check your spam or junk folder, or <button class="btn" type="button" id="resend">Send a new code</button></p>
+      <p class="small ok" id="resend-note" role="status"></p>
+      <p class="auth-foot"><a href="#" id="verify-back">Use a different email</a></p>
     </section>
 
     <section id="open" hidden>
