@@ -1,7 +1,7 @@
 /* Huddle: channels, direct messages, threads, reactions, file sharing and video calls. */
 'use strict';
 (function () {
-  const { h, $, $$, clear, icon, api, toast, fail, modal, menu, avatar, fmtTime, fmtDate, timeAgo, fileIcon, fileRoute, confirmBox } = Nexa;
+  const { h, $, $$, clear, icon, api, toast, fail, modal, menu, avatar, fmtTime, fmtDate, timeAgo, fileIcon, fileRoute, confirmBox, escapeHtml } = Nexa;
   const EMOJI = ['👍', '❤️', '😂', '🎉', '👀', '🙏', '🔥', '✅'];
   let S = null; // view state while Huddle is open
 
@@ -89,7 +89,7 @@
       callBadge,
       member ? h('button', { class: 'btn sm', onclick: () => Nexa.call.start(id, chanLabel(c), false) }, icon('phone', 15), 'Audio') : null,
       member ? h('button', { class: 'btn primary sm', onclick: () => Nexa.call.start(id, chanLabel(c), true) }, icon('video', 15), 'Video call') : null,
-      member && Nexa.state.user.role !== 'guest' ? h('button', { class: 'btn sm', title: 'Make a link someone without an account can use to join a call here', onclick: () => Nexa.call.invite(id) }, icon('link', 15), 'Call link') : null,
+      member && Nexa.state.user.role !== 'guest' ? h('button', { class: 'btn sm', title: 'Make a link someone without an account can use to join a call here', onclick: () => Nexa.call.linkBox(id) }, icon('link', 15), 'Call link') : null,
       h('button', { class: 'btn ghost icon sm', 'aria-label': 'Channel options', onclick: (e) => chanMenu(e.currentTarget, c, member) }, icon('more', 16)));
     S.list = h('div', { class: 'msgs' });
     const typing = h('div', { class: 'typing', 'data-typing': '' });
@@ -341,7 +341,7 @@
           window.MediaRecorder && navigator.mediaDevices.getDisplayMedia ? (C.recB = h('button', { class: 'btn', title: Nexa.pro.isPro() ? 'Record this call' : 'Recording calls is part of Pro', 'aria-label': 'Record', onclick: () => this.toggleRecord() }, icon('play', 18), 'Record')) : null,
           (C.notesB = h('button', { class: 'btn', title: 'Take call notes', 'aria-label': 'Call notes', onclick: () => this.toggleNotes() }, icon('edit', 18), 'Notes')),
           (C.chatB = h('button', { class: 'btn chat-btn', title: 'Chat with everyone in this call', 'aria-label': 'Chat', 'aria-expanded': 'false', onclick: () => { C.el.classList.remove('mini'); C.chat.toggle(); } }, icon('chat', 18), 'Chat', C.chatN = h('span', { class: 'chat-n', hidden: true }))),
-          h('button', { class: 'btn invite', title: 'Invite someone to this call', onclick: () => this.invite(cid) }, icon('link', 18), 'Invite'), h('button', { class: 'btn leave', onclick: () => this.leave() }, icon('phone', 18), 'Leave')));
+          h('button', { class: 'btn invite', title: 'Email an invite to this call', onclick: () => this.invite(cid) }, icon('share', 18), 'Share'), h('button', { class: 'btn leave', onclick: () => this.leave() }, icon('phone', 18), 'Leave')));
       C.el.querySelector('.row').insertBefore(C.clockEl = h('span', { class: 'muted small', style: { marginLeft: '8px' } }), C.el.querySelector('.row .grow'));
       C.el.querySelector('.row').insertBefore(C.recEl = h('span', { class: 'pill', hidden: true, style: { marginLeft: '8px', background: '#e5484d', color: '#fff' } }), C.el.querySelector('.row .grow'));
       C.notesBar = h('div', { class: 'notes-bar', hidden: true, role: 'status' });
@@ -504,8 +504,25 @@
       const c = C && C.el.querySelector('[data-count]'); if (c) c.textContent = ` · ${list.length} in call`;
       if (C) for (const x of list) if (x.guest && !C.guests.has(x.id)) { C.guests.add(x.id); this.guestTile(x.id); }
     },
-    // A link for someone without an account: it opens this one call and nothing else in the workspace.
+    // Share in a call: a new Relay email with a Cadence invite for the call and its join link. The person adds
+    // who it goes to and sends it. Copying the link stays on the invite in the email. Without Relay, it's the link box.
     async invite(cid) {
+      if (Nexa.state.onlineCalls) return this.online();
+      if (!Nexa.apps.relay || (Nexa.state.appsOff || []).includes('relay')) return this.linkBox(cid);
+      let r;
+      try { r = await api.post('/api/mail/call-invite', { channel_id: cid }); } catch (err) { return fail(err); }
+      let tz = null; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch { /* no zone */ }
+      Nexa.apps.relay.compose({ subject: r.title, body_html: this.shareBody(r), invite: { ...r, tz } });
+    },
+    // what the email says; the person can change it before sending
+    shareBody(r) {
+      const url = escapeHtml(r.url);
+      return `<p>You're invited to a video call${r.now ? ', starting now' : ''}.</p>`
+        + `<p><a href="${url}">Join the video call</a><br>${url}</p>`
+        + '<p>It opens in the browser. No account or app needed.</p>';
+    },
+    // A link for someone without an account: it opens this one call and nothing else in the workspace.
+    async linkBox(cid) {
       if (Nexa.state.onlineCalls) return this.online();
       let r;
       try { r = await api.post(`/api/channels/${encodeURIComponent(cid)}/call-link`, {}); } catch (err) { return fail(err); }
