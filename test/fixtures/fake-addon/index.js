@@ -21,6 +21,9 @@ module.exports = {
           items: [{ label: 'First thing', sub: 'due today', href: '#/fake/1', tone: 'warn' }, { label: 'Elsewhere', href: 'https://example.com/x' }, { label: 'Script', href: 'javascript:alert(1)' }] },
         { id: 'Bad id!', title: 'Dropped' }];
       },
+      // a paid-plan hold: with meta fake_gate = 1, every API call but the state and its own route waits for a plan
+      gate: (req) => (ctx.getMeta('fake_gate') === '1' && req.path.startsWith('/api/') && !['/api/state', '/api/fake'].includes(req.path) ? 'Pick a plan first.' : null),
+      planNeeded: () => ctx.getMeta('fake_gate') === '1',
       seatConfirm: ({ confirmed }) => (confirmed ? null : { error: 'Confirm first.', seat_confirm: { seats: 2 } }),
       // one AI tool, for owners and admins only
       mcp: {

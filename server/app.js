@@ -90,6 +90,15 @@ function createServer(opts = {}) {
   app.use('/api/mail/import', express.raw({ type: () => true, limit: MAX_CONTENT }));
   app.use('/api/upload', express.raw({ type: () => true, limit: maxUpload }));
   app.use('/api', express.json({ limit: MAX_CONTENT }));
+  // An add-on with paid plans can hold a workspace until its owner picks one: hooks.gate(req) answers with the reason,
+  // or null. Signing in, the workspace's state and the plan pages stay open, so the owner can pick a plan and pay.
+  app.use((req, res, next) => {
+    if (!hooks.gate) return next();
+    let why = null;
+    try { why = hooks.gate(req); } catch { why = null; }
+    if (!why) return next();
+    res.status(402).json({ error: why, plan_needed: true });
+  });
   // After anything that may add or remove a person or an AI assistant connection, an add-on can follow the change.
   app.use((req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') res.on('finish', () => {
@@ -108,7 +117,9 @@ function createServer(opts = {}) {
   app.get('/api/state', (req, res) => {
     res.json({ setupNeeded: userCount() === 0, workspace: workspaceName(), user: publicUser(req.user), forgotByEmail: !!(account && account.canEmail()), sourceUrl: SOURCE_URL, version: PKG.version,
       linkBase, sso: opts.ssoProviders || [], cloud: opts.cloud || null, onlineCalls: opts.onlineCalls || null,
-      plan: req.user ? plan.features() : null, brand: brand(), workspaceSso: hooks.ssoPublicInfo ? hooks.ssoPublicInfo() : null, update: require('./updater').publicStatus() });
+      plan: req.user ? plan.features() : null, brand: brand(), workspaceSso: hooks.ssoPublicInfo ? hooks.ssoPublicInfo() : null, update: require('./updater').publicStatus(),
+      // a workspace waiting on its owner to pick a paid plan (see hooks.gate)
+      planNeeded: !!(req.user && hooks.planNeeded && hooks.planNeeded()) });
   });
 
   app.post('/api/setup', wrap(async (req, res) => {

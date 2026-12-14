@@ -16,6 +16,7 @@
     Nexa.state.linkBase = s.linkBase || ''; Nexa.state.sso = s.sso || []; Nexa.state.cloud = s.cloud || null; Nexa.state.forgotByEmail = !!s.forgotByEmail;
     Nexa.state.onlineCalls = s.onlineCalls || null;
     Nexa.state.plan = s.plan || null;
+    Nexa.state.planNeeded = !!s.planNeeded;
     Nexa.pro.applyBrand(s.brand || null);
     if (s.update) watchUpdates(s.update);
     const hash = location.hash.slice(1);
