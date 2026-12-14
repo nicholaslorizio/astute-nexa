@@ -78,9 +78,14 @@ test('cloud: many workspaces from one link, kept apart', async (t) => {
   const anon = browser(cloud.base);
 
   await t.test('the address opens the start page', async () => {
-    const r = await anon.get('/');
-    assert.equal(r.status, 302);
-    assert.equal(r.headers.get('location'), '/cloud/');
+    const root = await anon.get('/');
+    assert.equal(root.status, 200, 'the bare address answers with the start page itself, no redirect');
+    assert.match(root.text, /Make your workspace/);
+    assert.match(root.text, /<meta name='impact-site-verification' value='[0-9a-f-]+'>/, 'the affiliate network can read its tag at the bare address');
+    assert.match(root.text, /<script type="text\/javascript">\(function\(i,m,p,a,c,t\)[\s\S]*utt\.impactcdn\.com[\s\S]*impactStat\('trackImpression'\);<\/script>/, "Impact's tracking script is in the page");
+    const csp = root.headers.get('content-security-policy');
+    assert.match(csp, /script-src 'self' 'sha256-[A-Za-z0-9+/=]+' https:\/\/utt\.impactcdn\.com;/, 'only that one inline script and Impact\'s loader are allowed');
+    assert.doesNotMatch(csp, /unsafe-inline'[^;]*;\s*style|script-src[^;]*unsafe/, 'no blanket inline scripts');
     const page = await anon.get('/cloud/');
     assert.equal(page.status, 200);
     assert.match(page.text, /Make your workspace/);
