@@ -94,6 +94,8 @@
     const list = (c.sso || []).filter((p) => names[p]);
     if (!list.length) return;
     const box = $('sso-new');
+    // the news and offers box sits above the Google and Apple buttons, so people who use them see it too
+    box.before($('marketing-box'));
     for (const p of list) {
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'btn big'; b.textContent = names[p];
@@ -101,7 +103,7 @@
         const n = clean(cf.name.value);
         if (!cf.name.checkValidity() || !n) { cf.name.reportValidity(); return; }
         remember();
-        location.href = `/sso/${p}/start?create=${encodeURIComponent(n)}&workspace=${encodeURIComponent(cf.workspace.value.trim())}`;
+        location.href = `/sso/${p}/start?create=${encodeURIComponent(n)}&workspace=${encodeURIComponent(cf.workspace.value.trim())}${cf.optout.checked ? '&optout=1' : ''}`;
       };
       box.append(b);
     }
@@ -121,7 +123,9 @@
     } catch { /* offline: let the create call answer */ }
     const person = cf.person.value.trim();
     const body = { name: person, email: cf.email.value.trim(), password: cf.password.value,
-      workspace: cf.workspace.value.trim() || (person.split(/\s+/)[0] + '’s team'), sampleContent: cf.sample.checked };
+      workspace: cf.workspace.value.trim() || (person.split(/\s+/)[0] + '’s team'), sampleContent: cf.sample.checked,
+      // unticked unless they tick it: ticked means no news and offers, account and service email still comes
+      marketingOptOut: cf.optout.checked };
     try {
       const j = await create(n, body);
       // the server emailed a code first: the workspace is made once the code checks out

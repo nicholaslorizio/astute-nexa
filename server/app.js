@@ -29,6 +29,7 @@ const { attachCallNotes } = require('./callnotes');
 const { attachCrews } = require('./crews');
 const { serveAddon } = require('./addon');
 const { createAssets } = require('./assets');
+const { createMarketing } = require('./marketing');
 const NexaHome = require('../shared/home');
 
 const KINDS = ['doc', 'sheet', 'deck', 'folder', 'upload'];
@@ -77,6 +78,12 @@ function createServer(opts = {}) {
     if (opts.secureCookies) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     next();
   });
+
+  // News and offers from Astute Nexa (server/marketing.js). The unsubscribe link in those emails works without
+  // signing in and before any plan check, so it works for everyone, held workspaces too.
+  const marketing = createMarketing({ store, linkBase, audit,
+    publicUrl: String(opts.publicUrl || (opts.billing && opts.billing.publicUrl) || '').replace(/\/$/, '') });
+  marketing.routes(app);
 
   // ---------- CSRF: mutating API calls need our header and a same-origin Origin ----------
   app.use('/api', (req, res, next) => {
@@ -149,7 +156,7 @@ function createServer(opts = {}) {
 
   app.post('/api/setup', wrap(async (req, res) => {
     if (opts.setupGate && !opts.setupGate(req)) throw new HttpError(403, 'Create a workspace from the start page.');
-    const { workspace, name, email, password, sampleContent } = req.body || {};
+    const { workspace, name, email, password, sampleContent, marketingOptOut } = req.body || {};
     if (!A.validEmail(email)) throw bad('Enter a valid email.');
     const pw = A.passwordProblem(password); if (pw) throw bad(pw);
     if (!name || !String(name).trim()) throw bad('Enter your name.');
@@ -157,7 +164,10 @@ function createServer(opts = {}) {
     tx(() => {
       if (userCount() > 0) throw new HttpError(409, 'This workspace is already set up.');
       run("INSERT OR REPLACE INTO meta (k, v) VALUES ('workspace', ?)", plainText(workspace || 'Astute Nexa', 80));
-      run('INSERT INTO users (id, email, name, pass_hash, role, created_at) VALUES (?,?,?,?,?,?)', uid, email.trim(), plainText(name, 80).trim(), A.hashPassword(password), 'owner', Date.now());
+      // the owner's email stays with the workspace for account and service mail; the box on the start page says
+      // whether they also want news and offers (unticked: they do), and when they chose is kept with it
+      run('INSERT INTO users (id, email, name, pass_hash, role, created_at, marketing_opt_out, marketing_changed_at) VALUES (?,?,?,?,?,?,?,?)',
+        uid, email.trim(), plainText(name, 80).trim(), A.hashPassword(password), 'owner', Date.now(), marketingOptOut === true ? 1 : 0, typeof marketingOptOut === 'boolean' ? Date.now() : null);
       run("INSERT OR REPLACE INTO meta (k, v) VALUES ('join_token', ?)", require('node:crypto').randomBytes(18).toString('base64url'));
       run("INSERT OR REPLACE INTO meta (k, v) VALUES ('join_enabled', '1')");
       run("INSERT OR REPLACE INTO meta (k, v) VALUES ('plan', 'free')");
@@ -940,6 +950,8 @@ function createServer(opts = {}) {
     systemMail: relay.systemMail, canSend: relay.canSend, publicUrl: String(opts.publicUrl || (opts.billing && opts.billing.publicUrl) || '').replace(/\/$/, ''),
     deleteWorkspace: opts.deleteWorkspace || null, cloudName: opts.cloud ? opts.cloud.name : null,
     onPaidPlan: () => getMeta('plan') === 'pro' && !!getMeta('stripe_customer') });
+  // each person's choice about news and offers, in their profile
+  marketing.apiRoutes(app, { auth, HttpError });
 
   // ---------- Google or Apple sign-in ----------
   // The cloud host checks the provider's answer, then calls this with a verified email.
@@ -959,7 +971,8 @@ function createServer(opts = {}) {
       tx(() => {
         if (userCount() > 0) throw new HttpError(409, 'This workspace is already set up.');
         run("INSERT OR REPLACE INTO meta (k, v) VALUES ('workspace', ?)", plainText(setup.workspace || (nm.split(/\s+/)[0] + '’s crew'), 80));
-        run('INSERT INTO users (id, email, name, pass_hash, role, created_at, email_checked) VALUES (?,?,?,?,?,?,1)', uid, email, nm, A.SSO_ONLY, 'owner', Date.now());
+        run('INSERT INTO users (id, email, name, pass_hash, role, created_at, email_checked, marketing_opt_out, marketing_changed_at) VALUES (?,?,?,?,?,?,1,?,?)',
+          uid, email, nm, A.SSO_ONLY, 'owner', Date.now(), setup.marketingOptOut === true ? 1 : 0, typeof setup.marketingOptOut === 'boolean' ? Date.now() : null);
         run("INSERT OR REPLACE INTO meta (k, v) VALUES ('join_token', ?)", require('node:crypto').randomBytes(18).toString('base64url'));
         run("INSERT OR REPLACE INTO meta (k, v) VALUES ('join_enabled', '1')");
         run("INSERT OR REPLACE INTO meta (k, v) VALUES ('plan', 'free')");
@@ -1043,7 +1056,7 @@ function createServer(opts = {}) {
 
   const server = http.createServer(app);
   huddle.attachSockets(server);
-  return { app, server, store, ssoSignIn, ssoWaitsOnTwoStep, receiveMail: relay.receiveMail,
+  return { app, server, store, ssoSignIn, ssoWaitsOnTwoStep, marketing, receiveMail: relay.receiveMail,
     applyBilling: (c) => !!(hooks.applyBilling && hooks.applyBilling(c)), syncSeats: () => (hooks.seats ? hooks.seats.sync() : Promise.resolve()),
     close: () => { huddle.close(); if (hooks.close) hooks.close(); server.close(); store.db.close(); } };
 }
