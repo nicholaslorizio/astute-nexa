@@ -498,6 +498,8 @@ table.sheet tr.frozen th, table.sheet tr.frozen td { position: sticky; top: 27px
 .h-head { flex-wrap: wrap; }
 .call-bar { flex-wrap: wrap; }
 .call-bar .btn.invite { padding: 0 16px; gap: 6px; }
+.call-bar .btn.share-screen { padding: 0 16px; gap: 6px; }
+.call-bar .btn.on { background: var(--brand); border-color: var(--brand); color: #fff; }
 @media (max-width: 600px) {
   .huddle .h-side { display: none; }
   .huddle.list .h-side { display: block; width: 100%; border-right: 0; }
@@ -507,6 +509,7 @@ table.sheet tr.frozen th, table.sheet tr.frozen td { position: sticky; top: 27px
   .h-head .grow { flex-basis: 50%; }
   .call-bar { gap: 8px; padding: 10px 8px; }
   .call-bar .btn[aria-label="Raise hand"] { display: none; }
+  .call-bar .btn.share-screen span { display: none; } .call-bar .btn.share-screen { padding: 0; }
 }
 
 /* admin console */
