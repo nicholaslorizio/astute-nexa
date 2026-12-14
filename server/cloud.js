@@ -176,7 +176,7 @@ function createCloud(opts = {}) {
     else if (!exists(name)) return page(res, 404, 'Open your workspace first', 'Go to the start page and open your workspace, then sign in.');
     const st = {
       p, state: b64u(crypto.randomBytes(18)), nonce: b64u(crypto.randomBytes(18)), verifier: b64u(crypto.randomBytes(32)),
-      name, create: !!create, workspace: q.workspace ? String(q.workspace).slice(0, 80) : null,
+      name, create: !!create, workspace: q.workspace ? String(q.workspace).slice(0, 80) : null, solo: !!create && q.solo === '1',
       invite: q.invite ? String(q.invite).slice(0, 100) : null, join: q.join ? String(q.join).slice(0, 100) : null,
       exp: Date.now() + 10 * 60 * 1000,
     };
@@ -239,7 +239,7 @@ function createCloud(opts = {}) {
     }
     let session;
     try {
-      session = t.ssoSignIn({ email: claims.email, name, invite: st.invite, join: st.join, setup: st.create ? { workspace: st.workspace } : null, ip, ua });
+      session = t.ssoSignIn({ email: claims.email, name, invite: st.invite, join: st.join, setup: st.create ? { workspace: st.workspace, solo: !!st.solo } : null, ip, ua });
     } catch (e) {
       if (made) remove(st.name);
       return fail(e.status && e.status < 500 ? e.message : 'Something went wrong on the server.');

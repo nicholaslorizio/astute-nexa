@@ -146,16 +146,19 @@ function createServer(opts = {}) {
   app.post('/api/setup', wrap(async (req, res) => {
     if (opts.setupGate && !opts.setupGate(req)) throw new HttpError(403, 'Create a workspace from the start page.');
     const { workspace, name, email, password, sampleContent } = req.body || {};
+    // "Just me": one person on their own. No team link until they ask for one; inviting anyone makes it a team.
+    const solo = (req.body || {}).solo === true;
     if (!A.validEmail(email)) throw bad('Enter a valid email.');
     const pw = A.passwordProblem(password); if (pw) throw bad(pw);
     if (!name || !String(name).trim()) throw bad('Enter your name.');
     const uid = A.id('u');
     tx(() => {
       if (userCount() > 0) throw new HttpError(409, 'This workspace is already set up.');
-      run("INSERT OR REPLACE INTO meta (k, v) VALUES ('workspace', ?)", plainText(workspace || 'Astute Nexa', 80));
+      run("INSERT OR REPLACE INTO meta (k, v) VALUES ('workspace', ?)", plainText(workspace || (solo ? String(name).trim() : 'Astute Nexa'), 80));
       run('INSERT INTO users (id, email, name, pass_hash, role, created_at) VALUES (?,?,?,?,?,?)', uid, email.trim(), plainText(name, 80).trim(), A.hashPassword(password), 'owner', Date.now());
       run("INSERT OR REPLACE INTO meta (k, v) VALUES ('join_token', ?)", require('node:crypto').randomBytes(18).toString('base64url'));
-      run("INSERT OR REPLACE INTO meta (k, v) VALUES ('join_enabled', '1')");
+      run("INSERT OR REPLACE INTO meta (k, v) VALUES ('join_enabled', ?)", solo ? '0' : '1');
+      if (solo) run("INSERT OR REPLACE INTO meta (k, v) VALUES ('solo', '1')");
       run("INSERT OR REPLACE INTO meta (k, v) VALUES ('plan', 'free')");
       seed.channels(store, uid);
       if (sampleContent !== false) seed.files(store, uid);
@@ -251,6 +254,7 @@ function createServer(opts = {}) {
     const token = require('node:crypto').randomBytes(24).toString('base64url');
     run('INSERT INTO invites (token_hash, email, role, created_by, created_at, expires_at) VALUES (?,?,?,?,?,?)',
       A.sha256(token), email.trim(), role, req.user.id, Date.now(), Date.now() + 7 * 86400000);
+    if (role !== 'guest') run("DELETE FROM meta WHERE k = 'solo'"); // the first teammate makes a "Just me" workspace a team
     audit(req, 'user.invited', email.trim(), { role });
     res.json({ token, path: `${linkBase}/#/invite/${token}`, expiresInDays: 7 });
   });
@@ -798,6 +802,8 @@ function createServer(opts = {}) {
     const logo = getMeta('brand_logo') || null, color = getMeta('brand_color') || null;
     return logo || color ? { logo, color } : null;
   };
+  // a "Just me" workspace turns into a team the first time its owner shares it: same workspace, same files
+  const becomeTeam = () => run("DELETE FROM meta WHERE k = 'solo'");
   function joinAllowed(token) {
     const t = getMeta('join_token');
     if (getMeta('join_enabled') !== '1' || !t || typeof token !== 'string' || token.length !== t.length) return false;
@@ -808,6 +814,8 @@ function createServer(opts = {}) {
       join_domain: getMeta('join_domain') || '', plan: getMeta('plan') || 'free', external_mail: !!(opts.smtpUrl || opts.mailTransport),
       features: plan.features(), policies: plan.policies(), brand: plan.isPro() ? { logo: getMeta('brand_logo') || null, color: getMeta('brand_color') || null } : null,
       users: one("SELECT COUNT(*) AS n FROM users WHERE status = 'active'").n,
+      // made with "Just me" and nobody invited yet
+      solo: getMeta('solo') === '1',
       // an add-on adds its own fields, such as billing
       ...(hooks.settings ? hooks.settings() : {}) });
   });
@@ -815,6 +823,7 @@ function createServer(opts = {}) {
     const b = req.body || {};
     if (b.workspace !== undefined) { const w = plainText(b.workspace, 80).trim(); if (!w) throw bad('Workspace name cannot be empty.'); setMeta('workspace', w); }
     if (b.join_enabled !== undefined) setMeta('join_enabled', b.join_enabled ? '1' : '0');
+    if (b.join_enabled) becomeTeam();
     if (b.join_domain !== undefined) {
       const d = String(b.join_domain || '').trim().toLowerCase().replace(/^@/, '');
       if (d && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(d)) throw bad('Enter a domain like example.com, or leave it empty.');
@@ -926,10 +935,11 @@ function createServer(opts = {}) {
       uid = A.id('u');
       tx(() => {
         if (userCount() > 0) throw new HttpError(409, 'This workspace is already set up.');
-        run("INSERT OR REPLACE INTO meta (k, v) VALUES ('workspace', ?)", plainText(setup.workspace || (nm.split(/\s+/)[0] + '’s team'), 80));
+        run("INSERT OR REPLACE INTO meta (k, v) VALUES ('workspace', ?)", plainText(setup.workspace || (setup.solo ? nm : nm.split(/\s+/)[0] + '’s team'), 80));
         run('INSERT INTO users (id, email, name, pass_hash, role, created_at, email_checked) VALUES (?,?,?,?,?,?,1)', uid, email, nm, A.SSO_ONLY, 'owner', Date.now());
         run("INSERT OR REPLACE INTO meta (k, v) VALUES ('join_token', ?)", require('node:crypto').randomBytes(18).toString('base64url'));
-        run("INSERT OR REPLACE INTO meta (k, v) VALUES ('join_enabled', '1')");
+        run("INSERT OR REPLACE INTO meta (k, v) VALUES ('join_enabled', ?)", setup.solo ? '0' : '1');
+        if (setup.solo) run("INSERT OR REPLACE INTO meta (k, v) VALUES ('solo', '1')");
         run("INSERT OR REPLACE INTO meta (k, v) VALUES ('plan', 'free')");
         seed.channels(store, uid);
         if (setup.sampleContent !== false) seed.files(store, uid);
