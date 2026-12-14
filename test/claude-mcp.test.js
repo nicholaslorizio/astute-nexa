@@ -58,6 +58,58 @@ test('suggested edit operations', () => {
   assert.equal(deck.content.slides.length, 2);
   assert.match(deck.content.slides[1].elements[1].text, /• a\n• b/);
   assert.throws(() => applyOps('deck', { slides: [] }, [{ op: 'delete_slide', slide: 4 }]), /no slide 4/);
+  // AI assistants can change the look and layout of slides, not only their words
+  const base = () => ({ theme: 'aurora', slides: [{ id: 's1', elements: [
+    { id: 'e1', type: 'text', x: 80, y: 80, w: 400, h: 100, text: 'Hi', style: { size: 40 } },
+    { id: 'e2', type: 'shape', x: 0, y: 0, w: 100, h: 100, style: { shape: 'round', fill: '#112233' } },
+    { id: 'e3', type: 'chart', x: 500, y: 100, w: 400, h: 280, chart: { kind: 'bar', labels: ['Q1', 'Q2'], values: [3, 5] } },
+  ] }] });
+  const look = applyOps('deck', base(), [
+    { op: 'set_element', slide: 1, element_id: 'e2', x: 20, w: 300, style: { shape: 'hexagon', fill: '#7C5CFF', fill2: '#22D3EE', angle: 90, shadow: true } },
+    { op: 'set_element', slide: 1, element_id: 'e3', chart: { kind: 'donut', values: [4, 6] }, animation: 'rise' },
+    { op: 'set_element', slide: 1, element_id: 'e1', style: { size: null, bold: true, color: '#FFFFFF' } },
+    { op: 'add_element', slide: 1, type: 'icon', icon: 'star', x: 860, y: 20, w: 60, h: 60, style: { color: '#FFC145' } },
+    { op: 'arrange', slide: 1, element_id: 'e2', to: 'back' },
+    { op: 'set_slide', slide: 1, background: 'linear-gradient(135deg, #0B1020, #3D5AFE)', transition: 'zoom' },
+    { op: 'set_theme', theme: 'ember' },
+    { op: 'add_slide', title: 'Numbers', background: '#FFFFFF', elements: [{ type: 'chart', chart: { kind: 'pie', labels: ['A', 'B'], values: [1, 2] } }, { type: 'shape', text: 'Go', style: { shape: 'arrow', fill: '#FF6B35' } }] },
+    { op: 'delete_element', slide: 1, element_id: 'e1' },
+  ]);
+  const [one, two] = look.content.slides;
+  assert.equal(look.content.theme, 'ember');
+  assert.deepEqual(one.elements.map((e) => e.id).slice(0, 2), ['e2', 'e3'], 'the shape went to the back and the text box is gone');
+  assert.deepEqual(one.elements[0].style, { shape: 'hexagon', fill: '#7C5CFF', fill2: '#22D3EE', angle: 90, shadow: true });
+  assert.equal(one.elements[0].x, 20); assert.equal(one.elements[0].w, 300); assert.equal(one.elements[0].h, 100, 'unchanged values stay');
+  assert.deepEqual(one.elements[1].chart, { kind: 'donut', labels: ['Q1', 'Q2'], values: [4, 6] });
+  assert.equal(one.elements[1].anim, 'rise');
+  assert.equal(one.elements[2].type, 'icon'); assert.equal(one.elements[2].name, 'star');
+  assert.equal(one.bg, 'linear-gradient(135deg, #0B1020, #3D5AFE)'); assert.equal(one.transition, 'zoom');
+  assert.equal(two.bg, '#FFFFFF');
+  assert.deepEqual(two.elements.map((e) => e.type), ['text', 'chart', 'shape']);
+  assert.ok(look.preview.some((p) => /hexagon/.test(p.after)), 'the person sees what changes in Review');
+  const bold = applyOps('deck', base(), [{ op: 'set_element', slide: 1, element_id: 'e1', style: { size: null, bold: true } }]).content.slides[0].elements[0];
+  assert.deepEqual(bold.style, { bold: true }, 'a style set to null is cleared');
+  // anything that could load outside content or break the slide is refused by name
+  for (const [op, why] of [
+    [{ op: 'set_element', slide: 1, element_id: 'e2', style: { fill: 'url(https://x.example/a.png)' } }, /hex color/],
+    [{ op: 'set_element', slide: 1, element_id: 'e2', style: { backgroundImage: 'x' } }, /isn't a style/],
+    [{ op: 'set_element', slide: 1, element_id: 'e2', style: { shape: 'blob' } }, /shape must be one of/],
+    [{ op: 'set_slide', slide: 1, background: 'red; position: fixed' }, /hex color/],
+    [{ op: 'add_element', slide: 1, type: 'image' }, /type must be one of/],
+    [{ op: 'add_element', slide: 1, type: 'icon', icon: 'not-an-icon' }, /isn't an icon/],
+    [{ op: 'add_element', slide: 1, type: 'chart' }, /needs chart data/],
+    [{ op: 'set_element', slide: 1, element_id: 'e3', chart: { values: ['lots'] } }, /must be numbers/],
+    [{ op: 'set_element', slide: 1, element_id: 'e2', x: 'left' }, /x must be a number/],
+    [{ op: 'set_element', slide: 1, element_id: 'nope', x: 1 }, /no element "nope"/],
+    [{ op: 'set_element', slide: 1, element_id: 'e2', type: 'chart' }, /can't change type/],
+    [{ op: 'set_theme', theme: 'neon' }, /theme must be one of/],
+    [{ op: 'set_slide', slide: 1, transition: 'spin' }, /transition must be one of/],
+    [{ op: 'arrange', slide: 1, element_id: 'e2', to: 'middle' }, /to must be one of/],
+    [{ op: 'explode', slide: 1 }, /not "explode"/],
+  ]) assert.throws(() => applyOps('deck', base(), [op]), why, JSON.stringify(op));
+  assert.equal(applyOps('deck', base(), [{ op: 'set_element', slide: 1, element_id: 'e2', x: 99999 }]).content.slides[0].elements[1].x, 1920, 'positions stay near the slide');
+  const moved = applyOps('deck', { slides: [{ id: 'a', elements: [] }, { id: 'b', elements: [] }, { id: 'c', elements: [] }] }, [{ op: 'move_slide', slide: 3, to: 1 }]);
+  assert.deepEqual(moved.content.slides.map((s) => s.id), ['c', 'a', 'b']);
   assert.equal(htmlToText(toDocHtml('# Title\nSome **bold** text\n\n1. first\n2. second')), '# Title\nSome bold text\n\n- first\n- second');
 });
 
@@ -118,6 +170,37 @@ test('Claude through MCP', async (t) => {
     const k = await mcp.tool('create_file', { kind: 'deck', title: 'Pitch', slides: [{ title: 'Astute Nexa', body: ['Free', 'Yours'], notes: 'Smile' }] });
     const deck = await owner.get('/api/files/' + k.text.match(/id (f_[\w-]+)/)[1]);
     assert.equal(deck.body.content.slides[0].notes, 'Smile');
+    // an assistant can lay out a designed deck from the start, and read every part of it back
+    const designed = await mcp.tool('create_file', { kind: 'deck', title: 'Designed', theme: 'glacier', slides: [{ background: 'linear-gradient(135deg, #0EA5C6, #10B981)', transition: 'fade', elements: [
+      { type: 'text', x: 60, y: 60, w: 600, h: 90, text: 'Growth', style: { size: 54, bold: true }, animation: 'rise' },
+      { type: 'chart', x: 520, y: 160, w: 380, h: 300, chart: { kind: 'line', labels: ['Jan', 'Feb', 'Mar'], values: [2, 4, 9] } },
+      { type: 'icon', icon: 'sparkle', x: 60, y: 200, w: 80, h: 80 },
+      { type: 'shape', x: 0, y: 500, w: 960, h: 40, style: { shape: 'rect', fill: '#0C2733' } },
+    ] }] });
+    const designedId = designed.text.match(/id (f_[\w-]+)/)[1];
+    const saved = (await owner.get('/api/files/' + designedId)).body.content;
+    assert.equal(saved.theme, 'glacier');
+    assert.equal(saved.slides[0].bg, 'linear-gradient(135deg, #0EA5C6, #10B981)', 'a gradient background survives saving');
+    assert.deepEqual(saved.slides[0].elements.map((e) => e.type), ['text', 'chart', 'icon', 'shape']);
+    assert.equal(saved.slides[0].elements[0].anim, 'rise');
+    assert.deepEqual(saved.slides[0].elements[1].chart.values, [2, 4, 9]);
+    assert.equal(saved.slides[0].elements[2].name, 'sparkle');
+    const shown = (await mcp.tool('read_file', { file_id: designedId })).text;
+    assert.match(shown, /Theme glacier/);
+    assert.match(shown, /line chart Jan=2, Feb=4, Mar=9/);
+    assert.match(shown, /icon sparkle/);
+    assert.match(shown, /shape rect; at 0,500 size 960x40; style fill #0C2733/);
+    assert.match(shown, /animation rise/);
+    assert.equal((await mcp.tool('create_file', { kind: 'deck', title: 'Bad', slides: [{ elements: [{ type: 'shape', style: { fill: 'javascript:1' } }] }] })).isError, true);
+    // a suggested design change waits for a person, and accepting it keeps the chart, icon and look
+    const sg = await mcp.tool('suggest_edit', { file_id: designedId, summary: 'Make the chart a bar chart', changes: [{ op: 'set_element', slide: 1, element_id: saved.slides[0].elements[1].id, chart: { kind: 'bar' } }, { op: 'add_element', slide: 1, type: 'icon', icon: 'chart', x: 880, y: 20, w: 48, h: 48 }] });
+    assert.match(sg.text, /Nothing changed yet/);
+    const sid = (await owner.get('/api/files/' + designedId + '/review')).body.suggestions[0].id;
+    assert.equal((await owner.post('/api/files/' + designedId + '/suggestions/' + sid + '/accept', {})).status, 200);
+    const after = (await owner.get('/api/files/' + designedId)).body.content.slides[0];
+    assert.equal(after.elements[1].chart.kind, 'bar');
+    assert.deepEqual(after.elements.map((e) => e.type), ['text', 'chart', 'icon', 'shape', 'icon']);
+    assert.equal(after.elements[4].name, 'chart');
     assert.match((await mcp.tool('list_files', { view: 'mine' })).text, /Plan .*Budget|Budget .*Plan/s);
     assert.match((await mcp.tool('search', { query: 'friday' })).text, /Plan/);
   });

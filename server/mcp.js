@@ -105,18 +105,8 @@ function sheetText(content) {
   });
   return parts.join('\n\n');
 }
-function deckText(content) {
-  return (content.slides || []).map((s, i) => {
-    const els = (s.elements || []).map((e) => `  [${e.id}] ${e.type}${e.text !== undefined ? ': ' + String(e.text).replace(/\n/g, ' / ') : ''}`);
-    return `## Slide ${i + 1}\n${els.join('\n')}${s.notes ? `\n  notes: ${s.notes}` : ''}`;
-  }).join('\n\n');
-}
-function newSlide(i, { title, body, notes }) {
-  const els = [];
-  if (title) els.push({ id: 'c' + rand(4), type: 'text', x: 70, y: 50, w: 820, h: 80, text: String(title), style: { size: 40, bold: true } });
-  if (body) els.push({ id: 'c' + rand(4), type: 'text', x: 70, y: 150, w: 820, h: 340, text: Array.isArray(body) ? body.map((b) => '• ' + b).join('\n') : String(body), style: { size: 24 } });
-  return { id: 's' + rand(5), elements: els, ...(notes ? { notes: String(notes) } : {}) };
-}
+// decks: what an assistant reads and the edits it can suggest (charts, shapes, icons, layouts and looks too)
+const { deckText, newSlide, applyDeckOps, SUGGEST_HELP: DECK_HELP } = require('./deck-ops');
 
 // ---------- suggested edits: apply a list of operations to a file's content ----------
 const CELL = /^[A-Z]{1,3}[1-9]\d{0,6}$/;
@@ -165,30 +155,7 @@ function applyOps(kind, content, ops) {
       else throw new Error(`Sheets take "set", "clear" or "add_sheet", not "${op.op}".`);
     }
   } else if (kind === 'deck') {
-    c.slides = Array.isArray(c.slides) ? c.slides : [];
-    const slideAt = (n) => { const s = c.slides[(+n || 0) - 1]; if (!s) throw new Error(`There's no slide ${n}.`); return s; };
-    // apply from the end so slide numbers in later operations still mean the slides Claude read
-    for (const op of ops) {
-      if (op.op === 'set_text') {
-        const s = slideAt(op.slide);
-        const e = (s.elements || []).find((x) => x.id === op.element_id);
-        if (!e || e.type !== 'text') throw new Error(`Slide ${op.slide} has no text box "${op.element_id}".`);
-        preview.push({ what: `Slide ${op.slide} text`, before: String(e.text || ''), after: String(op.text ?? '') });
-        e.text = String(op.text ?? '');
-      } else if (op.op === 'set_notes') {
-        const s = slideAt(op.slide);
-        preview.push({ what: `Slide ${op.slide} notes`, before: String(s.notes || ''), after: String(op.notes ?? '') });
-        s.notes = String(op.notes ?? '');
-      } else if (op.op === 'add_slide') {
-        const after = op.after === undefined ? c.slides.length : Math.max(0, Math.min(c.slides.length, +op.after || 0));
-        c.slides.splice(after, 0, newSlide(after, op));
-        preview.push({ what: `New slide after slide ${after}`, before: '', after: [op.title, Array.isArray(op.body) ? op.body.join(' / ') : op.body].filter(Boolean).join(': ') });
-      } else if (op.op === 'delete_slide') {
-        const s = slideAt(op.slide);
-        preview.push({ what: `Remove slide ${op.slide}`, before: (s.elements || []).map((e) => e.text || '').filter(Boolean).join(' / '), after: '' });
-        c.slides.splice(+op.slide - 1, 1);
-      } else throw new Error(`Decks take "set_text", "set_notes", "add_slide" or "delete_slide", not "${op.op}".`);
-    }
+    applyDeckOps(c, ops, preview);
   } else throw new Error('Only documents, sheets and decks take suggested edits.');
   return { content: c, preview };
 }
@@ -680,15 +647,15 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
     { name: 'fetch', title: 'Fetch a search result', description: 'Read the full text of a search result by its id: a file id, or "channel:<channel id>" for a chat channel. Used by ChatGPT deep research and company knowledge.',
       inputSchema: { type: 'object', properties: { id: str }, required: ['id'] }, annotations: { readOnlyHint: true },
       outputSchema: { type: 'object', properties: { id: str, title: str, text: str, url: str, metadata: { type: 'object' } }, required: ['id', 'title', 'text', 'url'] } },
-    { name: 'read_file', title: 'Read a file', description: 'Read a document (as text, plus HTML when format is "html"), a sheet (every filled cell with its formula and value), or a deck (slides, text box ids and notes). Use the ids and exact text it shows when you suggest edits.',
+    { name: 'read_file', title: 'Read a file', description: 'Read a document (as text, plus HTML when format is "html"), a sheet (every filled cell with its formula and value), or a deck (theme, then for each slide its background, transition, notes and every element: its id, type, place, size, text, shape, colors, icon, chart data and animation). Use the ids and exact text it shows when you suggest edits.',
       inputSchema: { type: 'object', properties: { file_id: str, format: { type: 'string', enum: ['text', 'html'] } }, required: ['file_id'] }, annotations: { readOnlyHint: true } },
-    { name: 'create_file', title: 'Create a file', description: 'Make a new file owned by the person. doc: content is Markdown or HTML; in Markdown, :shortcodes: like :rocket: become emoji. sheet: rows is a list of rows (each a list of values or =formulas) starting at A1, or cells is {"A1": "value"}. deck: slides is a list of {title, body (text or a list of bullet points), notes}. folder_id puts it in a folder.',
+    { name: 'create_file', title: 'Create a file', description: 'Make a new file owned by the person. doc: content is Markdown or HTML; in Markdown, :shortcodes: like :rocket: become emoji. sheet: rows is a list of rows (each a list of values or =formulas) starting at A1, or cells is {"A1": "value"}. deck: theme is aurora, daybreak, ember, glacier or terminal, and slides is a list of {title, body (text or a list of bullet points), notes, background, transition, elements}, where elements are laid out as suggest_edit describes for decks. folder_id puts it in a folder.',
       inputSchema: { type: 'object', properties: { kind: { type: 'string', enum: ['doc', 'sheet', 'deck'] }, title: str, content: str, rows: { type: 'array', items: { type: 'array' } }, cells: { type: 'object' },
-        slides: { type: 'array', items: { type: 'object', properties: { title: str, body: {}, notes: str } } }, folder_id: str }, required: ['kind', 'title'] } },
+        theme: str, slides: { type: 'array', items: { type: 'object', properties: { title: str, body: {}, notes: str, background: str, transition: str, elements: { type: 'array', items: { type: 'object' } } } } }, folder_id: str }, required: ['kind', 'title'] } },
     { name: 'suggest_edit', title: 'Suggest an edit', description: 'Suggest changes to an existing document, sheet or deck. Nothing changes until a person who can edit the file accepts it in Nexa, where they see each change. summary says what and why in one line. changes is a list of operations.\n'
       + 'Documents: {"op":"replace","find":"exact HTML or text from read_file with format html","text":"new text or HTML"}, {"op":"insert_after","find":"...","text":"..."}, {"op":"append","text":"Markdown or HTML"}, {"op":"rewrite","text":"the whole document in Markdown or HTML"}. "find" must appear exactly once.\n'
       + 'Sheets: {"op":"set","cell":"B7","value":"123 or =SUM(B2:B6)","sheet":"optional sheet name"}, {"op":"clear","cell":"B7"}, {"op":"add_sheet","sheet":"Name"}.\n'
-      + 'Decks (slide numbers from 1): {"op":"set_text","slide":2,"element_id":"e1","text":"..."}, {"op":"set_notes","slide":2,"notes":"..."}, {"op":"add_slide","after":2,"title":"...","body":["point","point"],"notes":"..."}, {"op":"delete_slide","slide":3}.',
+      + DECK_HELP,
       inputSchema: { type: 'object', properties: { file_id: str, summary: str, changes: { type: 'array', items: { type: 'object' } } }, required: ['file_id', 'summary', 'changes'] } },
     { name: 'list_suggestions', title: 'List suggestions', description: 'See open suggested edits and comments on a file, and whether people accepted or rejected earlier suggestions.',
       inputSchema: { type: 'object', properties: { file_id: str }, required: ['file_id'] }, annotations: { readOnlyHint: true } },
@@ -789,7 +756,9 @@ button.primary,a.primary{background:#6D4BFF;border-color:#6D4BFF;color:#fff}.log
         content = { sheets: [{ name: 'Sheet1', cells }] };
       } else if (a.kind === 'deck') {
         const slides = (Array.isArray(a.slides) && a.slides.length ? a.slides : [{ title: a.title }]).slice(0, 200).map((s, i) => newSlide(i, s || {}));
-        content = { theme: 'aurora', slides };
+        const theme = a.theme === undefined ? 'aurora' : String(a.theme);
+        if (!['aurora', 'daybreak', 'ember', 'glacier', 'terminal'].includes(theme)) throw new Error('theme must be aurora, daybreak, ember, glacier or terminal.');
+        content = { theme, slides };
       } else throw new Error('kind must be doc, sheet or deck.');
       const r = await call(user, 'POST', '/api/files', { kind: a.kind, title: a.title, parent_id: a.folder_id || undefined, content });
       if (agentId(user)) run('UPDATE files SET agent_id = ? WHERE id = ?', agentId(user), r.file.id);
