@@ -65,7 +65,7 @@ function attachSignInRules({ store, auth, audit, HttpError, app, twoStep, ssoReq
     const on = !!(req.body || {}).required;
     if (on === twoStepRequired()) return res.json({ ok: true, required: on });
     if (!on && req.user.role !== 'owner') throw new HttpError(403, 'Only an owner can stop requiring two-step sign-in.');
-    if (on && !twoStep.isOn(req.user.id) && one('SELECT pass_hash FROM users WHERE id = ?', req.user.id).pass_hash !== A.SSO_ONLY) throw bad('Turn on your own two-step sign-in first, under Your profile.');
+    if (on && !twoStep.isOn(req.user.id) && one('SELECT pass_hash FROM users WHERE id = ?', req.user.id).pass_hash !== A.SSO_ONLY) throw bad('Turn on your own two-step sign-in first: open your account menu and choose Two-step sign-in.');
     run("INSERT OR REPLACE INTO meta (k, v) VALUES ('require_two_step', ?)", on ? '1' : '0');
     audit(req, 'settings.two_step_required', null, { required: on });
     res.json({ ok: true, required: on });
