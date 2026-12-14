@@ -1,4 +1,4 @@
-/* Sign-up, sign-in, team join link and invite screens. */
+/* Sign-up, sign-in, join link and invite screens. */
 'use strict';
 (function () {
   const { h, icon, logo, api, APPS, clear, toast } = Nexa;
@@ -69,18 +69,18 @@
         pwField(),
         h('details', {}, h('summary', { class: 'muted small', style: { cursor: 'pointer' } }, 'More options'),
           h('div', { class: 'col', style: { marginTop: '10px' } },
-            h('label', { class: 'field' }, 'Team or company name', h('input', { class: 'input', name: 'workspace', placeholder: 'Defaults to your name' })),
+            h('label', { class: 'field' }, 'Crew or company name', h('input', { class: 'input', name: 'workspace', placeholder: 'Defaults to your name' })),
             h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'sample', checked: true }), 'Add a sample doc, budget and deck'))),
         h('button', { class: 'btn primary big', type: 'submit' }, 'Create my workspace'));
       submitter(form, async (d) => {
-        const workspace = (d.workspace || '').trim() || (d.name.trim().split(/\s+/)[0] + '’s team');
+        const workspace = (d.workspace || '').trim() || (d.name.trim().split(/\s+/)[0] + '’s crew');
         await api.post('/api/setup', { name: d.name, email: d.email, password: d.password, workspace, sampleContent: !!d.sample });
         location.hash = '#/home';
         await Nexa.boot(true);
       });
       frame([h('span', { class: 'pill brand' }, icon('sparkle', 14), 'Free while in early access'),
         h('h2', { style: { marginTop: '14px' } }, 'Create your workspace'),
-        h('p', { class: 'muted', style: { margin: 0 } }, 'Three fields and you’re in. You’ll be the owner, and you can invite your team with one link.'),
+        h('p', { class: 'muted', style: { margin: 0 } }, 'Three fields and you’re in. You’ll be the owner, and you can invite your crew with one link.'),
         form,
         h('p', { class: 'auth-foot' }, 'Your data stays on this server. Nothing is sent to Astute.')]);
     },
@@ -98,7 +98,7 @@
         ? h('p', { class: 'auth-foot', style: { marginTop: 0 } }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); this.forgot(form.email.value); } }, 'Forgot your password?'))
         : h('p', { class: 'auth-foot', style: { marginTop: 0 } }, 'Forgot your password? Ask your admin for a password reset link.');
       frame([h('h2', {}, 'Welcome back'), h('p', { class: 'muted', style: { margin: 0 } }, `Sign in to ${Nexa.state.workspace}.`), ssoButtons(), form,
-        h('p', { class: 'auth-foot' }, 'New here? Ask your admin for the team link, or for an invite.'), forgot, otherWorkspace()]);
+        h('p', { class: 'auth-foot' }, 'New here? Ask your admin for the join link, or for an invite.'), forgot, otherWorkspace()]);
     },
     // the second step: a yes from their phone, the 6-digit code from their authenticator app, or a backup code.
     // ticket is null after a Google or Apple sign-in: the server keeps it in a cookie for this browser.
@@ -185,8 +185,8 @@
         pwField(),
         h('button', { class: 'btn primary big', type: 'submit' }, `Join ${info.workspace}`));
       submitter(form, async (d) => { await api.post('/api/join/' + encodeURIComponent(token), d); location.hash = '#/home'; await Nexa.boot(true); });
-      frame([h('span', { class: 'pill brand' }, 'Team link'), h('h2', { style: { marginTop: '14px' } }, `Join ${info.workspace}`),
-        h('p', { class: 'muted', style: { margin: 0 } }, 'Make your account and you’ll land straight in the team chat.'), ssoButtons({ join: token }), form,
+      frame([h('span', { class: 'pill brand' }, 'Join link'), h('h2', { style: { marginTop: '14px' } }, `Join ${info.workspace}`),
+        h('p', { class: 'muted', style: { margin: 0 } }, 'Make your account and you’ll land straight in the crew chat.'), ssoButtons({ join: token }), form,
         h('p', { class: 'auth-foot' }, h('a', { href: '#/login' }, 'Already have an account? Sign in'))]);
     },
     // a crew's invite link (server/crews.js): make a member account and land in that crew's room

@@ -26,7 +26,7 @@ function limitsFromEnv(env = process.env) {
 const PERM_ROLES = ['admin', 'member', 'guest'];
 const PERMISSIONS = [
   { key: 'invite', label: 'Invite people', help: 'Make invite links. Only owners can invite admins.', defaults: { admin: true, member: false, guest: false } },
-  { key: 'channels', label: 'Create channels', help: 'Start new team chat channels in Huddle.', defaults: { admin: true, member: true, guest: true } },
+  { key: 'channels', label: 'Create channels', help: 'Start new crew chat channels in Huddle.', defaults: { admin: true, member: true, guest: true } },
   { key: 'outside_mail', label: 'Email outside addresses', help: 'Send Relay mail to people outside the workspace.', defaults: { admin: true, member: true, guest: true } },
   { key: 'public_links', label: 'Make public file links', help: 'Share a Vault file with anyone who has the link.', defaults: { admin: true, member: true, guest: true } },
   { key: 'call_links', label: 'Make guest call links', help: 'Invite people without an account into a call.', defaults: { admin: true, member: true, guest: true } },
