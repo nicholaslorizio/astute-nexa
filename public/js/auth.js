@@ -170,6 +170,27 @@
       frame([h('span', { class: 'pill brand' }, 'Password reset'), h('h2', { style: { marginTop: '14px' } }, `Hi ${info.name.split(' ')[0]}`),
         h('p', { class: 'muted', style: { margin: 0 } }, `Pick a new password for ${info.workspace}. The link works once, and you'll be signed out everywhere else.`), form]);
     },
+    // a step an owner or admin asked for (server/sign-in-rules.js): a new password, or two-step sign-in for everyone
+    signInStep(step) {
+      const out = h('button', { class: 'btn ghost', type: 'button', onclick: async () => { await api.post('/api/logout').catch(() => {}); location.hash = '#/login'; Nexa.boot(true); } }, 'Sign out');
+      const first = String(Nexa.state.user.name || '').split(' ')[0] || 'there';
+      if (step === 'password') {
+        const form = h('form', {},
+          h('label', { class: 'field' }, 'Current password', h('input', { class: 'input', type: 'password', name: 'current', required: true, autocomplete: 'current-password' })),
+          pwField('New password'),
+          h('button', { class: 'btn primary big', type: 'submit' }, 'Save my new password'));
+        submitter(form, async (d) => {
+          await api.patch('/api/me', { currentPassword: d.current, newPassword: d.password });
+          toast('Password saved');
+          await Nexa.boot(true);
+        });
+        return frame([h('span', { class: 'pill brand' }, 'New password'), h('h2', { style: { marginTop: '14px' } }, `Hi ${first}`),
+          h('p', { class: 'muted', style: { margin: 0 } }, `An owner or admin of ${Nexa.state.workspace} asked you to pick a new password before you go on.`), form, out]);
+      }
+      frame([h('span', { class: 'pill brand' }, 'Two-step sign-in'), h('h2', { style: { marginTop: '14px' } }, `Hi ${first}`),
+        h('p', { class: 'muted', style: { margin: 0 } }, `${Nexa.state.workspace} needs two-step sign-in for everyone. After your password, Nexa asks for a code from an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator or 1Password.`),
+        h('button', { class: 'btn primary big', type: 'button', onclick: () => Nexa.twoStepOn(() => Nexa.boot(true)) }, icon('lock', 16), 'Turn on two-step sign-in'), out]);
+    },
     dead(msg) {
       frame([h('h2', {}, 'That link didn’t work'), h('p', { class: 'muted' }, msg), h('a', { class: 'btn', href: '#/login' }, 'Go to sign in')]);
     },
