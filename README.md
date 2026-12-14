@@ -281,7 +281,7 @@ No build step. The server is Node.js with Express, SQLite (built into Node) and 
 
 ## Coming next
 
-- **Add-ons on Pro:** RMM for a team's computers, HR, Recruiting, Books for accounting, and a Marketing engine for ads. Each needs Pro.
+- **Add-ons on Pro:** HR, Recruiting, Books for accounting, and a Marketing engine for ads. Each needs Pro. (RMM for a team's computers is now an add-on to Pro.)
 - **Cross-company chat.** Huddle works inside one workspace today. Chat and calls between different companies' workspaces are coming with paid plans, under proper licensing.
 
 ## Contact
