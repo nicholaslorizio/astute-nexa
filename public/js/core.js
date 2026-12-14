@@ -431,5 +431,21 @@ addEventListener('beforeunload', (e) => { if (Router.current && Router.current.d
 function applyTheme(t) { if (t === 'system') document.documentElement.removeAttribute('data-theme'); else document.documentElement.dataset.theme = t; try { localStorage.setItem('nexa-theme', t); } catch { /* private mode */ } }
 try { const t = localStorage.getItem('nexa-theme'); if (t && t !== 'system') document.documentElement.dataset.theme = t; } catch { /* ignore */ }
 
+// ---------- this phone approves sign-ins (server/two-step.js) ----------
+// The key that lets this browser answer "Is this you signing in?" stays here, for this workspace and person.
+const PHONES_KEY = 'nexa_two_step_phones';
+const phoneList = () => { try { return JSON.parse(localStorage.getItem(PHONES_KEY) || '[]').filter((p) => p && p.key && p.id); } catch { return []; } };
+const phoneSave = (list) => { try { localStorage.setItem(PHONES_KEY, JSON.stringify(list.slice(-20))); } catch { /* storage blocked */ } };
+Nexa.thisPhone = {
+  /** Every key this browser holds for this workspace (before sign-in we don't know whose account it is). */
+  keys: () => phoneList().filter((p) => p.ws === (Nexa.state.linkBase || '')),
+  /** This browser's key for the signed-in person, or null. */
+  get: () => phoneList().find((p) => p.ws === (Nexa.state.linkBase || '') && p.uid === (Nexa.state.user && Nexa.state.user.id)) || null,
+  save: (id, key) => phoneSave([...phoneList().filter((p) => !(p.ws === (Nexa.state.linkBase || '') && p.uid === Nexa.state.user.id)),
+    { ws: Nexa.state.linkBase || '', uid: Nexa.state.user.id, id, key }]),
+  /** Forget a phone this browser held (it was removed, or two-step sign-in went off). */
+  drop: (id) => phoneSave(phoneList().filter((p) => (id ? p.id !== id : !(p.ws === (Nexa.state.linkBase || '') && p.uid === (Nexa.state.user && Nexa.state.user.id))))),
+};
+
 Object.assign(Nexa, { h, $, $$, clear, svg, icon, pickPhoto, photoUrl, ICONS, APPS, KIND_APP, appById, appIcon, fileIcon, fileRoute, logo, api, ApiError, pad, timeAgo, fmtTime, fmtDate, fmtSize,
   initials, avatar, userById, debounce, uid, escapeHtml, toast, fail, modal, confirmBox, promptBox, menu, download, pickFile, readAsDataURL, copyText, applyTheme, hueFor, emojiPicker });
