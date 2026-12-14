@@ -2,17 +2,17 @@
 
 <h1 align="center">Astute Nexa</h1>
 
-<p align="center"><b>Docs, sheets, slides, chat and calls, mail, calendar and files. One free workspace your team owns.</b></p>
+<p align="center"><b>Docs, sheets, slides, chat and calls, mail, calendar and files. One workspace your team owns.</b></p>
 
-<p align="center"><a href="https://astutenexa.pro/cloud"><img src="https://img.shields.io/badge/Use_it_free-in_your_browser-6D4BFF?style=for-the-badge" alt="Use it free in your browser"></a> <a href="#download-for-your-computer"><img src="https://img.shields.io/badge/Download-Windows_%C2%B7_Mac_%C2%B7_Linux-22C7E8?style=for-the-badge" alt="Download for Windows, Mac or Linux"></a></p>
+<p align="center"><a href="https://astutenexa.pro/cloud"><img src="https://img.shields.io/badge/Use_it-in_your_browser-6D4BFF?style=for-the-badge" alt="Use it in your browser"></a> <a href="#download-for-your-computer"><img src="https://img.shields.io/badge/Download-Windows_%C2%B7_Mac_%C2%B7_Linux-22C7E8?style=for-the-badge" alt="Download for Windows, Mac or Linux"></a></p>
 
 <p align="center">Write · Grid · Deck · Huddle · Relay · Cadence · Vault</p>
 
-<h2 align="center"><a href="https://astutenexa.pro/cloud">Use it free in your browser</a></h2>
+<h2 align="center"><a href="https://astutenexa.pro/cloud">Use it in your browser</a></h2>
 
 <p align="center"><b><a href="https://astutenexa.pro/cloud">astutenexa.pro/cloud</a></b></p>
 
-<p align="center">Nothing to install · make a workspace for your team and invite them with one link · chat and video calls between users<br>On the free plan, the first visit after a quiet spell can take about a minute to load.</p>
+<p align="center">Nothing to install · make a workspace for your team and invite them with one link · chat and video calls between users<br>Basic is $15 a person a month and Pro, with every app, is $25 a person a month, with 14 days of Pro free to try.</p>
 
 <a id="download-for-your-computer"></a>
 <h3 align="center"><a href="https://github.com/nicholaslorizio/astute-nexa/raw/main/download/Astute-Nexa-Setup.exe">Download free for Windows</a></h3>
@@ -58,9 +58,9 @@ Mail between people on the same computer works right away. To email anyone else,
 
 ### Video calls from the downloaded app
 
-The downloaded app keeps everything on your computer, so nobody else can reach it. Its call buttons go through the free online version instead:
+The downloaded app keeps everything on your computer, so nobody else can reach it. Its call buttons go through the online version instead:
 
-1. Make a free online workspace at [astutenexa.pro/cloud](https://astutenexa.pro/cloud) if you don't have one.
+1. Make an online workspace at [astutenexa.pro/cloud](https://astutenexa.pro/cloud) if you don't have one.
 2. In the app, open **Huddle**, pick a conversation and click **Video call**.
 3. Type your online workspace's name once and click **Open for calls**. It opens in a new window and the app remembers it.
 4. Call anyone in that workspace, or click **Call link** there to text a link that someone can join from their phone with no account. Got a call link from someone else? Paste it in the same box and click **Join**.
@@ -111,7 +111,7 @@ Both have Google and Apple sign-in ready to switch on.
 
 ### Paid plans
 
-The hosted version has two plans. **Basic** is free: the whole suite, with your own data and your own AI agent. **Pro** is paid per person and can be picked when you make a workspace, so you go straight to card checkout. Every add-on needs Pro.
+The hosted version has two plans, both priced per person a month. **Basic** ($15) has the core apps: docs, sheets, slides, chat and calls, mail, calendar and files, with your own AI agent. **Pro** ($25) has every app, including Shield, Helm, RMM and Vault Compliance, with nothing extra to buy, and starts with a 14-day free trial. You pick a plan when you make a workspace and go straight to card checkout, where the price, the monthly renewal and the trial end date are shown before you pay. You can cancel in Nexa under **Settings > Plan** at any time. Workspaces made before this pricing keep the plan they have. Running your own copy of this repository stays free.
 
 This repository is the free suite, and it stays free and open source under the AGPL. Paid plans (Pro and Enterprise, card payments, email on your own domain, and single sign-on with directory sync) come from a separate add-on that is not part of this repository. The hosted version at [astutenexa.pro](https://astutenexa.pro/cloud) runs with it.
 
@@ -128,7 +128,7 @@ Relay can send to and receive from any email address, on every plan, with free s
 3. Go to **People**, copy the **team link** and send it to your team. Anyone with the link makes an account in seconds. You can limit it to your email domain or turn it off.
 4. Or invite someone by email from **People**. Invites can make them a member, an admin or a guest.
 
-**Admin console (for IT teams):** owners and admins open it from the account menu, the app grid, or **People > Admin console**. It has everyone in one list with search and filters, role changes, password reset links, turning accounts off and removing people, the invites nobody has used yet (with **Cancel invite**), a **Download people list** CSV, and **Roles and permissions**: a table where an owner ticks what admins, members and guests may do (invite people, create channels, email outside addresses, make public file links, make guest call links). Owners can always do everything. It's all on the Free plan, and every change goes into the activity log.
+**Admin console (for IT teams):** owners and admins open it from the account menu, the app grid, or **People > Admin console**. It has everyone in one list with search and filters, role changes, password reset links, turning accounts off and removing people, the invites nobody has used yet (with **Cancel invite**), a **Download people list** CSV, and **Roles and permissions**: a table where an owner ticks what admins, members and guests may do (invite people, create channels, email outside addresses, make public file links, make guest call links). Owners can always do everything. It's in every plan, and every change goes into the activity log.
 
 **Two-step sign-in:** anyone who signs in with a password can turn it on in **Profile and password**. After the password, Nexa asks for the 6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password or any app that takes a setup key). Turning it on gives 10 backup codes, each good for one sign-in without the phone. Turning it on signs out your other sessions. If someone loses their phone and their backup codes, an admin can turn it off for them from **People > More > Turn off two-step sign-in** (only an owner can for an admin or owner), which signs them out everywhere. People who sign in with Google, Apple or single sign-on use that provider's second step instead. App passwords for mail, calendar and file sync don't ask for a code.
 
@@ -154,7 +154,7 @@ Sharing works the same everywhere: a file is private until you share it, people 
 
 ## Use your own AI assistant in Nexa
 
-Nexa has a built-in MCP server, so anyone in a workspace can connect their own AI assistant (any app that takes a remote MCP server) and ask it to work with their files, mail, calendar, chat and call notes. Nexa adds no AI charges: each person uses their own assistant's plan. It works on the free plan.
+Nexa has a built-in MCP server, so anyone in a workspace can connect their own AI assistant (any app that takes a remote MCP server) and ask it to work with their files, mail, calendar, chat and call notes. Nexa adds no AI charges: each person uses their own assistant's plan. It works on every plan.
 
 In Nexa, open your account menu and choose **Connect an AI assistant**. Copy the address it shows. On the online version it looks like `https://astutenexa.pro/w/<your-workspace>/mcp`. Every assistant uses this same address.
 
@@ -281,7 +281,7 @@ No build step. The server is Node.js with Express, SQLite (built into Node) and 
 
 ## Coming next
 
-- **Add-ons on Pro:** HR, Recruiting, Books for accounting, and a Marketing engine for ads. Each needs Pro. (RMM for a team's computers is now an add-on to Pro.)
+- **Coming to Pro:** HR, Recruiting, Books for accounting, and a Marketing engine for ads, each included in Pro when it ships.
 - **Cross-company chat.** Huddle works inside one workspace today. Chat and calls between different companies' workspaces are coming with paid plans, under proper licensing.
 
 ## Contact

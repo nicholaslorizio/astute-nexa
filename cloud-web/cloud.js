@@ -49,17 +49,32 @@
     }, 300);
   });
 
-  // Basic (free) or Pro at sign-up. The plans come from the paid add-on; without it the choice stays hidden.
+  // Basic or Pro at sign-up. The plans and prices come from the paid add-on; without it the choice stays hidden.
+  // Either plan opens card checkout once the new workspace loads for its owner (the add-on reads nexa_start_plan).
   const picked = () => { const r = cf.querySelector('input[name=plan]:checked'); return r ? r.value : 'basic'; };
+  let plans = null;
+  const price = (c, iv) => (c ? '$' + (c / 100).toFixed(c % 100 ? 2 : 0) + ' a person a ' + (iv || 'month') : 'per person');
   fetch('/cloud/plans').then((r) => (r.ok ? r.json() : null)).then((p) => {
     if (!p || !p.pro) return;
-    const each = p.pro.priceCents ? '$' + (p.pro.priceCents / 100).toFixed(p.pro.priceCents % 100 ? 2 : 0) + ' a person' : 'per person';
-    $('pro-price').textContent = each + ' a ' + (p.pro.interval || 'month');
+    plans = p;
+    if (p.basic) {
+      $('basic-price').textContent = p.basic.priceCents ? price(p.basic.priceCents, p.basic.interval) : 'free';
+      if (p.basic.line) $('basic-line').textContent = p.basic.line;
+    }
+    $('pro-price').textContent = price(p.pro.priceCents, p.pro.interval);
     if (p.pro.line) $('pro-line').textContent = p.pro.line;
+    if (p.pro.trialDays) $('pro-price').textContent += ', ' + p.pro.trialDays + ' days free';
     $('plan-pick').hidden = false;
     if (/[?&#]plan=pro\b/.test(location.search + location.hash)) cf.querySelector('input[value=pro]').checked = true;
+    btnText();
   }).catch(() => {});
-  const btnText = () => { cf.querySelector('button[type=submit]').textContent = picked() === 'pro' ? 'Make my workspace and go to checkout' : 'Make my workspace'; };
+  // paid plans go to checkout; a free Basic (an older server) opens the workspace straight away
+  const paid = () => !!plans && (picked() === 'pro' || !!(plans.basic && plans.basic.priceCents));
+  const remember = () => { if (!paid()) return; try { sessionStorage.setItem('nexa_start_plan', picked()); if (picked() === 'pro') sessionStorage.setItem('nexa_start_pro', '1'); } catch { /* private window */ } };
+  const btnText = () => {
+    const trial = picked() === 'pro' && plans && plans.pro.trialDays;
+    cf.querySelector('button[type=submit]').textContent = trial ? 'Make my workspace and start my free trial' : paid() ? 'Make my workspace and go to checkout' : 'Make my workspace';
+  };
   cf.addEventListener('change', (e) => { if (e.target.name === 'plan') btnText(); });
 
   const names = { google: 'Continue with Google', apple: 'Continue with Apple' };
@@ -84,7 +99,7 @@
       b.onclick = () => {
         const n = clean(cf.name.value);
         if (!cf.name.checkValidity() || !n) { cf.name.reportValidity(); return; }
-        if (picked() === 'pro') { try { sessionStorage.setItem('nexa_start_pro', '1'); } catch { /* private window */ } }
+        remember();
         location.href = `/sso/${p}/start?create=${encodeURIComponent(n)}&workspace=${encodeURIComponent(cf.workspace.value.trim())}`;
       };
       box.append(b);
@@ -110,8 +125,8 @@
       const r = await fetch('/cloud/create?name=' + encodeURIComponent(n), { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-nexa-csrf': '1' }, body: JSON.stringify(body) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || 'Could not make the workspace.');
-      // Pro: the workspace opens straight onto card checkout (the add-on reads this once, for the owner)
-      if (picked() === 'pro') { try { sessionStorage.setItem('nexa_start_pro', '1'); } catch { /* private window */ } }
+      // a paid plan: the workspace opens straight onto card checkout (the add-on reads this once, for the owner)
+      remember();
       location.href = '/w/' + n + '#/home';
     } catch (ex) { $('create-err').textContent = ex.message; btn.disabled = false; }
   });

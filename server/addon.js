@@ -39,6 +39,8 @@
 //                              attachApps gets relay (importMail, setMailState, removeMail, upsertEvent, deleteEvent, ...) to file
 //                              what it brings in (see server/relay-cadence.js)
 //   applyBilling(change)       a plan change for this workspace; true when something changed
+//   gate(req)                  a reason to hold this request until the owner picks a paid plan (answered 402
+//                              with plan_needed: true), or null; planNeeded() is true while the workspace waits
 //   enterpriseReady()          true once a larger plan's limits should apply
 // and, on the add-on itself, limitsFromEnv() for its { pro, enterprise } limits and proFeatures, for server/plan.js
 //   close()                    when the server stops

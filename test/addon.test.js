@@ -74,6 +74,26 @@ test('with an add-on, its routes, limits, settings, confirms and browser file ar
   assert.equal((await owner.patch('/api/users/' + id, { role: 'member', confirm_seat: true })).status, 200);
 });
 
+test('an add-on can hold a workspace until a plan is picked, leaving the state and its own routes open', async (t) => {
+  const addon = loadAddon({ NEXA_ADDON: FAKE });
+  const srv = await startServer({ addon, ...addon.fromEnv({}) });
+  t.after(() => srv.stop());
+  const owner = await setupOwner(srv);
+  assert.equal((await owner.get('/api/state')).body.planNeeded, false);
+  assert.equal((await owner.get('/api/users')).status, 200);
+  srv.store.run("INSERT OR REPLACE INTO meta (k, v) VALUES ('fake_gate', '1')");
+  const held = await owner.get('/api/users');
+  assert.equal(held.status, 402);
+  assert.equal(held.body.plan_needed, true);
+  assert.equal(held.body.error, 'Pick a plan first.');
+  const st = (await owner.get('/api/state')).body;
+  assert.equal(st.planNeeded, true);
+  assert.equal(st.user.email !== undefined, true);
+  assert.equal((await owner.get('/api/fake')).status, 200);
+  srv.store.run("DELETE FROM meta WHERE k = 'fake_gate'");
+  assert.equal((await owner.get('/api/users')).status, 200);
+});
+
 test('an add-on can add AI tools for the people it picks, and they are logged like Nexa\'s own', async (t) => {
   const addon = loadAddon({ NEXA_ADDON: FAKE });
   const srv = await startServer({ addon, ...addon.fromEnv({}) });
