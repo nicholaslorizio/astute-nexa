@@ -149,17 +149,17 @@
   }
   const pwField = () => h('input', { class: 'input', type: 'password', autocomplete: 'current-password', required: true });
   const codeField = (ph = '123456') => h('input', { class: 'input', inputmode: 'numeric', autocomplete: 'one-time-code', required: true, placeholder: ph, style: { letterSpacing: '2px' } });
-  function showBackupCodes(codes, title) {
+  function showBackupCodes(codes, title, done) {
     const text = codes.join('\n');
     modal({ title, body: [
       h('p', { style: { margin: 0 } }, 'Keep these somewhere safe, away from your phone. Each one signs you in once if you lose your phone. Nexa won’t show them again.'),
       h('pre', { class: 'card', style: { margin: 0, padding: '12px', columns: 2, fontSize: '15px', lineHeight: 1.8, userSelect: 'all' } }, text),
     ], actions: [
       { label: 'Copy', keepOpen: true, onClick: () => copyText(text) },
-      { label: 'I saved them', kind: 'primary' },
+      { label: 'I saved them', kind: 'primary', onClick: () => { if (done) setTimeout(done, 0); } },
     ] });
   }
-  function twoStepOn() {
+  function twoStepOn(done) {
     const pw = pwField();
     modal({ title: 'Turn on two-step sign-in', body: [
       h('p', { style: { margin: 0 } }, 'You need an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator or 1Password.'),
@@ -167,10 +167,10 @@
     ], actions: [{ label: 'Cancel' }, { label: 'Next', kind: 'primary', submit: true, onClick: async () => {
       let r;
       try { r = await api.post('/api/me/two-step/start', { password: pw.value }); } catch (e) { fail(e); return false; }
-      setTimeout(() => twoStepScan(r), 0);
+      setTimeout(() => twoStepScan(r, done), 0);
     } }] });
   }
-  function twoStepScan(r) {
+  function twoStepScan(r, done) {
     const code = codeField();
     modal({ title: 'Add Nexa to your authenticator app', body: [
       h('ol', { style: { margin: 0, paddingLeft: '18px', lineHeight: 1.7 } },
@@ -186,7 +186,7 @@
       let res;
       try { res = await api.post('/api/me/two-step/on', { code: code.value }); } catch (e) { fail(e); return false; }
       toast('Two-step sign-in is on');
-      setTimeout(() => showBackupCodes(res.backupCodes, 'Save your backup codes'), 0);
+      setTimeout(() => showBackupCodes(res.backupCodes, 'Save your backup codes', done), 0);
     } }] });
   }
   function twoStepOff() {
@@ -215,6 +215,13 @@
     try { await api.post(`/api/users/${u.id}/two-step/off`); toast(`Two-step sign-in is off for ${u.name}`); done && done(); } catch (e) { fail(e); }
   }
   Nexa.twoStepReset = twoStepReset;
+  Nexa.twoStepOn = twoStepOn;
+  // an owner or admin makes someone pick a new password: they're signed out everywhere now, and set one when they sign in
+  async function newPassword(u, done) {
+    if (!(await confirmBox(`Make ${u.name} set a new password?`, `${u.name} is signed out everywhere right away. The next time they sign in with their current password, Nexa asks them for a new one before anything else. Their AI agents keep working.`, 'Sign out and ask', true))) return;
+    try { await api.post(`/api/users/${u.id}/new-password`); toast(`${u.name} is signed out and will set a new password`); done && done(); } catch (e) { fail(e); }
+  }
+  Nexa.newPassword = newPassword;
 
   // Asks for the password (or, for Google and Apple accounts, the email) before something that can't be undone.
   async function dangerBox({ title, text, okLabel, extra, run }) {
@@ -555,6 +562,7 @@
         roleSel,
         admin && u.id !== me.id ? h('button', { class: 'btn ghost icon sm', 'aria-label': 'More', onclick: (e) => menu(e.currentTarget, [
           u.status !== 'disabled' && { label: 'Make a password reset link', icon: 'link', onClick: () => resetLink(u) },
+          u.status !== 'disabled' && (me.role === 'owner' || !['owner', 'admin'].includes(u.role)) && { label: 'Make them set a new password', icon: 'lock', onClick: () => newPassword(u, people) },
           u.two_step && (me.role === 'owner' || !['owner', 'admin'].includes(u.role)) && { label: 'Turn off two-step sign-in', icon: 'lock', onClick: () => twoStepReset(u, people) },
           { label: u.status === 'disabled' ? 'Turn account back on' : 'Turn off account', danger: u.status !== 'disabled', onClick: async () => {
             if (await changePerson(u, { status: u.status === 'disabled' ? 'active' : 'disabled' })) people();

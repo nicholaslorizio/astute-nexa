@@ -176,6 +176,8 @@ async function api(path, { method = 'GET', body, raw, headers = {} } = {}) {
   const data = isJson ? await res.json().catch(() => ({})) : null;
   if (!res.ok) {
     if (res.status === 401 && !path.startsWith('/api/login')) { Nexa.state.user = null; if (!/^#\/(join|invite)/.test(location.hash)) Nexa.boot(); }
+    // an owner or admin asked for a new password or two-step sign-in while this page was open: show that step
+    if (res.status === 403 && data && data.sign_in_step && Nexa.auth && Nexa.auth.signInStep) Nexa.boot();
     throw new ApiError((data && data.error) || `Request failed (${res.status}).`, res.status, data);
   }
   return data;

@@ -24,6 +24,13 @@ module.exports = {
       // a paid-plan hold: with meta fake_gate = 1, every API call but the state and its own route waits for a plan
       gate: (req) => (ctx.getMeta('fake_gate') === '1' && req.path.startsWith('/api/') && !['/api/state', '/api/fake'].includes(req.path) ? 'Pick a plan first.' : null),
       planNeeded: () => ctx.getMeta('fake_gate') === '1',
+      // per-person app access: meta fake_off names one person kept out of the fake app; 'broken-access' makes the check fail
+      appAccess: (req) => {
+        if (!req.path.startsWith('/api/fake')) return null;
+        if (ctx.opts.fakeSetting === 'broken-access') throw new Error('fake failure');
+        return ctx.getMeta('fake_off') === req.user.id ? 'You do not have the fake app.' : null;
+      },
+      appsOff: (u) => (ctx.getMeta('fake_off') === u.id ? ['fake', 42] : []),
       seatConfirm: ({ confirmed }) => (confirmed ? null : { error: 'Confirm first.', seat_confirm: { seats: 2 } }),
       // one AI tool, for owners and admins only
       mcp: {
