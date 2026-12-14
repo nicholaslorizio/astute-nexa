@@ -89,6 +89,7 @@
       { label: `${u.name} · ${u.role}`, header: true },
       Nexa.crews.statusItem(anchor),
       { label: 'Profile and password', icon: 'settings', onClick: profile },
+      { label: 'Two-step sign-in', icon: 'lock', onClick: () => twoStepPanel() },
       { label: membersLabel(), icon: 'people', onClick: () => Nexa.router.go('#/people') },
       ['owner', 'admin'].includes(u.role) && { label: 'Admin console', icon: 'shield', onClick: () => Nexa.router.go('#/admin') },
       u.role !== 'guest' && { label: 'Connect an AI assistant', icon: 'sparkle', onClick: () => Nexa.router.go('#/claude') },
@@ -139,10 +140,11 @@
 
   // ---------- two-step sign-in: after the password (or Google), a yes on your phone or a code from an authenticator app ----------
   const small = (text, extra) => h('p', { class: 'muted small', style: { margin: '4px 0 8px', ...(extra || {}) } }, text);
-  function twoStepBox(closeProfile) {
-    const box = h('div', {}, h('b', {}, 'Two-step sign-in'), small('Checking…'));
+  function twoStepBox(closeProfile, heading = true) {
+    const head = () => (heading ? h('b', {}, 'Two-step sign-in') : null);
+    const box = h('div', {}, head(), small('Checking…'));
     const draw = (st) => {
-      clear(box).append(h('b', {}, 'Two-step sign-in'));
+      clear(box).append(...[head()].filter(Boolean));
       if (!st.on) {
         box.append(small('Off. Turn it on so a stolen password or email account alone can’t open Nexa. You approve each new sign-in on your phone, or type a code from an authenticator app.'),
           h('button', { class: 'btn sm', type: 'button', onclick: () => { closeProfile(); twoStepOn(); } }, icon('lock', 14), 'Turn on two-step sign-in'));
@@ -218,11 +220,21 @@
       h('p', { style: { margin: 0 } }, 'How do you want to confirm it’s you when you sign in? You can add the other way later.'),
       choice(onPhone() ? 'Approve on this phone' : 'Approve on this device',
         onPhone() ? 'When you sign in somewhere else, Nexa on this phone asks “Is this you?” and you tap the number that screen shows.'
-          : 'For your phone, open Nexa on your phone and choose this in Your profile. On this computer, Nexa asks “Is this you?” when you sign in elsewhere.', addPhone),
+          : 'For your phone, open Nexa on your phone and choose Two-step sign-in in your account menu. On this computer, Nexa asks “Is this you?” when you sign in elsewhere.', addPhone),
       choice('Use an authenticator app', 'Scan a QR code with Google Authenticator, Microsoft Authenticator, 1Password or another app, then type its 6-digit code when you sign in.', appSetup),
     ], actions: [{ label: 'Cancel' }] });
     m.el.querySelectorAll('button.card').forEach((b) => b.addEventListener('click', () => m.close()));
   }
+  // its own window, from the account menu, so every member finds it (not only admins)
+  function twoStepPanel(done) {
+    const { close } = modal({ title: 'Two-step sign-in', body: [twoStepBox(() => close(), false)], actions: [{ label: 'Done', kind: 'primary' }], onClose: () => { if (done) setTimeout(done, 0); } });
+  }
+  // straight to one way, for a page that asks for two-step (Books opens these in place)
+  const withState = (fn) => async (done) => {
+    let st;
+    try { st = await api.get('/api/me/two-step'); } catch (e) { fail(e); return; }
+    fn(st, done);
+  };
   function appSetup(st, done) {
     confirmed(st, '/api/me/two-step/start', 'Set up an authenticator app', 'First, confirm it’s you.', (r) => twoStepScan(r, done));
   }
@@ -327,6 +339,9 @@
   }
   Nexa.twoStepReset = twoStepReset;
   Nexa.twoStepOn = twoStepOn;
+  Nexa.twoStepPanel = twoStepPanel;
+  Nexa.twoStepApp = withState(appSetup);
+  Nexa.twoStepPhone = withState(addPhone);
   // an owner or admin makes someone pick a new password: they're signed out everywhere now, and set one when they sign in
   async function newPassword(u, done) {
     if (!(await confirmBox(`Make ${u.name} set a new password?`, `${u.name} is signed out everywhere right away. The next time they sign in with their current password, Nexa asks them for a new one before anything else. Their AI agents keep working.`, 'Sign out and ask', true))) return;

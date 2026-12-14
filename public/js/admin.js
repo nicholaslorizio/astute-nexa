@@ -84,7 +84,8 @@
     return h('div', { class: 'person' }, avatar(u),
       h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, u.name, self ? ' (you)' : ''),
         h('div', { class: 'muted small ellipsis' }, [u.title, u.email].filter(Boolean).join(' · ')),
-        h('div', { class: 'muted small' }, u.status === 'disabled' ? h('span', { class: 'pill', style: { marginRight: '6px' } }, 'Turned off') : null, u.two_step ? h('span', { class: 'pill', style: { marginRight: '6px' } }, 'Two-step on') : null, seen)),
+        h('div', { class: 'muted small' }, u.status === 'disabled' ? h('span', { class: 'pill', style: { marginRight: '6px' } }, 'Turned off') : null, u.two_step ? h('span', { class: 'pill', style: { marginRight: '6px' } }, 'Two-step on') : null, seen,
+          self ? h('button', { class: 'btn sm ghost', type: 'button', style: { marginLeft: '6px' }, onclick: () => Nexa.twoStepPanel(reload) }, icon('lock', 14), u.two_step ? 'Your two-step sign-in' : 'Turn on your two-step sign-in') : null)),
       role,
       canChange ? h('button', { class: 'btn ghost icon sm', 'aria-label': `More for ${u.name}`, onclick: (e) => menu(e.currentTarget, [
         u.status !== 'disabled' && { label: 'Make a password reset link', icon: 'link', onClick: () => Nexa.resetLink(u) },

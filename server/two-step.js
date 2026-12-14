@@ -187,7 +187,7 @@ function attachTwoStep({ store, auth, audit, HttpError, app, wrap, loginLimit, s
     const first = String(u.name || '').split(' ')[0] || 'there';
     const ok = await mail().systemMail({ to: u.email, from: 'Astute Nexa', subject: `Your Astute Nexa code: ${code}`,
       html: `<p>Hi ${esc(first)},</p><p>Your code to change two-step sign-in is <b style="font-size:20px;letter-spacing:2px">${code}</b>. It works for 10 minutes.</p>`
-        + '<p>If you didn&#39;t ask for this, someone may be signed in as you. Sign out everywhere from Your profile, and tell your admin.</p>' });
+        + '<p>If you didn&#39;t ask for this, someone may be signed in as you. Change your password from Profile and password in your account menu, and tell your admin.</p>' });
     if (ok === false) throw new HttpError(502, 'We couldn’t send the code. Try again in a minute.');
     audit(req, 'auth.two_step_email_code', req.user.id);
   }
