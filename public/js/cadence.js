@@ -289,7 +289,7 @@
       h('label', { class: 'check' }, huddle, 'Add a Huddle video call'),
       h('label', { class: 'check', title: 'Guests outside the workspace get a calendar invite by email that works with Google Calendar, Outlook and Apple Calendar.' }, notify,
         e.id ? 'Email the changes to guests outside the workspace' : 'Email invites to guests outside the workspace'),
-      h('label', { class: 'field' }, 'Where', loc), h('label', { class: 'field' }, 'Notes', desc), h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Color'), swatches),
+      h('label', { class: 'field' }, 'Where', loc), h('label', { class: 'field' }, 'Notes', Nexa.pro.aiBox(desc, { tasks: ['write', 'rewrite'], context: () => 'Event: ' + title.value + (loc.value ? '\nWhere: ' + loc.value : '') })), h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Color'), swatches),
     ], actions: [{ label: 'Cancel' }, { label: e.id ? 'Save' : 'Create', kind: 'primary', submit: true, onClick: async () => {
       const ad = allDay.checked;
       const s0 = ad ? parseLocal(date.value) : parseLocal(date.value, start.value);

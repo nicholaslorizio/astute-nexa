@@ -50,6 +50,7 @@
         tbtn('alignL', 'Align left', () => setStyle({ align: 'left' })), tbtn('alignC', 'Center', () => setStyle({ align: 'center' })), tbtn('alignR', 'Align right', () => setStyle({ align: 'right' })),
         h('span', { class: 'sep' }), fmtSel, h('span', { class: 'sep' }),
         tbtn('sum', 'AutoSum', autoSum), tbtn('sort', 'Sort by this column', (e) => sortMenu(e.currentTarget)), tbtn('freeze', 'Freeze top row', freeze), tbtn('chart', 'Chart from selection', chart), tbtn('table', 'Summarize: group rows and total them on a new tab', () => summarize()),
+        tbtn('sparkle', 'Nexa AI: draft rows, a table or formulas from the selected cell', () => aiCells()),
         h('button', { class: 'btn', type: 'button', title: 'Clear formatting', onclick: () => setStyle(null) }, 'Clear')) : null;
       fill.addEventListener('input', () => setStyle({ bg: fill.value }));
       ink.addEventListener('input', () => setStyle({ color: ink.value }));
@@ -174,6 +175,37 @@
         }));
       }
       function toggleStyle(k) { const on = !(sheet().styles[A(cur.c, cur.r)] || {})[k]; setStyle({ [k]: on ? 1 : undefined }); }
+      // Nexa AI (Pro): drafts rows, a table or formulas, pasted from the selected cell down and to the right like a paste.
+      // What it reads is the selected cells, or the filled part of this tab when one cell is selected.
+      function cellsText() {
+        let g = range();
+        if (g.r1 === g.r2 && g.c1 === g.c2) {
+          g = { c1: 1, r1: 1, c2: 1, r2: 1 };
+          for (const a of Object.keys(sheet().cells)) { const m = a.match(/^([A-Z]+)(\d+)$/); if (!m) continue; g.c2 = Math.max(g.c2, F.colToNum(m[1])); g.r2 = Math.max(g.r2, +m[2]); }
+          g.r2 = Math.min(g.r2, 200); g.c2 = Math.min(g.c2, COLS);
+        }
+        const lines = [];
+        for (let r = g.r1; r <= g.r2; r++) {
+          const row = [];
+          for (let c = g.c1; c <= g.c2; c++) { const raw = sheet().cells[A(c, r)]; row.push(raw === undefined ? '' : String(raw).replace(/[\t\n]/g, ' ')); }
+          lines.push(`${r}\t` + row.join('\t'));
+        }
+        return `Columns ${F.numToCol(g.c1)} to ${F.numToCol(g.c2)}, each line starting with its row number:\n` + lines.join('\n');
+      }
+      function aiCells() {
+        if (locked()) return lockedToast();
+        const at = { c: cur.c, r: cur.r };
+        Nexa.pro.aiPanel({ tasks: ['sheet', 'ask'], at: A(at.c, at.r), getText: cellsText, onInsert: (text) => {
+          const rows = String(text).replace(/\r/g, '').replace(/^\n+|\n+$/g, '').split('\n').map((line) => line.split('\t'));
+          let cut = false;
+          commitMany(() => rows.forEach((row, dr) => row.forEach((v, dc) => {
+            if (at.c + dc > COLS || at.r + dr > ROWS) { cut = true; return; }
+            const a = A(at.c + dc, at.r + dr); const val = v.trim();
+            if (val === '') delete sheet().cells[a]; else sheet().cells[a] = val;
+          })));
+          if (cut) toast('Some of the answer didn\'t fit on this tab and was left out.', 'bad');
+        } });
+      }
       function autoSum() {
         // sum the numbers above (or to the left of) the current cell
         let r = cur.r - 1; while (r >= 1 && typeof wb.getValue(si, A(cur.c, r)) === 'number') r--;

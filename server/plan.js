@@ -63,7 +63,7 @@ function policyToRoles(key, v) {
  * @param {(k: string, v: string) => void} o.setMeta
  * @param {boolean} o.enforced  true when Free and Pro differ (cloud, or Stripe keys set)
  * @param {object} [o.limits]   from limitsFromEnv
- * @param {boolean} [o.aiReady]   an Anthropic key is set
+ * @param {boolean|function} [o.aiReady]   an Anthropic key is set (the server's, or a function that also checks the workspace's own)
  * @param {boolean} [o.stockReady] stock image search is reachable
  */
 function createPlan({ getMeta, setMeta, enforced, limits = limitsFromEnv(), proFeatures = [], aiReady = false, stockReady = true, enterprise = () => false }) {
@@ -126,7 +126,8 @@ function createPlan({ getMeta, setMeta, enforced, limits = limitsFromEnv(), proF
   }
   function features() {
     const pro = isPro();
-    return { plan: name(), enforced, pro, ai: pro && aiReady, aiReady, stock: pro && stockReady, list: pro ? proFeatures : [], limits: lim() };
+    const ready = typeof aiReady === 'function' ? !!aiReady() : !!aiReady;
+    return { plan: name(), enforced, pro, ai: pro && ready, aiReady: ready, stock: pro && stockReady, list: pro ? proFeatures : [], limits: lim() };
   }
   return { isPro, name, limits: lim, policies, setPolicies, roleMatrix, setRoleMatrix, allows, features, enforced };
 }
