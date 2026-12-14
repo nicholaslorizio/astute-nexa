@@ -63,10 +63,12 @@
   Nexa.rt.on('event.invite', (m) => toast(`${m.from} invited you to “${m.title}”`));
   Nexa.rt.on('event.rsvp', (m) => toast(`${m.from} ${m.response} “${m.title}”`));
 
+  // the workspace's member list is called People, unless an add-on brings its own app named People (hiring and HR)
+  const membersLabel = () => (APPS.some((a) => a.id === 'people-app') ? 'Members' : 'People');
   function toggleWaffle() {
     const ex = $('.waffle'); if (ex) return ex.remove();
     const w = h('nav', { class: 'waffle' }, APPS.map((a) => h('a', { href: a.route, onclick: () => w.remove() }, appIcon(a.id), a.name)),
-      h('a', { href: '#/people', onclick: () => w.remove() }, h('span', { class: 'app-ico', style: { background: '#64748B' } }, icon('people')), 'People'),
+      h('a', { href: '#/people', onclick: () => w.remove() }, h('span', { class: 'app-ico', style: { background: '#64748B' } }, icon('people')), membersLabel()),
       ['owner', 'admin'].includes(Nexa.state.user.role) ? h('a', { href: '#/admin', onclick: () => w.remove() }, h('span', { class: 'app-ico', style: { background: '#334155' } }, icon('shield')), 'Admin') : null,
       h('a', { href: '#/home', onclick: () => w.remove() }, h('span', { class: 'app-ico', style: { background: 'var(--grad)' } }, icon('home')), 'Home'));
     document.body.append(w);
@@ -78,7 +80,7 @@
     menu(anchor, [
       { label: `${u.name} · ${u.role}`, header: true },
       { label: 'Profile and password', icon: 'settings', onClick: profile },
-      { label: 'People', icon: 'people', onClick: () => Nexa.router.go('#/people') },
+      { label: membersLabel(), icon: 'people', onClick: () => Nexa.router.go('#/people') },
       ['owner', 'admin'].includes(u.role) && { label: 'Admin console', icon: 'shield', onClick: () => Nexa.router.go('#/admin') },
       u.role !== 'guest' && { label: 'Connect an AI assistant', icon: 'sparkle', onClick: () => Nexa.router.go('#/claude') },
       { label: 'Call notes', icon: 'edit', onClick: () => Nexa.router.go('#/claude?notes') },
