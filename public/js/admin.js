@@ -88,6 +88,7 @@
           self ? h('button', { class: 'btn sm ghost', type: 'button', style: { marginLeft: '6px' }, onclick: () => Nexa.twoStepPanel(reload) }, icon('lock', 14), u.two_step ? 'Your two-step sign-in' : 'Turn on your two-step sign-in') : null)),
       role,
       canChange ? h('button', { class: 'btn ghost icon sm', 'aria-label': `More for ${u.name}`, onclick: (e) => menu(e.currentTarget, [
+        { label: 'Change name or title', icon: 'edit', onClick: () => Nexa.editPerson(u, reload) },
         u.status !== 'disabled' && { label: 'Make a password reset link', icon: 'link', onClick: () => Nexa.resetLink(u) },
         u.status !== 'disabled' && { label: 'Make them set a new password', icon: 'lock', onClick: () => Nexa.newPassword(u, reload) },
         u.two_step && { label: 'Turn off two-step sign-in', icon: 'lock', onClick: () => Nexa.twoStepReset(u, reload) },

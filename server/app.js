@@ -296,6 +296,7 @@ function createServer(opts = {}) {
     const { role, status, name, title } = req.body || {};
     const owners = one("SELECT COUNT(*) AS n FROM users WHERE role = 'owner' AND status = 'active'").n;
     if (target.role === 'owner' && req.user.role !== 'owner') throw new HttpError(403, 'Only an owner can change another owner.');
+    if ((name !== undefined || title !== undefined) && target.role === 'admin' && target.id !== req.user.id && req.user.role !== 'owner') throw new HttpError(403, 'Only an owner can change an admin\'s name or title.');
     // An add-on that bills per person can ask for a confirm first when the change adds someone (a guest made a member,
     // or an account turned back on). The screens show it and send confirm_seat; anything else gets the numbers back.
     const allowed = (role === undefined || (A.ROLES.includes(role) && (!['owner', 'admin'].includes(role) || req.user.role === 'owner')))
@@ -309,7 +310,8 @@ function createServer(opts = {}) {
       run('UPDATE users SET role = ? WHERE id = ?', role, target.id);
     }
     // an admin can fix someone's name or job title (an owner's only by an owner, checked above)
-    if (name !== undefined) { const n = plainText(String(name), 80).trim(); if (!n) throw bad('Name cannot be empty.'); run('UPDATE users SET name = ? WHERE id = ?', n, target.id); }
+    let renamed = null;
+    if (name !== undefined) { const n = plainText(String(name), 80).trim(); if (!n) throw bad('Name cannot be empty.'); if (n !== target.name) renamed = { from: target.name, to: n }; run('UPDATE users SET name = ? WHERE id = ?', n, target.id); }
     if (title !== undefined) run('UPDATE users SET title = ? WHERE id = ?', plainText(String(title), 80).trim(), target.id);
     if (status !== undefined) {
       if (!['active', 'disabled'].includes(status)) throw bad('Unknown status.');
@@ -318,7 +320,7 @@ function createServer(opts = {}) {
       run('UPDATE users SET status = ? WHERE id = ?', status, target.id);
       if (status === 'disabled') { auth.destroyUserSessions(target.id); huddle.kick(target.id); }
     }
-    audit(req, 'user.updated', target.id, { role, status, ...(name !== undefined ? { name: true } : {}), ...(title !== undefined ? { title: true } : {}) });
+    audit(req, 'user.updated', target.id, { role, status, ...(name !== undefined ? { name: true } : {}), ...(renamed ? { renamed } : {}), ...(title !== undefined ? { title: true } : {}) });
     res.json({ ok: true });
   });
 
