@@ -18,6 +18,7 @@ const { attachMailImport } = require('./mail-import');
 const { attachVault } = require('./vault');
 const { attachAccount, isRemoved } = require('./account');
 const { attachTwoStep } = require('./two-step');
+const { attachSignInRules } = require('./sign-in-rules');
 const { parsePhoto, sendPhoto } = require('./photos');
 const seed = require('./seed');
 const { createPlan, limitsFromEnv, needsPro } = require('./plan');
@@ -86,6 +87,10 @@ function createServer(opts = {}) {
     next();
   });
   app.use(auth.attach);
+  // someone an owner or admin asked for a new password, or who still needs two-step sign-in, can do only that first
+  // (server/sign-in-rules.js; set up below, once two-step sign-in is)
+  let signIn = null;
+  app.use((req, res, next) => (signIn ? signIn.gate(req, res, next) : next()));
   app.use('/api/import', express.raw({ type: () => true, limit: MAX_CONTENT }));
   app.use('/api/mail/import', express.raw({ type: () => true, limit: MAX_CONTENT }));
   app.use('/api/upload', express.raw({ type: () => true, limit: maxUpload }));
@@ -133,7 +138,9 @@ function createServer(opts = {}) {
       // a workspace waiting on its owner to pick a paid plan (see hooks.gate)
       planNeeded: !!(req.user && hooks.planNeeded && hooks.planNeeded()),
       // the add-on apps this person's owners and admins haven't given them (see hooks.appsOff)
-      appsOff: req.user && hooks.appsOff ? appsOffFor(req.user) : [] });
+      appsOff: req.user && hooks.appsOff ? appsOffFor(req.user) : [],
+      // a step an owner or admin asked this person to do before anything else: 'password' or 'two_step'
+      signInStep: req.user && signIn ? signIn.needs(req.user) : null });
   });
 
   app.post('/api/setup', wrap(async (req, res) => {
@@ -162,6 +169,7 @@ function createServer(opts = {}) {
 
   // two-step sign-in with an authenticator app (server/two-step.js)
   const twoStep = attachTwoStep({ store, auth, audit, HttpError, app, wrap, loginLimit, secretKey: opts.secretKey || null });
+  signIn = attachSignInRules({ store, auth, audit, HttpError, app, twoStep, ssoRequired });
 
   app.post('/api/login', wrap(async (req, res) => {
     const { email, password } = req.body || {};
@@ -199,7 +207,9 @@ function createServer(opts = {}) {
       const u = one('SELECT pass_hash FROM users WHERE id = ?', req.user.id);
       if (u.pass_hash !== A.SSO_ONLY && !A.verifyPassword(String(currentPassword || ''), u.pass_hash)) throw new HttpError(403, 'Current password is wrong.');
       const p = A.passwordProblem(newPassword); if (p) throw bad(p);
+      if (u.pass_hash !== A.SSO_ONLY && A.verifyPassword(String(newPassword), u.pass_hash)) throw bad('Pick a password that is different from your current one.');
       run('UPDATE users SET pass_hash = ? WHERE id = ?', A.hashPassword(newPassword), req.user.id);
+      signIn.passwordChanged(req.user.id);
       auth.destroyUserSessions(req.user.id);
       const token = auth.createSession(req.user.id, req.get('user-agent'));
       res.setHeader('Set-Cookie', auth.cookieFor(token, auth.SESSION_TTL_MS));
@@ -845,7 +855,7 @@ function createServer(opts = {}) {
 
   // ---------- Huddle REST ----------
   const callNotes = attachCallNotes({ store, auth, audit, HttpError, app, plan, getMeta, setMeta, insertFile });
-  const huddle = attachHuddle({ store, auth, filePerm, audit, HttpError, plainText, app, wrap, ice: opts.ice, linkBase, callLinks: opts.callLinks, plan, brand, callNotes });
+  const huddle = attachHuddle({ store, auth, mayConnect: (u) => !signIn.needs(u), filePerm, audit, HttpError, plainText, app, wrap, ice: opts.ice, linkBase, callLinks: opts.callLinks, plan, brand, callNotes });
   const relay = attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, smtpUrl: opts.smtpUrl, smtpFrom: opts.smtpFrom, transport: opts.mailTransport,
     inbound: opts.inbound || null, mailbox: opts.cloud ? opts.cloud.name : null, plan, insertFile, vaultRef: () => vault, maxUpload, domains: hooks.mailDomains || null, siteUrl, linkBase,
     // a connected mail and calendar account (the add-on's sync), looked up when used: the add-on sets it up in attachApps below

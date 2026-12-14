@@ -34,7 +34,7 @@
         stat(c.member, c.member === 1 ? 'member' : 'members'), stat(c.guest, c.guest === 1 ? 'guest' : 'guests'),
         c.disabled ? stat(c.disabled, 'turned off') : null, ov.invites.length ? stat(ov.invites.length, ov.invites.length === 1 ? 'invite waiting' : 'invites waiting') : null));
 
-    wrap.append(await peopleCard(me), invitesCard(ov, me), permissionsCard(ov), ...(await Promise.resolve(Nexa.pro.adminCards ? Nexa.pro.adminCards(me) : []).catch(() => [])), await claudeCard(me),
+    wrap.append(await peopleCard(me), await twoStepCard(), invitesCard(ov, me), permissionsCard(ov), ...(await Promise.resolve(Nexa.pro.adminCards ? Nexa.pro.adminCards(me) : []).catch(() => [])), await claudeCard(me),
       h('p', { class: 'muted small', style: { marginTop: '18px' } }, 'The team link, public file links, plan and the activity log are on ',
         h('a', { href: '#/people' }, 'People'), '. Every change here is written to the activity log.'));
   }
@@ -88,6 +88,7 @@
       role,
       canChange ? h('button', { class: 'btn ghost icon sm', 'aria-label': `More for ${u.name}`, onclick: (e) => menu(e.currentTarget, [
         u.status !== 'disabled' && { label: 'Make a password reset link', icon: 'link', onClick: () => Nexa.resetLink(u) },
+        u.status !== 'disabled' && { label: 'Make them set a new password', icon: 'lock', onClick: () => Nexa.newPassword(u, reload) },
         u.two_step && { label: 'Turn off two-step sign-in', icon: 'lock', onClick: () => Nexa.twoStepReset(u, reload) },
         { label: u.status === 'disabled' ? 'Turn account back on' : 'Turn off account (signs them out)', danger: u.status !== 'disabled', onClick: async () => {
           if (await Nexa.changePerson(u, { status: u.status === 'disabled' ? 'active' : 'disabled' })) { toast(u.status === 'disabled' ? `${u.name} can sign in again` : `${u.name} is signed out and can't sign in`); reload(); }
@@ -136,6 +137,22 @@
       h('p', { class: 'muted small', style: { marginTop: 0 } }, edit ? 'Tick what each role may do. Changes apply right away, to everyone with that role.' : 'Only an owner can change these.'),
       h('div', { class: 'perm-wrap' }, h('table', { class: 'perm-table' }, h('thead', {}, head), body)),
       h('div', { class: 'role-info' }, Object.entries(ROLE_INFO).map(([r, t]) => h('div', { class: 'small' }, h('b', {}, cap(r) + ': '), h('span', { class: 'muted' }, t)))));
+  }
+
+  // ---------- two-step sign-in for everyone ----------
+  async function twoStepCard() {
+    let t;
+    try { t = await api.get('/api/settings/two-step'); } catch { return null; }
+    const box = h('input', { type: 'checkbox', checked: t.required, disabled: t.required && !t.can_turn_off, 'aria-label': 'Require two-step sign-in' });
+    box.addEventListener('change', async () => {
+      if (box.checked && !(await confirmBox('Require two-step sign-in for everyone?', `${t.without} ${t.without === 1 ? 'person doesn’t' : 'people don’t'} have it on yet. The next time they open Nexa, they turn it on before they can do anything else. People who sign in with Google, Apple or your company’s sign-in do their second step there. AI agents keep working.`, 'Require it'))) { box.checked = false; return; }
+      try { await api.put('/api/settings/two-step', { required: box.checked }); toast(box.checked ? 'Two-step sign-in is required' : 'Two-step sign-in is up to each person'); admin(); } catch (e) { fail(e); box.checked = !box.checked; }
+    });
+    return h('section', { class: 'card', style: { marginBottom: '18px' } },
+      h('h3', {}, icon('lock', 16), 'Two-step sign-in for everyone', h('span', { class: 'grow' }), h('label', { class: 'check small' }, box, 'Required')),
+      h('p', { class: 'muted small', style: { margin: 0 } }, t.required
+        ? `Everyone signs in with a code from an authenticator app. ${t.without ? `${t.without} ${t.without === 1 ? 'person is' : 'people are'} still to turn it on, and can do nothing else until they do.` : 'Everyone has it on.'}${t.can_turn_off ? '' : ' Only an owner can stop requiring it.'}`
+        : `Off: each person chooses. ${t.without} ${t.without === 1 ? 'person signs' : 'people sign'} in with a password alone. Someone who lost their phone and backup codes can have it turned off from the people list.`));
   }
 
   // ---------- AI assistants (MCP) and call notes: workspace switches ----------

@@ -84,7 +84,10 @@ function attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkB
       const r = liveReset(req.params.token);
       if (!r) throw new HttpError(404, 'This reset link is not valid any more. Ask your admin for a new one.');
       uid = r.user_id;
-      run('UPDATE users SET pass_hash = ? WHERE id = ?', A.hashPassword(req.body.password), uid);
+      const was = one('SELECT pass_hash, must_new_password FROM users WHERE id = ?', uid);
+      if (was.must_new_password && A.verifyPassword(String(req.body.password), was.pass_hash)) throw bad('Pick a password that is different from your old one.');
+      // a new password also finishes a password change an owner or admin asked for (server/sign-in-rules.js)
+      run('UPDATE users SET pass_hash = ?, must_new_password = 0 WHERE id = ?', A.hashPassword(req.body.password), uid);
       run('UPDATE password_resets SET used_at = ? WHERE token_hash = ?', Date.now(), th);
       auth.destroyUserSessions(uid); // anyone signed in with the old password is signed out
     });

@@ -36,6 +36,8 @@
       if (inviteTok) return Nexa.auth.invite(inviteTok);
       return Nexa.auth.login();
     }
+    // a new password or two-step sign-in that an owner or admin asked for comes before anything else
+    if (s.signInStep) { Nexa.rt.close(); return Nexa.auth.signInStep(s.signInStep); }
     // back to connecting Claude (server/mcp.js) after signing in for it
     let next = null;
     try { next = sessionStorage.getItem('nexa_next'); sessionStorage.removeItem('nexa_next'); } catch { /* storage blocked */ }

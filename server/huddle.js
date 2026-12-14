@@ -24,7 +24,7 @@ function cleanDiag(d) {
   return out;
 }
 
-function attachHuddle({ log = console, store, auth, filePerm, audit, HttpError, plainText, app, wrap, ice, linkBase = '', callLinks = {}, plan = null, brand = () => null, callNotes = null }) {
+function attachHuddle({ log = console, store, auth, mayConnect = null, filePerm, audit, HttpError, plainText, app, wrap, ice, linkBase = '', callLinks = {}, plan = null, brand = () => null, callNotes = null }) {
   const { one, all, run, tx } = store;
   const sockets = new Map(); // userId -> Set<ws>
   const guests = new Set(); // ids of people in a call through a call link, without an account
@@ -430,7 +430,7 @@ function attachHuddle({ log = console, store, auth, filePerm, audit, HttpError, 
         return wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, guest));
       }
       const user = auth.userFromRequest(req);
-      if (!user) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return socket.destroy(); }
+      if (!user || (mayConnect && !mayConnect(user))) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return socket.destroy(); }
       wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, user));
     });
     // Drop connections that went quiet (a phone that lost signal, a laptop that slept) so the people
