@@ -19,7 +19,7 @@ const HOUR = 3600000;
 const ATTACH_OUT_MAX = 10 * 1024 * 1024; // what most mail servers accept, counted before encoding
 const ALIAS = /^[a-z0-9]{6,24}$/;
 
-function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, smtpUrl, smtpFrom, transport: injected = null, inbound = null,
+function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, crews = null, smtpUrl, smtpFrom, transport: injected = null, inbound = null,
   mailbox = null, plan = null, insertFile = null, vaultRef = () => null, maxUpload = 100 * 1024 * 1024, domains = null,
   siteUrl = (req) => `${req.protocol}://${req.get('host')}`, linkBase = '', accounts = null }) {
   const { one, all, run, tx } = store;
@@ -141,7 +141,9 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
 
   app.post('/api/mail', auth.requireUser, wrap(async (req, res) => {
     const b = req.body || {};
-    const to = splitAddrs(b.to), cc = splitAddrs(b.cc), bcc = splitAddrs(b.bcc);
+    // "@design" sends to everyone in that crew (server/crews.js)
+    const ex = (l) => (crews ? crews.expandAddrs(l, req.user) : l);
+    const to = ex(splitAddrs(b.to)), cc = ex(splitAddrs(b.cc)), bcc = ex(splitAddrs(b.bcc));
     const subject = plainText(b.subject, 300).trim();
     const body = sanitizeDocHtml(b.body_html || '');
     const draft = !!b.draft;

@@ -3,10 +3,10 @@
    they are the same for everyone. Your files, messages, workspace pages and sign-in always come live
    from the server and never go in the cache, so nothing of one person's can be shown to another. */
 'use strict';
-const CACHE = 'nexa-shell-v12';
+const CACHE = 'nexa-shell-v13';
 const OFFLINE = '/offline.html';
 const SHELL = ['/index.html', OFFLINE, '/css/nexa.css', '/css/fonts.css', '/manifest.webmanifest', '/icons/icon.svg', '/shared/formula.js', '/shared/summary.js', '/shared/themes.js', '/shared/fonts.js', '/shared/emoji.js', '/shared/callmedia.js', '/shared/callnet.js', '/shared/callchat.js', '/shared/home.js',
-  ...['core', 'pro', 'auth', 'shell', 'editor-common', 'write', 'grid', 'deck', 'huddle', 'relay', 'cadence', 'vault', 'admin', 'claude', 'main'].map((n) => `/js/${n}.js`)];
+  ...['core', 'pro', 'auth', 'shell', 'crews', 'editor-common', 'write', 'grid', 'deck', 'huddle', 'relay', 'cadence', 'vault', 'admin', 'claude', 'main'].map((n) => `/js/${n}.js`)];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {

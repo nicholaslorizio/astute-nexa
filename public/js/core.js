@@ -1,6 +1,6 @@
 /* Astute Nexa core: DOM helpers, API client, router, realtime socket, UI primitives. */
 'use strict';
-const Nexa = window.Nexa = { apps: {}, state: { user: null, users: [], online: new Set(), workspace: 'Astute Nexa' } };
+const Nexa = window.Nexa = { apps: {}, state: { user: null, users: [], online: new Set(), presence: {}, dotsOff: false, myStatus: '', crews: [], workspace: 'Astute Nexa' } };
 
 // ---------- DOM ----------
 // append() and prepend() take lists and skip empty values everywhere in the app, so a list of
@@ -175,7 +175,7 @@ async function api(path, { method = 'GET', body, raw, headers = {} } = {}) {
   const isJson = (res.headers.get('content-type') || '').includes('json');
   const data = isJson ? await res.json().catch(() => ({})) : null;
   if (!res.ok) {
-    if (res.status === 401 && !path.startsWith('/api/login')) { Nexa.state.user = null; if (!/^#\/(join|invite)/.test(location.hash)) Nexa.boot(); }
+    if (res.status === 401 && !path.startsWith('/api/login')) { Nexa.state.user = null; if (!/^#\/(join|invite|crew)/.test(location.hash)) Nexa.boot(); }
     // an owner or admin asked for a new password or two-step sign-in while this page was open: show that step
     if (res.status === 403 && data && data.sign_in_step && Nexa.auth && Nexa.auth.signInStep) Nexa.boot();
     throw new ApiError((data && data.error) || `Request failed (${res.status}).`, res.status, data);
@@ -214,7 +214,7 @@ function avatar(user, size = '') {
     style: { background: user.id === 'nexa' || user.agent ? 'var(--grad)' : `hsl(${hueFor(user.id)} 62% 50%)` } },
   v ? h('img', { src: photoUrl(user.agent ? 'a' : 'u', user.id, v), alt: '', loading: 'lazy', onerror: (e) => e.target.remove() })
     : user.id === 'nexa' ? 'N' : user.agent ? icon('sparkle', size === 'sm' ? 12 : size === 'lg' ? 20 : 16) : initials(user.name));
-  if (size !== 'sm' && user.id !== 'nexa' && !user.agent) el.append(h('i', { class: 'dot' + (Nexa.state.online.has(user.id) ? ' on' : ''), 'data-dot': user.id }));
+  if (size !== 'sm' && user.id !== 'nexa' && !user.agent) { const d = h('i', { class: 'dot', 'data-dot': user.id }); paintDot(d); el.append(d); }
   return el;
 }
 // Lets the person choose a picture and shrinks it to a 256px square in the browser, so what is sent is small.
@@ -396,9 +396,37 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !Nexa.state.user) return;
   if (!RT.ws || RT.ws.readyState > 1) { RT.retry = 0; RT.connect(); } else RT.probe();
 });
-RT.on('hello', (m) => { Nexa.state.online = new Set(m.online); refreshDots(); });
-RT.on('presence', (m) => { if (m.online) Nexa.state.online.add(m.user_id); else Nexa.state.online.delete(m.user_id); refreshDots(); });
-function refreshDots() { $$('[data-dot]').forEach((d) => d.classList.toggle('on', Nexa.state.online.has(d.dataset.dot))); }
+// Status dots: online (green), busy (red) or away (amber) for people signed in now. Each person picks their own
+// status, or appears offline; an owner can turn the dots off for the whole workspace, and then none show.
+const STATUS_WORDS = { online: 'Online', busy: 'Busy', away: 'Away' };
+function setPresence(map, dotsOff) {
+  Nexa.state.presence = { ...(map || {}) };
+  if (dotsOff !== undefined) Nexa.state.dotsOff = !!dotsOff;
+  Nexa.state.online = new Set(Object.keys(Nexa.state.presence));
+  refreshDots();
+}
+function paintDot(d) {
+  const st = Nexa.state.presence[d.dataset.dot];
+  d.hidden = Nexa.state.dotsOff;
+  for (const k of ['on', 'busy', 'away']) d.classList.toggle(k, (k === 'on' ? 'online' : k) === st);
+  d.title = st ? STATUS_WORDS[st] : 'Offline';
+}
+function refreshDots() { $$('[data-dot]').forEach(paintDot); }
+RT.on('hello', (m) => { Nexa.state.myStatus = m.choice || ''; setPresence(m.presence || Object.fromEntries((m.online || []).map((id) => [id, 'online'])), m.dots_off); idle.tell(); });
+RT.on('presence', (m) => {
+  const st = m.state || (m.online ? 'online' : null);
+  if (st) Nexa.state.presence[m.user_id] = st; else delete Nexa.state.presence[m.user_id];
+  setPresence(Nexa.state.presence);
+});
+RT.on('presence.all', (m) => setPresence(m.presence, m.dots_off));
+RT.on('presence.mine', (m) => { Nexa.state.myStatus = m.choice || ''; });
+// Away by itself: after 10 minutes with no typing, clicking or scrolling, this browser tells the server it is idle
+const idle = { last: Date.now(), on: false, AFTER: 10 * 60 * 1000,
+  tell() { if (RT.ws && RT.ws.readyState === 1) RT.send({ t: 'idle', idle: idle.on }); },
+  touch() { idle.last = Date.now(); if (idle.on) { idle.on = false; idle.tell(); } } };
+for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchstart']) addEventListener(ev, idle.touch, { passive: true, capture: true });
+addEventListener('mousemove', debounce(idle.touch, 1000), { passive: true });
+setInterval(() => { if (!idle.on && Date.now() - idle.last > idle.AFTER) { idle.on = true; idle.tell(); } }, 30000);
 
 // ---------- router ----------
 const Router = Nexa.router = Nexa.Router = { routes: [], current: null };
@@ -423,7 +451,7 @@ Router.resolve = async () => {
 };
 addEventListener('hashchange', () => {
   if (Nexa.state.user) Router.resolve();
-  else if (/^#\/(join|invite)\//.test(location.hash) && Nexa.boot) Nexa.boot();
+  else if (/^#\/(join|invite|crew)\//.test(location.hash) && Nexa.boot) Nexa.boot();
 });
 addEventListener('beforeunload', (e) => { if (Router.current && Router.current.dirty && Router.current.dirty()) { e.preventDefault(); e.returnValue = ''; } });
 
@@ -447,5 +475,5 @@ Nexa.thisPhone = {
   drop: (id) => phoneSave(phoneList().filter((p) => (id ? p.id !== id : !(p.ws === (Nexa.state.linkBase || '') && p.uid === (Nexa.state.user && Nexa.state.user.id))))),
 };
 
-Object.assign(Nexa, { h, $, $$, clear, svg, icon, pickPhoto, photoUrl, ICONS, APPS, KIND_APP, appById, appIcon, fileIcon, fileRoute, logo, api, ApiError, pad, timeAgo, fmtTime, fmtDate, fmtSize,
+Object.assign(Nexa, { setPresence, refreshDots, STATUS_WORDS, h, $, $$, clear, svg, icon, pickPhoto, photoUrl, ICONS, APPS, KIND_APP, appById, appIcon, fileIcon, fileRoute, logo, api, ApiError, pad, timeAgo, fmtTime, fmtDate, fmtSize,
   initials, avatar, userById, debounce, uid, escapeHtml, toast, fail, modal, confirmBox, promptBox, menu, download, pickFile, readAsDataURL, copyText, applyTheme, hueFor, emojiPicker });

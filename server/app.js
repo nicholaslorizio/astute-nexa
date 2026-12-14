@@ -26,6 +26,7 @@ const { attachAdmin } = require('./admin');
 const { attachMcp } = require('./mcp');
 const { attachProposals } = require('./proposals');
 const { attachCallNotes } = require('./callnotes');
+const { attachCrews } = require('./crews');
 const { serveAddon } = require('./addon');
 const NexaHome = require('../shared/home');
 
@@ -809,7 +810,7 @@ function createServer(opts = {}) {
   }
   app.get('/api/settings', auth.requireRole('admin'), (req, res) => {
     res.json({ workspace: workspaceName(), join_enabled: getMeta('join_enabled') === '1', join_token: getMeta('join_token'),
-      join_domain: getMeta('join_domain') || '', plan: getMeta('plan') || 'free', external_mail: !!(opts.smtpUrl || opts.mailTransport),
+      join_domain: getMeta('join_domain') || '', status_dots: getMeta('presence_dots') !== 'off', plan: getMeta('plan') || 'free', external_mail: !!(opts.smtpUrl || opts.mailTransport),
       features: plan.features(), policies: plan.policies(), brand: plan.isPro() ? { logo: getMeta('brand_logo') || null, color: getMeta('brand_color') || null } : null,
       users: one("SELECT COUNT(*) AS n FROM users WHERE status = 'active'").n,
       // an add-on adds its own fields, such as billing
@@ -824,18 +825,22 @@ function createServer(opts = {}) {
       if (d && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(d)) throw bad('Enter a domain like example.com, or leave it empty.');
       setMeta('join_domain', d);
     }
+    // status dots (online, busy, away) for everyone in the workspace, or for nobody
+    if (b.status_dots !== undefined) { setMeta('presence_dots', b.status_dots ? 'on' : 'off'); huddle.refreshPresence(); }
     if (b.new_join_link) setMeta('join_token', require('node:crypto').randomBytes(18).toString('base64url'));
-    audit(req, 'settings.updated', null, { join_enabled: b.join_enabled, join_domain: b.join_domain, new_join_link: !!b.new_join_link });
+    audit(req, 'settings.updated', null, { join_enabled: b.join_enabled, join_domain: b.join_domain, new_join_link: !!b.new_join_link, status_dots: b.status_dots });
     res.json({ ok: true });
   });
   app.get('/api/join/:token', (req, res) => {
     if (!joinAllowed(req.params.token)) return res.status(404).json({ error: 'This team link is not valid any more. Ask your admin for a new one.' });
     res.json({ workspace: workspaceName(), domain: getMeta('join_domain') || '' });
   });
-  app.post('/api/join/:token', wrap(async (req, res) => {
+  // a new account made from a link an owner shared: always a member, never an admin. Used by the team link and by
+  // each crew's invite link (server/crews.js), which also puts the person straight into that crew.
+  function signUpByLink(req, res, { valid, gone, auditAs, after }) {
     const key = 'join|' + (req.ip || '');
     if (!loginLimit(key)) throw new HttpError(429, 'Too many sign-ups from here. Try again in 15 minutes.');
-    if (!joinAllowed(req.params.token)) throw new HttpError(404, 'This team link is not valid any more. Ask your admin for a new one.');
+    if (!valid()) throw new HttpError(404, gone);
     const { name, email, password } = req.body || {};
     if (!A.validEmail(email)) throw bad('Enter a valid email.');
     const domain = getMeta('join_domain');
@@ -852,9 +857,14 @@ function createServer(opts = {}) {
       }
     });
     req.user = { id: uid };
-    audit(req, 'user.joined_by_link', uid);
+    audit(req, auditAs, uid);
+    if (after) after(uid);
     const token = auth.createSession(uid, req.get('user-agent'));
     res.setHeader('Set-Cookie', auth.cookieFor(token, auth.SESSION_TTL_MS));
+    return uid;
+  }
+  app.post('/api/join/:token', wrap(async (req, res) => {
+    signUpByLink(req, res, { valid: () => joinAllowed(req.params.token), gone: 'This team link is not valid any more. Ask your admin for a new one.', auditAs: 'user.joined_by_link' });
     res.status(201).json({ ok: true });
   }));
 
@@ -873,7 +883,9 @@ function createServer(opts = {}) {
   // ---------- Huddle REST ----------
   const callNotes = attachCallNotes({ store, auth, audit, HttpError, app, plan, getMeta, setMeta, insertFile });
   const huddle = attachHuddle({ store, auth, mayConnect: (u) => !signIn.needs(u), filePerm, audit, HttpError, plainText, app, wrap, ice: opts.ice, linkBase, callLinks: opts.callLinks, plan, brand, callNotes });
-  const relay = attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, smtpUrl: opts.smtpUrl, smtpFrom: opts.smtpFrom, transport: opts.mailTransport,
+  // crews: groups of people, each with a color tag, an @handle, an always-open Huddle room and an invite link
+  const crews = attachCrews({ store, auth, audit, HttpError, app, wrap, huddle, plainText, signUpByLink, workspaceName, getMeta, loginLimit });
+  const relay = attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap, huddle, crews, smtpUrl: opts.smtpUrl, smtpFrom: opts.smtpFrom, transport: opts.mailTransport,
     inbound: opts.inbound || null, mailbox: opts.cloud ? opts.cloud.name : null, plan, insertFile, vaultRef: () => vault, maxUpload, domains: hooks.mailDomains || null, siteUrl, linkBase,
     // a connected mail and calendar account (the add-on's sync), looked up when used: the add-on sets it up in attachApps below
     accounts: {
@@ -889,7 +901,7 @@ function createServer(opts = {}) {
   const proposals = attachProposals({ store, auth, audit, HttpError, app, wrap, plan, seats: () => hooks.seats || null, isRemoved, plainText, getMeta, setMeta });
   // the add-on's own apps; directory sync reaches accounts through these, as account.js is attached just below
   let account = null;
-  if (hooks.attachApps) hooks.attachApps({ ...ctx, huddle, vault, callNotes, insertFile, maxUpload, relay: relay.syncApi,
+  if (hooks.attachApps) hooks.attachApps({ ...ctx, huddle, crews, vault, callNotes, insertFile, maxUpload, relay: relay.syncApi,
     removePerson: (...a) => account.removePerson(...a), accountRemoved: (...a) => account.isRemoved(...a) });
   // Home: the add-on's own sections (what needs this person in its apps), checked so they are only words, counts and
   // links inside the app, and so an add-on that fails can't break the page people land on

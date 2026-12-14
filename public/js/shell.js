@@ -87,6 +87,7 @@
     const u = Nexa.state.user;
     menu(anchor, [
       { label: `${u.name} · ${u.role}`, header: true },
+      Nexa.crews.statusItem(anchor),
       { label: 'Profile and password', icon: 'settings', onClick: profile },
       { label: membersLabel(), icon: 'people', onClick: () => Nexa.router.go('#/people') },
       ['owner', 'admin'].includes(u.role) && { label: 'Admin console', icon: 'shield', onClick: () => Nexa.router.go('#/admin') },
@@ -641,6 +642,9 @@
           h('p', { class: 'muted small', style: { marginBottom: 0 } }, `${s.users} active ${s.users === 1 ? 'person' : 'people'} · Plan: ${s.plan === 'pro' ? 'Pro' : s.plan === 'free' ? 'Basic' : s.plan}`, s.external_mail ? ' · Outside email is on' : ' · Outside email is off (mail stays inside the workspace)')));
       }
     }
+    // crews (groups of people with a color tag, an @handle and a room), and the owner's switch for status dots
+    if (me.role !== 'guest') wrap.append(Nexa.crews.card());
+    const dots = Nexa.crews.dotsCard(settings); if (dots) wrap.append(dots);
     // an add-on (served at /addon/addon.js) can put its own cards here, such as a plan; it may load them first
     const extra = await Promise.resolve(Nexa.pro.peopleCards(admin ? settings : null, me)).catch(() => []);
     wrap.append(...(extra || []));
@@ -666,7 +670,7 @@
     for (const u of r.users) {
       const roleSel = admin && u.id !== me.id ? h('select', { class: 'select', style: { width: '120px' } }, ['owner', 'admin', 'member', 'guest'].map((x) => h('option', { value: x, selected: u.role === x }, x[0].toUpperCase() + x.slice(1)))) : h('span', { class: 'pill' }, u.role);
       if (roleSel.tagName === 'SELECT') roleSel.addEventListener('change', async () => { if (await changePerson(u, { role: roleSel.value })) { u.role = roleSel.value; toast('Role updated'); } else roleSel.value = u.role; });
-      list.append(h('div', { class: 'person' }, avatar(u), h('div', { class: 'grow' }, h('b', {}, u.name, u.id === me.id ? ' (you)' : ''), h('div', { class: 'muted small' }, [u.title, u.email].filter(Boolean).join(' · '), u.status === 'disabled' ? ' · disabled' : '')),
+      list.append(h('div', { class: 'person' }, avatar(u), h('div', { class: 'grow' }, h('b', {}, u.name, u.id === me.id ? ' (you)' : ''), Nexa.crews.tags(u.id), h('div', { class: 'muted small' }, [u.title, u.email].filter(Boolean).join(' · '), u.status === 'disabled' ? ' · disabled' : '')),
         u.id !== me.id ? h('button', { class: 'btn sm', onclick: () => Nexa.apps.huddle.dm(u.id) }, icon('huddle', 14), 'Message') : null,
         Nexa.pro.personBadge ? Nexa.pro.personBadge(u) : null,
         roleSel,
