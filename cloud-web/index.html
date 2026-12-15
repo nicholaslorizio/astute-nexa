@@ -51,6 +51,7 @@
   .plan input { margin: 0 6px 0 0; }
   .plan:has(input:checked) { border-color: var(--brand, #6D4BFF); box-shadow: 0 0 0 1px var(--brand, #6D4BFF); }
   .plan .muted { display: block; margin-top: 4px; }
+  label.field[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -82,13 +83,19 @@
 
     <section id="new">
       <h2>Make your workspace</h2>
-      <p class="muted" style="margin:0">You’ll be the owner, and you can invite your team with one link.</p>
+      <p class="muted" style="margin:0" id="new-lead">You’ll be the owner, and you can invite your team with one link.</p>
       <form id="create-form">
+        <div class="field">Who is it for?
+          <div class="plans">
+            <label class="plan"><input type="radio" name="who" value="team" checked><b>My team</b><span class="muted">Invite people with one link.</span></label>
+            <label class="plan"><input type="radio" name="who" value="solo"><b>Just me</b><span class="muted">One seat. Invite people later and keep everything.</span></label>
+          </div>
+        </div>
         <label class="field">Workspace address
           <span class="addr"><span id="host"></span><input class="input" name="name" required pattern="[a-z0-9][a-z0-9\-]{1,30}[a-z0-9]" title="3 to 32 lowercase letters, numbers or dashes" placeholder="your-team" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></span>
           <span class="small" id="name-hint">Lowercase letters, numbers and dashes.</span>
         </label>
-        <label class="field">Team or company name <input class="input" name="workspace" placeholder="Defaults to your name"></label>
+        <label class="field" id="team-name">Team or company name <input class="input" name="workspace" placeholder="Defaults to your name"></label>
         <div id="sso-new" class="col" style="gap:8px" hidden></div>
         <label class="field">Your name <input class="input" name="person" required autocomplete="name"></label>
         <label class="field">Email <input class="input" name="email" type="email" required autocomplete="email"></label>

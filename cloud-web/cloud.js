@@ -50,6 +50,23 @@
     }, 300);
   });
 
+  // "Just me" or "My team". Just me skips the team name and keeps the team link off; it is one seat on either plan,
+  // and inviting someone later turns the same workspace into a team.
+  const solo = () => { const r = cf.querySelector('input[name=who]:checked'); return !!r && r.value === 'solo'; };
+  const TERMS = 'Priced per person a month. Each person and each connected AI agent is one seat. You review the price and renewal terms before you pay, and you can cancel in Nexa at any time.';
+  const SOLO_TERMS = 'Priced per person a month, so Just me is one seat. Each connected AI agent is one more. You review the price and renewal terms before you pay, and you can cancel in Nexa at any time.';
+  const whoChanged = () => {
+    const one = solo();
+    $('team-name').hidden = one;
+    cf.name.placeholder = one ? 'your-name' : 'your-team';
+    $('new-lead').textContent = one
+      ? 'You’ll be the owner and the only person in it. You can invite people any time, and everything stays where it is.'
+      : 'You’ll be the owner, and you can invite your team with one link.';
+    $('plan-terms').textContent = one ? SOLO_TERMS : TERMS;
+  };
+  if (/[?&#]for=me\b/.test(location.search + location.hash)) cf.querySelector('input[value=solo]').checked = true;
+  whoChanged();
+
   // Basic or Pro at sign-up. The plans and prices come from the paid add-on; without it the choice stays hidden.
   // Either plan opens card checkout once the new workspace loads for its owner (the add-on reads nexa_start_plan).
   const picked = () => { const r = cf.querySelector('input[name=plan]:checked'); return r ? r.value : 'basic'; };
@@ -76,7 +93,7 @@
     const trial = picked() === 'pro' && plans && plans.pro.trialDays;
     cf.querySelector('button[type=submit]').textContent = trial ? 'Make my workspace and start my free trial' : paid() ? 'Make my workspace and go to checkout' : 'Make my workspace';
   };
-  cf.addEventListener('change', (e) => { if (e.target.name === 'plan') btnText(); });
+  cf.addEventListener('change', (e) => { if (e.target.name === 'plan') btnText(); if (e.target.name === 'who') whoChanged(); });
 
   const names = { google: 'Continue with Google', apple: 'Continue with Apple' };
   const size = (b) => (b >= 1024 ** 3 ? +(b / 1024 ** 3).toFixed(1) + ' GB' : Math.round(b / 1024 ** 2) + ' MB');
@@ -101,7 +118,7 @@
         const n = clean(cf.name.value);
         if (!cf.name.checkValidity() || !n) { cf.name.reportValidity(); return; }
         remember();
-        location.href = `/sso/${p}/start?create=${encodeURIComponent(n)}&workspace=${encodeURIComponent(cf.workspace.value.trim())}`;
+        location.href = `/sso/${p}/start?create=${encodeURIComponent(n)}` + (solo() ? '&solo=1' : `&workspace=${encodeURIComponent(cf.workspace.value.trim())}`);
       };
       box.append(b);
     }
@@ -121,7 +138,7 @@
     } catch { /* offline: let the create call answer */ }
     const person = cf.person.value.trim();
     const body = { name: person, email: cf.email.value.trim(), password: cf.password.value,
-      workspace: cf.workspace.value.trim() || (person.split(/\s+/)[0] + '’s team'), sampleContent: cf.sample.checked };
+      workspace: solo() ? person : cf.workspace.value.trim() || (person.split(/\s+/)[0] + '’s team'), sampleContent: cf.sample.checked, solo: solo() };
     try {
       const j = await create(n, body);
       // the server emailed a code first: the workspace is made once the code checks out
