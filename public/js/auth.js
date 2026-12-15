@@ -7,7 +7,7 @@
     return h('div', { class: 'auth-hero' },
       h('div', { class: 'row', style: { gap: '12px' } }, logo(40), h('b', { style: { fontSize: '20px' } }, 'Astute Nexa')),
       h('div', {},
-        h('h1', {}, 'Your whole office.', h('br'), 'One sign-in.'),
+        h('h1', {}, 'Business Operations Platform (BOP).', h('br'), 'One sign-in.'),
         h('p', {}, 'Docs, sheets, slides, chat, video calls, mail, calendar and files that work together. Free to start, private by default, and yours to host.'),
         h('div', { class: 'app-dots' }, APPS.map((a) => h('span', {}, h('i', { style: { background: a.color } }), a.name)))),
       h('div', { class: 'muted small', style: { color: '#8D95C2' } }, 'Opens your .docx, .xlsx and .pptx files. Open source under AGPL-3.0.'));
