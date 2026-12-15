@@ -149,6 +149,39 @@ test('call signaling', async (t) => {
     b3.json({ t: 'call.leave', channel_id: dm.id });
     assert.equal((await a.next((m) => m.t === 'call.left')).user_id, maxId);
   });
+
+  await t.test('a direct call rings the other person on every device until they answer or say no', async () => {
+    a.json({ t: 'call.leave', channel_id: dm.id });
+    const m1 = await sock(max), m2 = await sock(max);
+    // the caller starts the call: both of Max's devices ring
+    a.json({ t: 'call.join', channel_id: dm.id });
+    await a.next((m) => m.t === 'call.joined');
+    const r1 = await m1.next((m) => m.t === 'call.peer' && m.channel_id === dm.id);
+    const r2 = await m2.next((m) => m.t === 'call.peer' && m.channel_id === dm.id);
+    assert.equal(r1.ring, true);
+    assert.equal(r2.ring, true);
+    // Max says no on one device: the other stops ringing and the caller is told
+    m1.json({ t: 'call.decline', channel_id: dm.id });
+    assert.equal((await m2.next((m) => m.t === 'call.here')).channel_id, dm.id);
+    const d = await a.next((m) => m.t === 'call.declined');
+    assert.equal(d.user_id, maxId);
+    assert.equal(d.name, 'Max Member');
+    // the caller tries again, and Max answers on one device: the other stops ringing, and joining doesn't ring the caller
+    a.json({ t: 'call.leave', channel_id: dm.id });
+    a.json({ t: 'call.join', channel_id: dm.id });
+    await a.next((m) => m.t === 'call.joined');
+    assert.equal((await m1.next((m) => m.t === 'call.peer' && m.ring)).channel_id, dm.id);
+    m1.json({ t: 'call.join', channel_id: dm.id });
+    await m1.next((m) => m.t === 'call.joined');
+    assert.equal((await m2.next((m) => m.t === 'call.here')).channel_id, dm.id);
+    const p = await a.next((m) => m.t === 'call.peer');
+    assert.equal(p.ring, undefined, 'answering does not ring anyone');
+    // someone already in the call can't decline it
+    m1.json({ t: 'call.decline', channel_id: dm.id });
+    assert.ok(await a.none((m) => m.t === 'call.declined'));
+    m1.json({ t: 'call.leave', channel_id: dm.id });
+    a.json({ t: 'call.leave', channel_id: dm.id });
+  });
 });
 
 // Someone without an account joins one call from a link (say, a parent on their phone).

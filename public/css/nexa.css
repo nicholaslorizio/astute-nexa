@@ -566,6 +566,29 @@ table.sheet tr.frozen th, table.sheet tr.frozen td { position: sticky; top: 27px
 .call-bar .btn.chat-btn.on { background: #2F6BFF; border-color: #2F6BFF; }
 .call-bar .chat-n { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--bad); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
 @media (max-width: 640px) { .call .cc { top: 0; bottom: 0; width: 100%; } }
+/* a call shown inside another window (the remote help window), beside what it would otherwise cover */
+.call.docked { position: relative; inset: auto; z-index: auto; width: 100%; height: 100%; }
+.call.docked .call-min { display: none; }
+.call.docked .call-grid { grid-template-columns: 1fr; padding: 8px; gap: 8px; align-content: start; overflow: auto; }
+.call.docked .call-bar { padding: 8px; gap: 6px; }
+.call.docked .call-bar .btn { font-size: 0; gap: 0; padding: 0; width: 40px; min-width: 40px; height: 40px; }
+.call.docked .call-bar .btn .chat-n { font-size: 11px; }
+.call.docked .cc { top: 0; bottom: 0; width: 100%; }
+/* someone is calling you, and the card that offers a call when you hover over a person */
+.ring-card { position: fixed; top: calc(var(--top, 56px) + 12px); right: 16px; z-index: 96; display: flex; align-items: center; gap: 10px; width: min(440px, calc(100vw - 32px)); padding: 12px 14px; border-radius: 16px; background: #141A33; color: #fff; box-shadow: var(--shadow-l); animation: pop .16s; }
+.ring-card .muted { color: #A9B1D6; }
+.ring-card .btn { color: #fff; background: #1E2545; border-color: #2B3460; }
+.ring-card .btn.ring-ok { background: var(--ok); border-color: var(--ok); }
+.ring-card .btn.danger { background: var(--bad); border-color: var(--bad); }
+.person-card { position: fixed; z-index: 95; width: 280px; padding: 12px; border-radius: 14px; background: var(--bg-2); border: 1px solid var(--line); box-shadow: var(--shadow-l); animation: fade .12s; }
+/* picking the microphone, camera and speaker */
+.dev-pick { display: flex; flex-direction: column; gap: 12px; min-width: min(420px, 80vw); }
+.dev-pick .field { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-size: 13px; }
+.dev-pick select { font: inherit; font-weight: 400; }
+.dev-video { width: 100%; aspect-ratio: 16/9; background: #141A33; border-radius: 12px; object-fit: cover; transform: scaleX(-1); }
+.dev-meter { display: flex; align-items: center; gap: 10px; }
+.dev-level { flex: 1; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.dev-level i { display: block; height: 100%; width: 0; background: var(--ok); transition: width .08s; }
 
 /* phones: the top bar keeps every button on screen, and Cadence gives the week the whole width */
 @media (max-width: 600px) {

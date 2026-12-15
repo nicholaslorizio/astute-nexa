@@ -82,7 +82,7 @@
     });
     const seen = u.last_login ? 'Signed in ' + timeAgo(u.last_login) : 'Never signed in';
     return h('div', { class: 'person' }, avatar(u),
-      h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, u.name, self ? ' (you)' : ''),
+      h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', { 'data-uid': u.id }, u.name, self ? ' (you)' : ''),
         h('div', { class: 'muted small ellipsis' }, [u.title, u.email].filter(Boolean).join(' · ')),
         h('div', { class: 'muted small' }, u.status === 'disabled' ? h('span', { class: 'pill', style: { marginRight: '6px' } }, 'Turned off') : null, u.two_step ? h('span', { class: 'pill', style: { marginRight: '6px' } }, 'Two-step on') : null, seen,
           self ? h('button', { class: 'btn sm ghost', type: 'button', style: { marginLeft: '6px' }, onclick: () => Nexa.twoStepPanel(reload) }, icon('lock', 14), u.two_step ? 'Your two-step sign-in' : 'Turn on your two-step sign-in') : null)),
