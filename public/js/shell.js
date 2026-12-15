@@ -711,8 +711,9 @@
     for (const u of r.users) {
       const roleSel = admin && u.id !== me.id ? h('select', { class: 'select', style: { width: '120px' } }, ['owner', 'admin', 'member', 'guest'].map((x) => h('option', { value: x, selected: u.role === x }, x[0].toUpperCase() + x.slice(1)))) : h('span', { class: 'pill' }, u.role);
       if (roleSel.tagName === 'SELECT') roleSel.addEventListener('change', async () => { if (await changePerson(u, { role: roleSel.value })) { u.role = roleSel.value; toast('Role updated'); } else roleSel.value = u.role; });
-      list.append(h('div', { class: 'person' }, avatar(u), h('div', { class: 'grow' }, h('b', {}, u.name, u.id === me.id ? ' (you)' : ''), Nexa.crews.tags(u.id), h('div', { class: 'muted small' }, [u.title, u.email].filter(Boolean).join(' · '), u.status === 'disabled' ? ' · disabled' : '')),
+      list.append(h('div', { class: 'person' }, avatar(u), h('div', { class: 'grow' }, h('b', { 'data-uid': u.id }, u.name, u.id === me.id ? ' (you)' : ''), Nexa.crews.tags(u.id), h('div', { class: 'muted small' }, [u.title, u.email].filter(Boolean).join(' · '), u.status === 'disabled' ? ' · disabled' : '')),
         u.id !== me.id ? h('button', { class: 'btn sm', onclick: () => Nexa.apps.huddle.dm(u.id) }, icon('huddle', 14), 'Message') : null,
+        u.id !== me.id && u.status !== 'disabled' ? h('button', { class: 'btn sm', title: `Start a Huddle call with ${u.name}`, onclick: () => Nexa.call.to(u.id, false) }, icon('phone', 14), 'Call') : null,
         Nexa.pro.personBadge ? Nexa.pro.personBadge(u) : null,
         roleSel,
         admin && u.id !== me.id ? h('button', { class: 'btn ghost icon sm', 'aria-label': 'More', onclick: (e) => menu(e.currentTarget, [

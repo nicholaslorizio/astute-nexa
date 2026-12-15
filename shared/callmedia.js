@@ -1,4 +1,4 @@
-/* Getting the microphone and camera for a call, used by the guest call page (public/js/guest-call.js).
+/* Getting the microphone and camera for a call, used by Huddle calls (public/js/huddle.js) and the guest call page (public/js/guest-call.js).
    A call should never fail because one device won't start: a busy or blocked microphone means joining
    listening only, a busy camera means joining with sound only, and the person is told why in words that
    fit any device (laptop, desktop or phone). Shared by the browser and the tests. */
@@ -33,6 +33,11 @@
   }
 
   function audioConstraints(micId) { return micId ? { ...AUDIO, deviceId: { exact: micId } } : AUDIO; }
+  function videoConstraints(camId) {
+    if (!camId) return CAMERA;
+    const { facingMode, ...rest } = CAMERA; // a chosen camera wins over "the one facing the person"
+    return { ...rest, deviceId: { exact: camId } };
+  }
 
   /**
    * One track of one kind ('audio' or 'video'). When the device is busy it waits a moment and tries once
@@ -66,22 +71,26 @@
   async function acquire(md, opts = {}) {
     const want = !!opts.video;
     const audioC = audioConstraints(opts.micId);
+    const videoC = videoConstraints(opts.camId);
     const out = { audio: null, video: null, micKind: null, camKind: null, notice: '' };
     if (want) {
       // one request first, so the browser asks once for both
       try {
-        const s = await md.getUserMedia({ audio: audioC, video: CAMERA });
+        const s = await md.getUserMedia({ audio: audioC, video: videoC });
         out.audio = s.getAudioTracks()[0] || null;
         out.video = s.getVideoTracks()[0] || null;
       } catch { /* try each device on its own below, to find out which one is the problem */ }
     }
     if (!out.audio) {
-      const a = await getTrack(md, 'audio', audioC, opts);
+      let a = await getTrack(md, 'audio', audioC, opts);
+      // the microphone picked last time is unplugged: use the one the device uses by default
+      if (!a.track && opts.micId && a.kind === 'missing') a = await getTrack(md, 'audio', AUDIO, opts);
       out.audio = a.track || null;
       if (!a.track) out.micKind = a.kind;
     }
     if (want && !out.video) {
-      const v = await getTrack(md, 'video', CAMERA, opts);
+      let v = await getTrack(md, 'video', videoC, opts);
+      if (!v.track && opts.camId && v.kind === 'missing') v = await getTrack(md, 'video', CAMERA, opts);
       out.video = v.track || null;
       if (!v.track) out.camKind = v.kind;
     }
@@ -122,13 +131,22 @@
     }
   }
 
-  /** The microphones this device has, for a picker. Names only show once the browser has allowed a microphone. */
-  async function microphones(md) {
+  /** The devices of one kind ('audioinput', 'videoinput' or 'audiooutput'), for a picker. Names only show once the browser has allowed a device. */
+  async function listOf(md, kind) {
+    const word = { audioinput: 'Microphone', videoinput: 'Camera', audiooutput: 'Speaker' }[kind];
     try {
       const all = await md.enumerateDevices();
-      return all.filter((d) => d.kind === 'audioinput' && d.deviceId).map((d, i) => ({ id: d.deviceId, label: d.label || `Microphone ${i + 1}` }));
+      return all.filter((d) => d.kind === kind && d.deviceId).map((d, i) => ({ id: d.deviceId, label: d.label || `${word} ${i + 1}` }));
     } catch { return []; }
   }
+  /** The microphones this device has, for a picker. */
+  const microphones = (md) => listOf(md, 'audioinput');
+  /** The cameras this device has, for a picker. */
+  const cameras = (md) => listOf(md, 'videoinput');
+  /** Where sound can play (speakers, headphones). Only some browsers can pick one; see canPickSpeaker. */
+  const speakers = (md) => listOf(md, 'audiooutput');
+  /** Can this browser send call sound to a chosen speaker? (Chrome and Edge can; Safari and Firefox on phones can't.) */
+  const canPickSpeaker = () => typeof HTMLMediaElement !== 'undefined' && typeof HTMLMediaElement.prototype.setSinkId === 'function';
 
-  return { AUDIO, CAMERA, kindOf, message, getTrack, acquire, notice, attachTrack, receiveSlots, microphones, audioConstraints };
+  return { AUDIO, CAMERA, kindOf, message, getTrack, acquire, notice, attachTrack, receiveSlots, microphones, cameras, speakers, canPickSpeaker, audioConstraints, videoConstraints };
 });

@@ -604,6 +604,13 @@ function attachHuddle({ log = console, store, auth, mayConnect = null, filePerm,
       case 'call.leave':
         if (cid) { leaveCall(user.id, cid, ws); ws.calls.delete(cid); }
         break;
+      // the person being rung says no: their other devices stop ringing, and the caller is told
+      case 'call.decline': {
+        if (!cid || !isMember(cid, user.id) || !calls.has(cid) || calls.get(cid).has(user.id)) return;
+        sendTo(user.id, { t: 'call.here', channel_id: cid });
+        roomSend(cid, { t: 'call.declined', channel_id: cid, user_id: user.id, name: user.name });
+        break;
+      }
       case 'call.signal': relaySignal(user, cid, msg); break;
       case 'call.state': callState(user, cid, msg); break;
       case 'call.recording': callRecording(ws, user, cid, msg); break;
@@ -623,6 +630,8 @@ function attachHuddle({ log = console, store, auth, mayConnect = null, filePerm,
     const max = callLimits().callPeople || 8;
     const room0 = calls.get(cid);
     if (room0 && room0.size >= max && !room0.has(user.id)) return ws.send(JSON.stringify({ t: 'call.full', channel_id: cid, max, pro: !!(plan && plan.isPro()) }));
+    // the first person in a direct call rings the others; someone joining a call already going doesn't
+    const ring = !(room0 && room0.size) && !user.guest && (one('SELECT kind FROM channels WHERE id = ?', cid) || {}).kind === 'dm';
     if (!calls.has(cid)) { calls.set(cid, new Map()); startCallClock(cid); }
     const room = calls.get(cid);
     const peers = [...room.keys()].filter((id) => id !== user.id);
@@ -635,7 +644,9 @@ function attachHuddle({ log = console, store, auth, mayConnect = null, filePerm,
     ws.send(JSON.stringify({ t: 'call.joined', channel_id: cid, peers, participants: callList(cid), max,
       endsAt: mins && callStarted.has(cid) ? callStarted.get(cid) + mins * 60000 : null, recording: [...(recordings.get(cid) || new Map()).values()],
       notes: callNotes ? callNotes.state(cid) : null, notes_allowed: !!(callNotes && callNotes.mayStart(user)), chat: callChats.get(cid) || [] }));
-    callBroadcast(cid, { t: 'call.peer', channel_id: cid, user_id: user.id, name: user.name, guest: !!user.guest, participants: callList(cid) }, user.id);
+    callBroadcast(cid, { t: 'call.peer', channel_id: cid, user_id: user.id, name: user.name, guest: !!user.guest, participants: callList(cid), ...(ring ? { ring: true } : {}) }, user.id);
+    // your other tabs and devices stop ringing once you are in the call
+    if (!user.guest) sendTo(user.id, { t: 'call.here', channel_id: cid });
   }
   // relay SDP / ICE to one peer who is in the same call
   function relaySignal(user, cid, msg) {

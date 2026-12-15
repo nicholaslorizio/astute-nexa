@@ -152,6 +152,36 @@ test('microphones lists audio inputs only, with a name even before permission', 
   assert.deepEqual(await CM.microphones({ enumerateDevices: async () => { throw err('NotSupportedError'); } }), []);
 });
 
+test('cameras and speakers list their own kind, with a name even before permission', async () => {
+  assert.deepEqual(await CM.cameras(devices()), [{ id: 'cam', label: 'Camera' }]);
+  assert.deepEqual(await CM.speakers(devices()), [{ id: 'spk', label: 'Speakers' }]);
+  const blank = { enumerateDevices: async () => [{ kind: 'videoinput', deviceId: 'a', label: '' }, { kind: 'videoinput', deviceId: 'b', label: '' }] };
+  assert.deepEqual(await CM.cameras(blank), [{ id: 'a', label: 'Camera 1' }, { id: 'b', label: 'Camera 2' }]);
+});
+
+test('a chosen camera is asked for by its device id, and no camera means the front one', () => {
+  assert.equal(CM.videoConstraints(null), CM.CAMERA);
+  const c = CM.videoConstraints('usbcam');
+  assert.deepEqual(c.deviceId, { exact: 'usbcam' });
+  assert.equal(c.facingMode, undefined);
+  assert.deepEqual(c.width, CM.CAMERA.width);
+});
+
+test('a chosen camera or microphone that was unplugged falls back to the default one', async () => {
+  const calls = [];
+  const md = {
+    async getUserMedia(c) {
+      calls.push(c);
+      for (const k of ['audio', 'video']) if (c[k] && c[k].deviceId) throw err('OverconstrainedError');
+      return stream(['audio', 'video'].filter((k) => c[k]).map((k) => track(k)));
+    },
+  };
+  const r = await CM.acquire(md, { video: true, micId: 'gone-mic', camId: 'gone-cam', ...quick });
+  assert.ok(r.audio && r.video);
+  assert.equal(r.notice, '');
+  assert.equal(calls.at(-1).video, CM.CAMERA);
+});
+
 function fakePc() {
   const trs = [];
   return {

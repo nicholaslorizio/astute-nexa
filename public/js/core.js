@@ -210,7 +210,8 @@ function avatar(user, size = '') {
   if (!user) user = { id: 'nexa', name: 'Nexa' };
   const known = !user.agent && user.photo_v === undefined ? userById(user.id) : null;
   const v = user.photo_v || (known && known.photo_v);
-  const el = h('span', { class: 'avatar ' + size + (user.agent ? ' agent' : ''), title: user.name,
+  // data-uid lets a person's picture offer a Huddle call when you hover over it (public/js/huddle.js)
+  const el = h('span', { class: 'avatar ' + size + (user.agent ? ' agent' : ''), title: user.name, 'data-uid': user.id && user.id !== 'nexa' && !user.agent ? user.id : null,
     style: { background: user.id === 'nexa' || user.agent ? 'var(--grad)' : `hsl(${hueFor(user.id)} 62% 50%)` } },
   v ? h('img', { src: photoUrl(user.agent ? 'a' : 'u', user.id, v), alt: '', loading: 'lazy', onerror: (e) => e.target.remove() })
     : user.id === 'nexa' ? 'N' : user.agent ? icon('sparkle', size === 'sm' ? 12 : size === 'lg' ? 20 : 16) : initials(user.name));
