@@ -30,7 +30,8 @@ function createBrevoTransport(apiKey, { fetch: doFetch = (...a) => fetch(...a), 
       // Yes, Maybe and No buttons work everywhere.
       const atts = [...(msg.attachments || [])];
       if (msg.icalEvent && msg.icalEvent.content) atts.push({ filename: msg.icalEvent.filename || 'invite.ics', content: Buffer.from(String(msg.icalEvent.content)) });
-      const headers = {};
+      // extra headers the message names, like the List-Unsubscribe pair on marketing email (server/marketing.js)
+      const headers = { ...(msg.headers && typeof msg.headers === 'object' ? msg.headers : {}) };
       if (msg.messageId) headers['Message-ID'] = msg.messageId;
       if (msg.inReplyTo) headers['In-Reply-To'] = msg.inReplyTo;
       if (msg.references) headers.References = [].concat(msg.references).join(' ');

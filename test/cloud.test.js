@@ -348,6 +348,18 @@ test('cloud: Google and Apple sign-in, off until switched on', async (t) => {
     assert.equal((await owner.patch('/api/me', { newPassword: PW })).status, 200);
   });
 
+  await t.test('the start page’s news and offers box goes through Google too', async () => {
+    assert.equal((await owner.get('/api/me/marketing')).body.optedOut, false, 'left unticked: opted in');
+    const b = browser(cloud.base);
+    const r = await google(b, '?create=theta&workspace=Theta&optout=1', { email: 'tia@theta.example', name: 'Tia T' });
+    assert.equal(r.status, 302, r.text);
+    const m = (await b.get('/api/me/marketing')).body;
+    assert.equal(m.optedOut, true);
+    assert.ok(m.changedAt > 0);
+    assert.deepEqual(cloud.contacts().filter((c) => ['zeta', 'theta'].includes(c.workspace)).map((c) => [c.email, c.marketingOptOut]),
+      [['tia@theta.example', true], ['zoe@zeta.example', false]]);
+  });
+
   await t.test('sign back in with Google', async () => {
     const b = browser(cloud.base);
     await b.get('/w/zeta');

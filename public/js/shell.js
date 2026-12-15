@@ -137,6 +137,7 @@
       h('div', { class: 'divider' }), h('b', {}, 'Change password'),
       h('label', { class: 'field' }, 'Current password', cur), h('label', { class: 'field' }, 'New password', nw),
       h('div', { class: 'divider' }), twoStepBox(() => close()),
+      Nexa.state.cloud ? h('div', { class: 'divider' }) : null, Nexa.state.cloud ? marketingBox() : null,
       h('div', { class: 'divider' }),
       h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '8px' } },
         h('button', { class: 'btn sm', type: 'button', onclick: () => { close(); deleteAccount(); } }, icon('trash', 14), 'Delete my account'),
@@ -149,6 +150,23 @@
         Nexa.state.user = r.user; toast('Profile saved');
       } catch (e) { fail(e); return false; }
     } }] });
+  }
+
+  // ---------- news and offers from Astute Nexa: each person's own choice, saved as soon as they change it ----------
+  function marketingBox() {
+    const box = h('input', { type: 'checkbox', disabled: true });
+    const note = h('p', { class: 'muted small', style: { margin: '4px 0 0' } }, 'You always get emails about your account and the service.');
+    api.get('/api/me/marketing').then((s) => { box.checked = !s.optedOut; box.disabled = false; }).catch(() => { note.textContent = 'Couldn’t load this choice. Try again later.'; });
+    box.onchange = async () => {
+      box.disabled = true;
+      try {
+        const s = await api.put('/api/me/marketing', { optOut: !box.checked });
+        box.checked = !s.optedOut;
+        toast(s.optedOut ? 'No more news and offers' : 'You’ll get news and offers');
+      } catch (e) { fail(e); box.checked = !box.checked; }
+      box.disabled = false;
+    };
+    return h('div', {}, h('label', { class: 'check' }, box, 'Email me news and offers from Astute Nexa'), note);
   }
 
   // ---------- two-step sign-in: after the password (or Google), a yes on your phone or a code from an authenticator app ----------

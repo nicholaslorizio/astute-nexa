@@ -266,6 +266,11 @@ CREATE TABLE IF NOT EXISTS crew_members (
 );
 CREATE INDEX IF NOT EXISTS crew_members_user ON crew_members(user_id);`);
 if (!cols('users').includes('presence')) db.exec("ALTER TABLE users ADD COLUMN presence TEXT NOT NULL DEFAULT ''");
+  // News and offers from Astute Nexa (server/marketing.js): 1 when the person said no to them, when they last chose,
+  // and the private token in the unsubscribe link of each such email. Account and service mail ignores this.
+  if (!cols('users').includes('marketing_opt_out')) db.exec('ALTER TABLE users ADD COLUMN marketing_opt_out INTEGER NOT NULL DEFAULT 0');
+  if (!cols('users').includes('marketing_changed_at')) db.exec('ALTER TABLE users ADD COLUMN marketing_changed_at INTEGER');
+  if (!cols('users').includes('marketing_token')) db.exec('ALTER TABLE users ADD COLUMN marketing_token TEXT; CREATE UNIQUE INDEX IF NOT EXISTS users_marketing_token ON users(marketing_token)');
   const tx = (fn) => {
     db.exec('BEGIN');
     try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
