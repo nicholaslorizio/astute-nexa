@@ -92,9 +92,10 @@ function loadAddon(env = process.env, { dir = addonDir(env), log = null } = {}) 
 }
 
 /** The browser half: /addon/<file> from the add-on's publicDir, and an empty /addon/addon.js without one. */
-function serveAddon(app, express, addon) {
+function serveAddon(app, express, addon, { cacheFor = () => 'no-cache' } = {}) {
   const dir = addon && addon.publicDir;
-  if (dir) app.use('/addon', express.static(dir, { maxAge: 0, index: false }));
+  // checked every time, or kept for a year when asked for with its fingerprint (server/assets.js)
+  if (dir) app.use('/addon', express.static(dir, { index: false, setHeaders: (res) => res.setHeader('Cache-Control', cacheFor(res.req)) }));
   app.get('/addon/addon.js', (req, res) => res.type('application/javascript').set('Cache-Control', 'no-cache').send('/* no add-on */\n'));
 }
 

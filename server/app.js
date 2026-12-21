@@ -28,6 +28,7 @@ const { attachProposals } = require('./proposals');
 const { attachCallNotes } = require('./callnotes');
 const { attachCrews } = require('./crews');
 const { serveAddon } = require('./addon');
+const { createAssets } = require('./assets');
 const NexaHome = require('../shared/home');
 
 const KINDS = ['doc', 'sheet', 'deck', 'folder', 'upload'];
@@ -1015,13 +1016,21 @@ function createServer(opts = {}) {
   const ssoWaitsOnTwoStep = (cookie) => String(cookie || '').startsWith(auth.COOKIE + '_2s=');
 
   // ---------- static ----------
-  serveAddon(app, express, addon);
+  // The app page names each script and style with a fingerprint of its contents (server/assets.js): the browser keeps
+  // those for a year, and the page itself is checked every time (a quick 304), so an update still reaches phones at once.
+  const publicDir = path.join(__dirname, '..', 'public');
+  const assets = createAssets({ pageFile: path.join(publicDir, 'index.html'),
+    roots: { '/js/': path.join(publicDir, 'js'), '/css/': path.join(publicDir, 'css'), '/shared/': path.join(__dirname, '..', 'shared'), '/addon/': addon && addon.publicDir } });
+  app.get(['/', '/index.html'], (req, res) => assets.serve(req, res));
+  serveAddon(app, express, addon, { cacheFor: assets.cacheFor });
   app.get('/shared/:file', (req, res, next) => {
     if (!/^[a-z]+\.js$/.test(req.params.file)) return next();
-    res.sendFile(path.join(__dirname, '..', 'shared', req.params.file));
+    res.sendFile(path.join(__dirname, '..', 'shared', req.params.file), { headers: { 'Cache-Control': assets.cacheFor(req) } });
   });
-  // revalidate every time (a quick 304 when nothing changed), so an update reaches phones at once instead of up to an hour later
-  app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html', maxAge: 0 }));
+  // everything else is checked every time; fonts and icons, which seldom change, are kept for a day
+  app.use(express.static(publicDir, { index: false, setHeaders: (res, file) => {
+    res.setHeader('Cache-Control', /[\\/](fonts|icons)[\\/]/.test(file) ? 'public, max-age=86400' : assets.cacheFor(res.req));
+  } }));
 
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
   // eslint-disable-next-line no-unused-vars

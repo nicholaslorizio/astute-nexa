@@ -239,7 +239,7 @@ test('guest call links', async (t) => {
     assert.equal(page.headers.get('cache-control'), 'no-store');
     // app files revalidate every time, so an update reaches phones at once
     const js = await srv.client().get('/js/huddle.js');
-    assert.match(js.headers.get('cache-control'), /max-age=0/);
+    assert.equal(js.headers.get('cache-control'), 'no-cache');
     assert.ok(js.headers.get('etag'));
     assert.match(js.buf.toString(), /Call link/);
     const info = await srv.client().get('/api/guest/call/' + token);

@@ -4,8 +4,13 @@ const { DatabaseSync } = require('node:sqlite');
 const fs = require('node:fs');
 const path = require('node:path');
 
+// busy_timeout: wait up to 5 seconds for the backup to GitHub (which reads the same file) instead of failing the request.
+// synchronous NORMAL is safe with WAL and saves a disk flush on every write; temp_store keeps sorts in memory.
 const SCHEMA = `
+PRAGMA busy_timeout = 5000;
 PRAGMA journal_mode = WAL;
+PRAGMA synchronous = NORMAL;
+PRAGMA temp_store = MEMORY;
 PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS users (
