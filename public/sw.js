@@ -3,7 +3,7 @@
    they are the same for everyone. Your files, messages, workspace pages and sign-in always come live
    from the server and never go in the cache, so nothing of one person's can be shown to another. */
 'use strict';
-const CACHE = 'nexa-shell-v14';
+const CACHE = 'nexa-shell-v15';
 const OFFLINE = '/offline.html';
 const SHELL = ['/index.html', OFFLINE, '/css/nexa.css', '/css/fonts.css', '/manifest.webmanifest', '/icons/icon.svg', '/shared/formula.js', '/shared/summary.js', '/shared/themes.js', '/shared/fonts.js', '/shared/emoji.js', '/shared/stickers.js', '/shared/callmedia.js', '/shared/callnet.js', '/shared/callchat.js', '/shared/home.js', '/shared/recipients.js',
   ...['core', 'pro', 'auth', 'shell', 'crews', 'editor-common', 'write', 'grid', 'deck', 'huddle', 'relay', 'cadence', 'vault', 'admin', 'claude', 'main'].map((n) => `/js/${n}.js`)];
@@ -16,10 +16,11 @@ self.addEventListener('fetch', (e) => {
   if (e.request.mode === 'navigate') { e.respondWith(fetch(e.request).catch(() => caches.match(OFFLINE))); return; }
   if (/^\/(api|dav|s|ws|w|sso|cloud|call)(\/|$)/.test(u.pathname)) return; // live data, workspace links and sign-in are never cached
   if (!SHELL.includes(u.pathname)) return; // anything else that isn't a shared app file goes straight to the network
-  // Network first so updates land at once; fall back to the cached shell offline.
+  // Network first so updates land at once (a fingerprinted file, ?v=, comes straight from the browser's own cache);
+  // fall back to the cached shell offline. One copy per file, kept under its plain address.
   // A redirected answer (the start page sends signed-out visitors elsewhere) is never stored.
   e.respondWith(fetch(e.request).then((r) => {
-    if (r.ok && r.type === 'basic' && !r.redirected) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
+    if (r.ok && r.type === 'basic' && !r.redirected) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(u.pathname, copy)); }
     return r;
-  }).catch(() => caches.match(e.request).then((m) => m || Response.error())));
+  }).catch(() => caches.match(u.pathname).then((m) => m || Response.error())));
 });
