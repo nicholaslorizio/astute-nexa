@@ -127,7 +127,7 @@ function createServer(opts = {}) {
   const userCount = () => one('SELECT COUNT(*) AS n FROM users').n;
   const workspaceName = () => (one("SELECT v FROM meta WHERE k = 'workspace'") || {}).v || 'Astute Nexa';
   const photoV = (uid) => (one('SELECT v FROM user_photos WHERE user_id = ?', uid) || {}).v || null;
-  const publicUser = (u) => u && ({ id: u.id, email: u.email, name: u.name, role: u.role, title: u.title || '', photo_v: photoV(u.id) });
+  const publicUser = (u) => u && ({ id: u.id, email: u.email, name: u.name, role: u.role, title: u.title || '', photo_v: photoV(u.id), animal: u.animal || '' });
 
   const appsOffFor = (u) => { try { const a = hooks.appsOff(u); return Array.isArray(a) ? a.filter((x) => typeof x === 'string') : []; } catch { return []; } };
 
@@ -205,7 +205,12 @@ function createServer(opts = {}) {
   app.get('/api/me', auth.requireUser, (req, res) => res.json({ user: publicUser(req.user), workspace: workspaceName(),
     hasPassword: one('SELECT pass_hash FROM users WHERE id = ?', req.user.id).pass_hash !== A.SSO_ONLY }));
   app.patch('/api/me', auth.requireUser, wrap(async (req, res) => {
-    const { name, title, currentPassword, newPassword } = req.body || {};
+    const { name, title, animal, currentPassword, newPassword } = req.body || {};
+    // the spirit animal: one of shared/stickers.js's animals, or '' for none
+    if (animal !== undefined) {
+      if (animal !== '' && animal !== null && !require('../shared/stickers').isAnimal(animal)) throw bad('Pick your spirit animal from the list.');
+      run('UPDATE users SET animal = ? WHERE id = ?', animal || '', req.user.id);
+    }
     if (name !== undefined) { if (!String(name).trim()) throw bad('Name cannot be empty.'); run('UPDATE users SET name = ? WHERE id = ?', plainText(name, 80).trim(), req.user.id); }
     if (title !== undefined) run('UPDATE users SET title = ? WHERE id = ?', plainText(title, 80), req.user.id);
     if (newPassword !== undefined) {

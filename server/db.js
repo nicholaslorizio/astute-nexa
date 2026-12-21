@@ -223,6 +223,8 @@ function openDb(file) {
   // Pro: a named version is never pruned
   if (!cols('file_versions').includes('label')) db.exec('ALTER TABLE file_versions ADD COLUMN label TEXT');
   // mail through a relay: each person's outside address, and the Message-ID that replies point back to
+  // each person's spirit animal (shared/stickers.js): their animal's mood faces come first in the emoji picker
+  if (!cols('users').includes('animal')) db.exec("ALTER TABLE users ADD COLUMN animal TEXT NOT NULL DEFAULT ''");
   if (!cols('users').includes('mail_alias')) db.exec('ALTER TABLE users ADD COLUMN mail_alias TEXT');
   if (!cols('mail_messages').includes('msg_id')) db.exec('ALTER TABLE mail_messages ADD COLUMN msg_id TEXT; CREATE INDEX IF NOT EXISTS mail_messages_msgid ON mail_messages(msg_id)');
   // Cadence invites to outside guests: a number that goes up with each change (the iCalendar SEQUENCE),

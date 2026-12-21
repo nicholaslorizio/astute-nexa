@@ -632,3 +632,9 @@ table.sheet tr.frozen th, table.sheet tr.frozen td { position: sticky; top: 27px
 @keyframes deck-wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 @keyframes deck-pop { from { scale: .5; opacity: 0; } to { scale: 1; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .present .slide, .present .el.build.shown { animation: none !important; } }
+
+/* spirit animal faces (shared/stickers.js) */
+img.sticker { width: 1.6em; height: 1.6em; vertical-align: -0.45em; display: inline-block; }
+.sticker-row { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+.sticker-row button { background: none; border: 1px solid transparent; border-radius: 10px; padding: 2px; cursor: pointer; font-size: 20px; line-height: 1; }
+.sticker-row button:hover, .sticker-row button.on { border-color: var(--accent, #6D4BFF); background: var(--bg-3); }

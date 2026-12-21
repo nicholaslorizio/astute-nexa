@@ -127,6 +127,7 @@
     });
     outside.forEach((img) => { img.dataset.src = img.getAttribute('src') || ''; img.removeAttribute('src'); img.removeAttribute('srcset'); if (!img.alt) img.alt = 'Picture hidden'; });
     const box = h('div', { class: 'content' }); box.append(t.content);
+    if (Nexa.stickerize) Nexa.stickerize(box);
     if (!outside.length) return box;
     const bar = h('div', { class: 'row muted small', style: { padding: '8px 16px', gap: '8px', flexWrap: 'wrap', borderBottom: '1px solid var(--line)' } },
       icon('image', 14), h('span', { class: 'grow' }, 'Pictures from outside this workspace are hidden, so the sender can\u2019t tell you opened this.'),

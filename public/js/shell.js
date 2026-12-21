@@ -128,12 +128,20 @@
     const removeBtn = h('button', { class: 'btn sm', type: 'button', hidden: !u.photo_v, onclick: async () => {
       try { setPhoto((await api.del('/api/me/photo')).user); toast('Photo removed'); } catch (e) { fail(e); }
     } }, 'Remove photo');
+    // your spirit animal: its mood faces come first in the emoji picker in every app
+    const S = window.NexaStickers;
+    let animal = u.animal || '';
+    const animals = h('div', { class: 'sticker-row' });
+    const drawAnimals = () => { if (S) clear(animals).append(...S.ANIMALS.map((a) => h('button', { type: 'button', class: a.id === animal ? 'on' : '', title: a.name, 'aria-label': a.name,
+      onclick: () => { animal = animal === a.id ? '' : a.id; drawAnimals(); } }, Nexa.sticker(a.id, 'happy')))); };
+    drawAnimals();
     const { close } = modal({ title: 'Your profile', body: [
       h('div', { class: 'row' }, face, h('div', { class: 'grow' }, h('b', {}, u.email), h('div', { class: 'muted small' }, 'Role: ' + u.role)),
         h('button', { class: 'btn sm', type: 'button', onclick: async () => {
           try { const photo = await Nexa.pickPhoto(); if (photo) { setPhoto((await api.put('/api/me/photo', { photo })).user); toast('Photo saved'); } } catch (e) { fail(e); }
         } }, icon('image', 14), 'Photo'), removeBtn),
       h('label', { class: 'field' }, 'Name', name), h('label', { class: 'field' }, 'Job title', title),
+      S ? h('div', { class: 'field' }, h('div', {}, 'Spirit animal'), h('div', { class: 'muted small' }, 'Its happy, sad, angry and other faces come first in the emoji picker in every app. Tap it again to clear it.'), animals) : null,
       h('div', { class: 'divider' }), h('b', {}, 'Change password'),
       h('label', { class: 'field' }, 'Current password', cur), h('label', { class: 'field' }, 'New password', nw),
       h('div', { class: 'divider' }), twoStepBox(() => close()),
@@ -143,7 +151,7 @@
         Nexa.state.cloud && u.role === 'owner' ? h('button', { class: 'btn sm', type: 'button', onclick: () => { close(); deleteWorkspace(); } }, icon('trash', 14), 'Delete this workspace') : null),
     ], actions: [{ label: 'Cancel' }, { label: 'Save', kind: 'primary', submit: true, onClick: async () => {
       try {
-        const body = { name: name.value, title: title.value };
+        const body = { name: name.value, title: title.value, animal };
         if (nw.value) Object.assign(body, { currentPassword: cur.value, newPassword: nw.value });
         const r = await api.patch('/api/me', body);
         Nexa.state.user = r.user; toast('Profile saved');

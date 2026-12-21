@@ -73,6 +73,9 @@ function attachRelayCadence({ store, auth, filePerm, audit, HttpError, app, wrap
     return { own, domainAddr, replyTo, fallbackFrom, from: domainAddr ? `"${name}" <${domainAddr}>` : fallbackFrom };
   }
   async function sendOut(msg, sender, req, ref) {
+    // spirit animal faces (:bear-happy:) go out as their plain emoji pair, since outside mail apps can't show Nexa's own pictures
+    const P = require('../shared/stickers').plain;
+    msg = { ...msg, ...(msg.subject != null ? { subject: P(msg.subject) } : {}), ...(msg.html != null ? { html: P(msg.html) } : {}), ...(msg.text != null ? { text: P(msg.text) } : {}) };
     try { await transport.sendMail(msg); } catch (e) {
       // If the mail service won't send from the domain address (say, it wants each sender added by hand),
       // the mail still goes, from the workspace's usual address, with replies still coming back to the same place.
