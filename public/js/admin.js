@@ -6,7 +6,7 @@
 
   const ROLE_INFO = {
     owner: 'Everything, always: billing, settings, and making admins and owners.',
-    admin: 'Manages people: invites, roles, password reset links, turning accounts off.',
+    admin: 'Manages people: invites, roles, password resets, turning accounts off.',
     member: 'Full use of chat, files, mail and calendar.',
     guest: 'Only what is shared with them, plus channels they are added to.',
   };
@@ -89,8 +89,7 @@
       role,
       canChange ? h('button', { class: 'btn ghost icon sm', 'aria-label': `More for ${u.name}`, onclick: (e) => menu(e.currentTarget, [
         { label: 'Change name or title', icon: 'edit', onClick: () => Nexa.editPerson(u, reload) },
-        u.status !== 'disabled' && { label: 'Make a password reset link', icon: 'link', onClick: () => Nexa.resetLink(u) },
-        u.status !== 'disabled' && { label: 'Make them set a new password', icon: 'lock', onClick: () => Nexa.newPassword(u, reload) },
+        u.status !== 'disabled' && { label: 'Reset password', icon: 'lock', onClick: () => Nexa.resetPassword(u, reload) },
         u.two_step && { label: 'Turn off two-step sign-in', icon: 'lock', onClick: () => Nexa.twoStepReset(u, reload) },
         { label: u.status === 'disabled' ? 'Turn account back on' : 'Turn off account (signs them out)', danger: u.status !== 'disabled', onClick: async () => {
           if (await Nexa.changePerson(u, { status: u.status === 'disabled' ? 'active' : 'disabled' })) { toast(u.status === 'disabled' ? `${u.name} can sign in again` : `${u.name} is signed out and can't sign in`); reload(); }
