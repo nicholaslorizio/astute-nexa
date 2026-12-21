@@ -64,9 +64,9 @@ Both have Google and Apple sign-in ready to switch on.
 
 ### Paid plans
 
-The hosted version has two plans, both priced per person a month. **Basic** ($15) has the core apps: docs, sheets, slides, chat and calls, mail, calendar and files, with your own AI agent. **Pro** ($25) has every app, including Shield, Helm, RMM and Vault Compliance, with nothing extra to buy, and starts with a 14-day free trial. You pick a plan when you make a workspace and go straight to card checkout, where the price, the monthly renewal and the trial end date are shown before you pay. You can cancel in Nexa under **Settings > Plan** at any time. Workspaces made before this pricing keep the plan they have. Running your own copy of this repository stays free.
+The hosted version has two plans, both priced per person a month. **Basic** ($15) has the core apps: docs, sheets, slides, chat and calls, mail, calendar and files, with your own AI agent. **Pro** ($25) has every app, including Shield, Helm, RMM and Vault Compliance, with nothing extra to buy, and starts with a 14-day free trial. You pick a plan when you make a workspace and go straight to card checkout, where the price, the monthly renewal and the trial end date are shown before you pay. You can cancel in Nexa under **Settings > Plan** at any time. Workspaces made before this pricing keep the plan they have.
 
-This repository is the free suite, and it stays free and open source under the AGPL. Paid plans (Pro and Enterprise, card payments, email on your own domain, and single sign-on with directory sync) come from a separate add-on that is not part of this repository. The hosted version at [astutenexa.pro](https://astutenexa.pro/cloud) runs with it.
+This repository is the core suite. Paid plans (Pro and Enterprise, card payments, email on your own domain, and single sign-on with directory sync) come from a separate add-on that is not part of this repository. The hosted version at [astutenexa.pro](https://astutenexa.pro/cloud) runs with it.
 
 Nexa loads an add-on from the folder named in `NEXA_ADDON`, or from a folder named `addon` next to the app. Without one, every workspace is on Free. How an add-on plugs in is written at the top of [server/addon.js](server/addon.js).
 
@@ -185,7 +185,6 @@ Set these as environment variables before you start Nexa. All are optional.
 | `NEXA_MAIL_PER_DAY_FREE` | `25` | Outside addresses a workspace can email each day. |
 | `NEXA_MAX_UPLOAD_MB` | `100` | Largest file one person can upload. |
 | `NEXA_QUOTA_GB` | none | Storage limit for each person. |
-| `NEXA_SOURCE_URL` | this repo | The source code link shown in the app, which the AGPL asks you to offer. Point it at your copy if you change the code. |
 | `NEXA_CLOUD` | off | Set to `1` to host many workspaces on one server, each opened at `/w/<name>`. |
 | `NEXA_PUBLIC_URL` | none | The site's `https://` address, needed for Google and Apple sign-in, and used for a workspace's own single sign-on. |
 | `NEXA_SECRET_KEY` | made in `NEXA_DATA` on a self-hosted server | A long random value that locks saved sign-in secrets, including two-step sign-in keys. Needed on the cloud host and hosted servers. Keep it the same once set: changing it turns off everyone's two-step sign-in codes until they set it up again. |
@@ -250,10 +249,10 @@ Questions, partnerships and reseller enquiries: [nick@astutenexa.pro](mailto:nic
 
 - [What Nexa does today](ABOUT-NEXA.md), including what v1 does not do yet
 - [Brand guide](BRANDING.md)
-- [Open source licenses of the parts Nexa uses](LICENSES.md)
+- [Licenses of the open source parts Nexa uses](LICENSES.md)
 
 ## License
 
-Astute Nexa is free software under the [GNU Affero General Public License v3.0](LICENSE). You can use, change and share it. If you run a changed version for other people over a network, you must offer them your source code too.
+Copyright (c) 2026 AstuteTechnologists, LLC. All rights reserved. Astute Nexa is proprietary software; see [LICENSE](LICENSE).
 
 Other product names mentioned here are trademarks of their owners. Astute Nexa is not affiliated with or endorsed by them.

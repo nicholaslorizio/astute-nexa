@@ -218,7 +218,7 @@ main{max-width:1000px;margin:24px auto;padding:0 18px}.card{background:var(--c);
 .slide div{position:absolute;white-space:pre-wrap;overflow:hidden}a.item{display:flex;gap:10px;padding:10px;border-bottom:1px solid var(--l);color:inherit;text-decoration:none}
 footer{text-align:center;margin:30px 0;color:var(--m);font-size:12px}footer a{color:inherit}</style>
 <header><span class="logo">N</span><b>${esc(title)}</b></header><main>${body}</main>
-<footer>Shared with Astute Nexa · free and open source</footer></html>`;
+<footer>Shared with Astute Nexa</footer></html>`;
   function renderNative(f) {
     const c = f.content ? JSON.parse(f.content) : {};
     if (f.kind === 'doc') return `<div class="card">${sanitizeDocHtml(c.html || '')}</div>`;

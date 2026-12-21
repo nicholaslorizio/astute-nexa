@@ -1,7 +1,7 @@
 'use strict';
 const PKG = require('../package.json');
-// AGPL-3.0 section 13: people who use Nexa over a network must be offered its source code.
-const SOURCE_URL = process.env.NEXA_SOURCE_URL || String((PKG.repository && (PKG.repository.url || PKG.repository)) || '').replace(/^git\+/, '').replace(/\.git$/, '') || null;
+// Link to the source, shown only where NEXA_SOURCE_URL is set.
+const SOURCE_URL = process.env.NEXA_SOURCE_URL || null;
 const path = require('node:path');
 const http = require('node:http');
 const express = require('express');

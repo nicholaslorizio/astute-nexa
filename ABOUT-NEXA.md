@@ -4,7 +4,6 @@ Nexa v0.1 covers the everyday work of a team in one free, self-hosted app. This 
 
 ## What Nexa does well
 
-- **Free and open.** No per-seat fee. The full source is public under AGPL-3.0.
 - **You own the data.** Everything lives in one folder on your own computer or server. No vendor account needed.
 - **One app, one sign-in.** Docs, sheets, slides, chat, calls, mail, calendar and files share one sidebar, one search and one sharing model.
 - **Runs anywhere.** One command on Windows, Mac or Linux, a Docker image, or a one-click cloud blueprint. Installs as an app from the browser.

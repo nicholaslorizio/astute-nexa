@@ -10,7 +10,7 @@
         h('h1', {}, 'Business Operations Platform (BOP).', h('br'), 'One sign-in.'),
         h('p', {}, 'Docs, sheets, slides, chat, video calls, mail, calendar and files that work together. Free to start, private by default, and yours to host.'),
         h('div', { class: 'app-dots' }, APPS.map((a) => h('span', {}, h('i', { style: { background: a.color } }), a.name)))),
-      h('div', { class: 'muted small', style: { color: '#8D95C2' } }, 'Opens your .docx, .xlsx and .pptx files. Open source under AGPL-3.0.'));
+      h('div', { class: 'muted small', style: { color: '#8D95C2' } }, 'Opens your .docx, .xlsx and .pptx files.'));
   }
   function frame(card) {
     const root = clear(document.getElementById('app'));
