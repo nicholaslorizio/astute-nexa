@@ -439,3 +439,12 @@ test('the online server keeps a new workspace across a stop and a wiped disk', a
     fs.rmSync(b, { recursive: true, force: true });
   }
 });
+
+test('workspaces are saved every 5 minutes unless NEXA_GITHUB_SAVE_MINUTES says otherwise', () => {
+  const { saveMinutes } = require('../server/github-store');
+  assert.equal(saveMinutes({}), 5);
+  assert.equal(saveMinutes({ NEXA_GITHUB_SAVE_MINUTES: '1' }), 1);
+  assert.equal(saveMinutes({ NEXA_GITHUB_SAVE_MINUTES: '15' }), 15);
+  assert.equal(saveMinutes({ NEXA_GITHUB_SAVE_MINUTES: '0' }), 5);
+  assert.equal(saveMinutes({ NEXA_GITHUB_SAVE_MINUTES: 'soon' }), 5);
+});
