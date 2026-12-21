@@ -376,9 +376,15 @@ table.sheet tr.frozen th, table.sheet tr.frozen td { position: sticky; top: 27px
 .day-sep { display: flex; align-items: center; gap: 10px; margin: 12px 18px; font-size: 12px; font-weight: 600; color: var(--text-3); }
 .day-sep::before, .day-sep::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 .thread-panel { width: 360px; flex: none; border-left: 1px solid var(--line); display: flex; flex-direction: column; background: var(--bg-2); }
-.call { position: fixed; inset: var(--top) 0 0 0; background: #070A14; z-index: 50; display: flex; flex-direction: column; }
+.call { position: fixed; inset: var(--top) 0 0 0; background: #070A14; z-index: 50; display: flex; flex-direction: column; overflow: hidden; }
+/* The call's top line and its buttons always stay in view; only the pictures between them shrink or scroll.
+   test/call-controls.test.js fails if a big picture can push End call or Share screen out of sight again. */
+.call > .row, .call > .notes-bar, .call-bar { flex: none; }
 .call.mini { inset: auto 16px 16px auto; width: 360px; height: 240px; border-radius: 16px; overflow: hidden; box-shadow: var(--shadow-l); }
-.call-grid { flex: 1; display: grid; gap: 10px; padding: 14px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); align-content: center; }
+.call-grid { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: 10px; padding: 14px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); align-content: center; align-content: safe center; }
+/* one picture alone (you, or a shared screen) in a big window fits the window's height instead of running off the bottom */
+.call-grid .tile { justify-self: center; width: min(100%, calc((100vh - var(--top) - 210px) * 16 / 9)); width: min(100%, calc((100dvh - var(--top) - 210px) * 16 / 9)); }
+.call.mini .call-grid .tile, .call.docked .call-grid .tile { width: 100%; }
 .call.mini .call-grid { padding: 4px; gap: 4px; grid-template-columns: 1fr 1fr; }
 .tile { position: relative; background: #141A33; border-radius: 14px; overflow: hidden; aspect-ratio: 16/9; display: grid; place-items: center; }
 .tile video { width: 100%; height: 100%; object-fit: cover; }
@@ -392,8 +398,8 @@ table.sheet tr.frozen th, table.sheet tr.frozen td { position: sticky; top: 27px
 .call-bar { display: flex; justify-content: center; gap: 10px; padding: 14px; }
 .call-bar .btn { background: #1E2545; border-color: #2B3460; color: #fff; height: 44px; min-width: 44px; border-radius: 22px; }
 .call-bar .btn.off { background: #5A1418; border-color: #7A2026; }
-.call-bar .btn.leave { background: var(--bad); border-color: var(--bad); padding: 0 20px; }
-.call.mini .call-bar { padding: 4px; } .call.mini .call-bar .btn { height: 32px; min-width: 32px; }
+.call-bar .btn.leave { background: var(--bad); border-color: var(--bad); padding: 0 20px; gap: 6px; font-weight: 650; }
+.call-bar .btn.leave:hover { background: #C8323A; border-color: #C8323A; }
 @media (max-width: 760px) { .h-side { width: 200px; } .thread-panel { position: absolute; right: 0; top: 0; bottom: 0; z-index: 10; } }
 
 /* ---------- Relay ---------- */
@@ -503,6 +509,11 @@ table.sheet tr.frozen th, table.sheet tr.frozen td { position: sticky; top: 27px
 .call-bar .btn.invite { padding: 0 16px; gap: 6px; }
 .call-bar .btn.share-screen { padding: 0 16px; gap: 6px; }
 .call-bar .btn.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.call-bar .btn.bg-btn { padding: 0 16px; gap: 6px; }
+/* minimized: the same buttons, as icons, so all of them (End call too) fit the small window */
+.call.mini .call-bar { padding: 4px; gap: 4px; }
+.call.mini .call-bar .btn { font-size: 0; gap: 0; padding: 0; width: 32px; min-width: 32px; height: 32px; }
+.call.mini .call-bar .btn .chat-n { font-size: 11px; }
 @media (max-width: 600px) {
   .huddle .h-side { display: none; }
   .huddle.list .h-side { display: block; width: 100%; border-right: 0; }
@@ -511,8 +522,10 @@ table.sheet tr.frozen th, table.sheet tr.frozen td { position: sticky; top: 27px
   .h-head { padding: 8px 10px; gap: 8px; }
   .h-head .grow { flex-basis: 50%; }
   .call-bar { gap: 8px; padding: 10px 8px; }
-  .call-bar .btn[aria-label="Raise hand"] { display: none; }
-  .call-bar .btn.share-screen span { display: none; } .call-bar .btn.share-screen { padding: 0; }
+  /* every button stays on a phone too, as an icon; End call keeps its words */
+  .call-bar .btn:not(.leave) { font-size: 0; gap: 0; padding: 0; width: 44px; }
+  .call-bar .btn .chat-n { font-size: 11px; }
+  .call-bar .btn.share-screen span { display: none; }
 }
 
 /* admin console */
@@ -641,3 +654,11 @@ img.sticker { width: 1.6em; height: 1.6em; vertical-align: -0.45em; display: inl
 .sticker-row { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 4px; border-bottom: 1px solid var(--line); }
 .sticker-row button { background: none; border: 1px solid transparent; border-radius: 10px; padding: 2px; cursor: pointer; font-size: 20px; line-height: 1; }
 .sticker-row button:hover, .sticker-row button.on { border-color: var(--accent, #6D4BFF); background: var(--bg-3); }
+
+/* call backgrounds (shared/callbg.js) */
+.bg-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+.bg-choice { display: flex; flex-direction: column; gap: 6px; align-items: stretch; padding: 6px; border: 2px solid var(--line); border-radius: 12px; background: var(--bg-2); color: inherit; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.bg-choice:hover { border-color: var(--brand); }
+.bg-choice.on { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand); }
+.bg-thumb { display: grid; place-items: center; aspect-ratio: 16/9; border-radius: 8px; background: var(--bg-3) center / cover no-repeat; color: var(--text-2); }
+.bg-choice[data-bg="blur"] .bg-thumb { background: linear-gradient(135deg, #8FA3D9, #C9B8E8 55%, #F2C9B0); color: #fff; }
