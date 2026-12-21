@@ -21,13 +21,14 @@ const HEX = /^#[0-9a-f]{3,8}$/i;
 const GRAD = /^linear-gradient\((\d{1,3})deg, (#[0-9a-f]{3,8}), (#[0-9a-f]{3,8})\)$/i;
 
 // the icon names the app can draw, read from the browser code so the two lists can't drift apart
-const ICONS = (() => {
+const ICON_PATHS = (() => {
   try {
     const src = fs.readFileSync(path.join(__dirname, '../public/js/core.js'), 'utf8');
     const block = src.slice(src.indexOf('const ICONS = {'), src.indexOf('\n};', src.indexOf('const ICONS = {')));
-    return [...block.matchAll(/^ {2}([a-zA-Z0-9]+): '/gm)].map((m) => m[1]);
-  } catch { return []; }
+    return Object.fromEntries([...block.matchAll(/^ {2}([a-zA-Z0-9]+): '([^']*)'/gm)].map((m) => [m[1], m[2]]));
+  } catch { return {}; }
 })();
+const ICONS = Object.keys(ICON_PATHS);
 
 const uid = (p) => p + crypto.randomBytes(4).toString('hex');
 const num = (v, lo, hi, what) => {
@@ -235,4 +236,4 @@ const SUGGEST_HELP = 'Decks (slide numbers from 1, element ids from read_file; s
   + `"style":{"shape":"${SHAPES.join('|')}","fill":"#hex","fill2":"#hex for a gradient","angle":135,"color":"#hex","size":24,"bold":true,"italic":true,"underline":true,"bullets":true,"align":"left|center|right","valign":"top|middle|bottom","font":"name","stroke":"#hex","strokeWidth":2,"opacity":0.8,"radius":16,"shadow":true,"glow":true,"outline":"#hex","spacing":2,"filter":"${FILTERS.join('|')} (pictures)","lock":true}}. `
   + 'A style key set to null clears it. Pictures can be moved, resized, styled or removed, not added.';
 
-module.exports = { deckText, newSlide, applyDeckOps, SUGGEST_HELP, ICONS };
+module.exports = { deckText, newSlide, applyDeckOps, SUGGEST_HELP, ICONS, ICON_PATHS };
