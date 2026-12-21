@@ -66,3 +66,17 @@ test('a .pptx export keeps new shapes, charts and see-through fills', async () =
   assert.match(xml, /112233/);
   assert.ok(Object.keys(zip.files).some((f) => /ppt\/charts\/chart\d+\.xml$/.test(f)), 'the chart is a real chart');
 });
+
+test('a .pptx export keeps icons as pictures in their color', async () => {
+  const buf = await deckToPptx({ theme: 'aurora', slides: [{ elements: [
+    { type: 'icon', name: 'star', x: 100, y: 100, w: 120, h: 80, style: { color: '#FFC145' } },
+    { type: 'icon', name: 'not-a-real-icon', x: 300, y: 100, w: 60, h: 60 },
+  ] }] });
+  const zip = await JSZip.loadAsync(buf);
+  const svgs = Object.keys(zip.files).filter((f) => /ppt\/media\/.*\.svg$/.test(f));
+  assert.equal(svgs.length, 2, 'both icons export, an unknown name as the default icon');
+  const all = (await Promise.all(svgs.map((f) => zip.file(f).async('string')))).join('');
+  assert.match(all, /stroke="#FFC145"/);
+  assert.match(all, /stroke="#7C5CFF"/, 'an icon with no color uses the theme accent');
+  assert.doesNotMatch(all, /<script/);
+});

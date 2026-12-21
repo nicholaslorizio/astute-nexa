@@ -6,6 +6,7 @@ const PptxGenJS = require('pptxgenjs');
 const JSZip = require('jszip');
 const { parseDocument } = require('htmlparser2');
 const { THEMES } = require('../../shared/themes');
+const { ICON_PATHS } = require('../deck-ops');
 
 const PX_PER_IN = 96;
 const EMU_PER_PX = 9525;
@@ -63,6 +64,15 @@ async function deckToPptx(content, { title } = {}) {
         if (el.text) slide.addText(String(el.text), { ...pos, align: 'center', valign: 'middle', color: strip(st.color || '#FFFFFF'), fontSize: Math.round((st.size || 24) * 0.75), fontFace: theme.fontPptx, bold: !!st.bold });
       } else if (el.type === 'image' && /^data:image\/(png|jpe?g|gif|svg\+xml);base64,/i.test(el.src || '')) {
         slide.addImage({ data: el.src.replace(/^data:/, ''), ...pos, transparency: look(st).transparency, rounding: st.radius >= Math.min(el.w, el.h) / 2 || undefined });
+      } else if (el.type === 'icon') {
+        // icons export as a picture drawn from the same line art the editor uses, so they no longer vanish in PowerPoint
+        const d = ICON_PATHS[el.name] || ICON_PATHS.sparkle;
+        if (!d) continue;
+        const color = /^#[0-9a-f]{3,8}$/i.test(st.color || '') ? st.color : theme.accent;
+        const width = Math.max(0.6, Math.min(4, +st.strokeWidth || 1.6));
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="240" height="240" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"><path d="${d.replace(/[^MmLlHhVvCcSsQqTtAaZz0-9 .,-]/g, '')}"/></svg>`;
+        const side = Math.min(pos.w, pos.h);
+        slide.addImage({ data: 'image/svg+xml;base64,' + Buffer.from(svg).toString('base64'), x: pos.x + (pos.w - side) / 2, y: pos.y + (pos.h - side) / 2, w: side, h: side, rotate: el.r || undefined, transparency: look(st).transparency });
       } else if (el.type === 'chart' && el.chart && Array.isArray(el.chart.labels) && el.chart.labels.length) {
         const kind = CHARTS[el.chart.kind] || 'bar';
         const labels = el.chart.labels.slice(0, 12).map((x) => String(x == null ? '' : x).slice(0, 40));
