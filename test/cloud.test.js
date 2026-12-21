@@ -413,7 +413,7 @@ test('cloud: Google and Apple sign-in, off until switched on', async (t) => {
     assert.equal(r.headers.get('location'), '/#/two-step');
     s = (await b.get('/api/state')).body;
     assert.equal(s.user, null);
-    assert.deepEqual(s.twoStepPending, { app: true, phone: false });
+    assert.deepEqual(s.twoStepPending, { app: true, phone: false, email: false });
     assert.equal((await b.post('/api/login/two-step', { code: totp(secret, step + 1) })).status, 200);
     assert.equal((await b.get('/api/state')).body.user.email, 'max@zeta.example');
   });
