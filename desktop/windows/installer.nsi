@@ -21,7 +21,7 @@ VIAddVersionKey "FileDescription" "${APP} Setup"
 VIAddVersionKey "CompanyName" "Astute"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
-VIAddVersionKey "LegalCopyright" "Free software under AGPL-3.0"
+VIAddVersionKey "LegalCopyright" "Copyright 2026 AstuteTechnologists, LLC"
 
 !define MUI_ICON "${SRC}\nexa.ico"
 !define MUI_UNICON "${SRC}\nexa.ico"

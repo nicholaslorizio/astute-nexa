@@ -66,7 +66,7 @@ SH
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSHumanReadableCopyright</key><string>Free and open source under AGPL-3.0</string>
+  <key>NSHumanReadableCopyright</key><string>Copyright 2026 AstuteTechnologists, LLC</string>
 </dict>
 </plist>
 PL
@@ -107,7 +107,7 @@ Architecture: amd64
 Maintainer: Astute Nexa <https://github.com/nicholaslorizio/astute-nexa>
 Homepage: https://github.com/nicholaslorizio/astute-nexa
 Recommends: chromium | chromium-browser | google-chrome-stable | microsoft-edge-stable | brave-browser
-Description: Free, open source workspace for running your business
+Description: Business operations platform (BOP) for running your business
  Seven apps in one window: Write (documents, .docx), Grid (spreadsheets, .xlsx),
  Deck (presentations, .pptx), Huddle (chat and video calls), Relay (mail),
  Cadence (calendars) and Vault (files). Runs on this computer; data stays here.

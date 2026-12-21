@@ -1,8 +1,8 @@
 # Licenses of the parts Nexa uses
 
-Astute Nexa itself is licensed under the [GNU AGPL-3.0](LICENSE).
+Astute Nexa itself is proprietary software of AstuteTechnologists, LLC (see [LICENSE](LICENSE)).
 
-Nexa uses 295 open source packages when it runs (counted from `npm ls --omit=dev`). All of them allow use inside an AGPL-3.0 project. Development-only tools are not shipped and are not listed.
+Nexa uses 295 open source packages when it runs (counted from `npm ls --omit=dev`). All of them allow use inside proprietary software. Development-only tools are not shipped and are not listed.
 
 ## Packages to know about
 

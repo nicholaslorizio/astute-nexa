@@ -591,8 +591,7 @@
           ['owner', 'admin'].includes(u.role) ? h('section', { class: 'card' }, h('h3', {}, icon('people', 16), 'Bring your crew'),
             h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Anyone with your join link can make an account in seconds.'),
             h('a', { class: 'btn', href: '#/people' }, icon('link', 16), 'Get the join link')) : null)),
-      h('footer', { class: 'home-foot muted small' }, `Astute Nexa ${Nexa.state.version || ''} · Free software under AGPL-3.0`,
-        Nexa.state.sourceUrl ? [' · ', h('a', { href: Nexa.state.sourceUrl, target: '_blank', rel: 'noopener' }, 'Source code')] : null,
+      h('footer', { class: 'home-foot muted small' }, `Astute Nexa ${Nexa.state.version || ''}`,
         Nexa.state.cloud ? [' · ', h('a', { href: '/w/' }, 'Switch workspace'), ' · ', h('a', { href: '/cloud/privacy.html', target: '_blank', rel: 'noopener' }, 'Privacy'), ' · ', h('a', { href: '/cloud/terms.html', target: '_blank', rel: 'noopener' }, 'Terms')] : null));
     view.append(wrap);
 
