@@ -68,3 +68,19 @@ test('an address typed in full (a reply, say) brings up nothing', () => {
   assert.deepEqual(R.suggest(users, crews, 'craig@firm.com'), []);
   assert.deepEqual(R.suggest(users, crews, '@design'), []);
 });
+
+test('contacts saved in Helm come up as you type, after members, never twice', () => {
+  const R = require('../shared/recipients');
+  const users = [{ id: 'u1', name: 'Nora Park', email: 'nora@team.example', status: 'active' }];
+  const contacts = [
+    { name: 'Nate Ortiz', email: 'nate@client.example', account: 'Bluefin Dental' },
+    { name: 'Nora Park', email: 'NORA@team.example', account: 'Ours' }, // a member already
+    { name: 'Nate Ortiz', email: 'nate@client.example', account: 'Bluefin Dental' }, // listed twice
+  ];
+  assert.deepEqual(R.suggest(users, [], '', undefined, contacts).map((o) => o.kind), ['person']); // empty box: members only
+  const got = R.suggest(users, [], 'n', undefined, contacts);
+  assert.deepEqual(got.map((o) => o.value), ['nora@team.example', 'nate@client.example']);
+  assert.equal(got[1].kind, 'contact');
+  assert.equal(R.suggest(users, [], 'bluefin', undefined, contacts)[0].value, 'nate@client.example'); // by account name
+  assert.deepEqual(R.suggest(users, [], 'nate@client.example, n', undefined, contacts).map((o) => o.value), ['nora@team.example']); // in the box already
+});

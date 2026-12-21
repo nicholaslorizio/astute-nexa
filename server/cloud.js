@@ -78,6 +78,17 @@ function createCloud(opts = {}) {
     signupCodes = createSignupCodes({ transport, from: opts.smtpFrom || 'no-reply@' + host, ...(opts.signupCodes || {}) });
   }
 
+  // The start page's Contact form (cloud-web/contact.html) sends its message here, by the same mail setup.
+  const contactTo = opts.contactEmail || 'nick@astutenexa.pro';
+  let contactMail = null;
+  if (opts.mailTransport || opts.smtpUrl) {
+    const transport = opts.mailTransport || require('nodemailer').createTransport(opts.smtpUrl);
+    let host = 'localhost';
+    try { if (publicUrl) host = new URL(publicUrl).hostname; } catch { /* keep localhost */ }
+    contactMail = { transport, from: opts.smtpFrom || 'no-reply@' + host };
+  }
+  const contactLimit = A.rateLimiter(5, 3600 * 1000);
+
   // A secret for signing the short-lived sign-in cookie, made once and kept with the data.
   const secretFile = path.join(dataDir, 'cloud-secret');
   if (!fs.existsSync(secretFile)) fs.writeFileSync(secretFile, crypto.randomBytes(32).toString('hex'), { mode: 0o600 });
@@ -312,6 +323,30 @@ function createCloud(opts = {}) {
       req.on('error', () => resolve(null));
     });
   }
+  async function contact(req, res) {
+    const body = await readJson(req, 16 * 1024);
+    if (!body) return json(res, 400, { error: 'Send the message as JSON.' });
+    const clean = (v, n) => String(v || '').replace(/[\r\n]+/g, ' ').trim().slice(0, n);
+    const name = clean(body.name, 100), email = clean(body.email, 254).toLowerCase();
+    const message = String(body.message || '').trim().slice(0, 5000);
+    if (!name) return json(res, 400, { error: 'Enter your name.' });
+    if (!A.validEmail(email)) return json(res, 400, { error: 'Enter a valid email so we can reply.' });
+    if (message.length < 2) return json(res, 400, { error: 'Write a short message.' });
+    if (body.website) return json(res, 200, { ok: true }); // a field people never see: filled in by bots only
+    if (!contactMail) return json(res, 503, { error: `Email ${contactTo} instead.`, email: contactTo });
+    if (!contactLimit(clientIp(req))) return json(res, 429, { error: 'Too many messages from here. Try again in an hour.' });
+    try {
+      await contactMail.transport.sendMail({
+        from: `"Astute Nexa contact form" <${contactMail.from}>`, to: contactTo, replyTo: `"${name.replace(/"/g, '')}" <${email}>`,
+        subject: `Nexa contact: ${name}`, text: `From: ${name} <${email}>\n\n${message}`,
+      });
+    } catch (e) {
+      if (!opts.quiet) console.error(e);
+      return json(res, 502, { error: `We couldn’t send that just now. Email ${contactTo} instead.`, email: contactTo });
+    }
+    return json(res, 200, { ok: true });
+  }
+
   // First call (no code): checks the details and emails a code. Second call: the same details with the ticket
   // and the code, and the workspace is made. /cloud/create/resend sends a new code for a ticket.
   async function createWithCode(req, res, p, name) {
@@ -353,6 +388,12 @@ function createCloud(opts = {}) {
     // this one response, such as an affiliate network's verification tag, find what the start page holds.
     if (p === '/' && !exists(cookies(req)[WS_COOKIE])) { req.url = '/cloud/' + u.search; return web(req, res); }
     if (p === '/w' || p === '/w/') return redirect(res, '/cloud/', wsCookie('', 0));
+    if (p === '/cloud/contact' && req.method === 'POST') {
+      if (req.headers['x-nexa-csrf'] !== '1') return json(res, 403, { error: 'Missing request header.' });
+      try { if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) throw 0; } catch { return json(res, 403, { error: 'Cross-site request blocked.' }); }
+      contact(req, res).catch((e) => { if (!opts.quiet) console.error(e); if (!res.headersSent) json(res, 500, { error: 'Something went wrong on the server.' }); });
+      return;
+    }
     if ((p === '/cloud/create' || p === '/cloud/create/resend') && req.method === 'POST') {
       if (req.headers['x-nexa-csrf'] !== '1') { res.writeHead(403, { 'Content-Type': 'application/json' }); return res.end('{"error":"Missing request header."}'); }
       try { if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) throw 0; } catch { res.writeHead(403, { 'Content-Type': 'application/json' }); return res.end('{"error":"Cross-site request blocked."}'); }

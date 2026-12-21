@@ -1,7 +1,7 @@
 /* Relay: team mail with folders, threads, drafts and attachments. */
 'use strict';
 (function () {
-  const { h, $, $$, clear, icon, api, toast, fail, modal, menu, avatar, fmtTime, fmtDate, fileIcon, fileRoute, confirmBox, escapeHtml } = Nexa;
+  const { h, $, $$, clear, icon, api, toast, fail, modal, menu, avatar, initials, fmtTime, fmtDate, fileIcon, fileRoute, confirmBox, escapeHtml } = Nexa;
   const FOLDERS = [
     { id: 'inbox', name: 'Inbox', icon: 'inbox' }, { id: 'starred', name: 'Starred', icon: 'star' }, { id: 'sent', name: 'Sent', icon: 'send' },
     { id: 'drafts', name: 'Drafts', icon: 'draft' }, { id: 'archive', name: 'Archive', icon: 'archive' }, { id: 'trash', name: 'Trash', icon: 'trash' },
@@ -171,13 +171,16 @@
     const crewsFor = () => (Nexa.state.user && Nexa.state.user.role !== 'guest' ? Nexa.state.crews || [] : []);
     const hide = () => { sug.classList.add('hidden'); inp.setAttribute('aria-expanded', 'false'); };
     const draw = () => {
-      opts = NexaRecipients.suggest(Nexa.state.users || [], crewsFor(), inp.value);
+      opts = NexaRecipients.suggest(Nexa.state.users || [], crewsFor(), inp.value, undefined, Nexa.state.addressBook || []);
       if (pick >= opts.length) pick = 0;
       clear(sug).classList.toggle('hidden', !opts.length);
       inp.setAttribute('aria-expanded', opts.length ? 'true' : 'false');
       opts.forEach((o, i) => sug.append(h('div', { class: i === pick ? 'sel' : '', role: 'option', 'aria-selected': i === pick ? 'true' : 'false', onmousedown: (e) => { e.preventDefault(); choose(o); } },
         o.kind === 'person'
           ? [avatar(o.user, 'sm'), h('span', { class: 'ellipsis' }, o.user.name, o.user.title ? h('span', { class: 'muted small' }, ' · ' + o.user.title) : null, h('span', { class: 'muted small' }, ' ' + o.user.email))]
+          : o.kind === 'contact'
+          ? [h('span', { class: 'avatar sm', title: o.contact.name, style: { background: 'var(--bg-4)', color: 'var(--text-2)' } }, initials(o.contact.name || o.contact.email)),
+            h('span', { class: 'ellipsis' }, o.contact.name || o.contact.email, o.contact.account ? h('span', { class: 'muted small' }, ' · ' + o.contact.account) : null, h('span', { class: 'muted small' }, ' ' + o.contact.email))]
           : [h('span', { class: 'crew-tag sm', 'data-color': o.crew.color }, h('i')), h('span', { class: 'ellipsis' }, o.crew.name, h('span', { class: 'muted small' }, ` @${o.crew.handle} · everyone in the crew`))])));
     };
     const choose = (o) => { inp.value = NexaRecipients.choose(inp.value, o.value); pick = 0; draw(); inp.focus(); };
@@ -205,6 +208,8 @@
 
   function compose(init = {}) {
     api.get('/api/users').then((r) => { if (r && r.users) Nexa.state.users = r.users; }).catch(() => {});
+    // contacts saved in Helm, when the Pro add-on has Helm on for this person; otherwise none
+    api.get('/api/helm/address-book').then((r) => { Nexa.state.addressBook = (r && r.contacts) || []; }).catch(() => { Nexa.state.addressBook = []; });
     const to = addrInput(init.to, 'name@company.com'), cc = addrInput(init.cc, 'Cc'), bcc = addrInput(init.bcc, 'Bcc');
     const ccRow = h('label', { class: 'field' + (init.cc && init.cc.length ? '' : ' hidden') }, 'Cc', cc.el);
     const bccRow = h('label', { class: 'field hidden' }, 'Bcc', bcc.el);

@@ -8,13 +8,14 @@
       h('div', { class: 'row', style: { gap: '12px' } }, logo(40), h('b', { style: { fontSize: '20px' } }, 'Astute Nexa')),
       h('div', {},
         h('h1', {}, 'Business Operations Platform (BOP).', h('br'), 'One sign-in.'),
-        h('p', {}, 'Docs, sheets, slides, chat, video calls, mail, calendar and files that work together. Free to start, private by default, and yours to host.'),
+        h('p', {}, 'Docs, sheets, slides, chat, video calls, mail, calendar and files that work together. All in the cloud, private by default, and ready when you sign in.'),
         h('div', { class: 'app-dots' }, APPS.map((a) => h('span', {}, h('i', { style: { background: a.color } }), a.name)))),
       h('div', { class: 'muted small', style: { color: '#8D95C2' } }, 'Opens your .docx, .xlsx and .pptx files.'));
   }
   function frame(card) {
     const root = clear(document.getElementById('app'));
-    root.append(h('div', { class: 'auth' }, hero(), h('div', { class: 'auth-card' }, card)));
+    root.append(h('div', { class: 'auth' }, hero(), h('div', { class: 'auth-card' }, card,
+      Nexa.state.cloud ? h('p', { class: 'auth-foot' }, h('a', { href: '/cloud/contact.html' }, 'Contact')) : null)));
     setTimeout(() => { const i = root.querySelector('.auth-card input'); if (i) i.focus(); }, 30);
   }
   const field = (label, attrs) => h('label', { class: 'field' }, label, h('input', { class: 'input', required: true, ...attrs }));
