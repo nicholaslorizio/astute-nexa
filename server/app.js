@@ -65,7 +65,7 @@ function createServer(opts = {}) {
   // ---------- security headers ----------
   app.use((req, res, next) => {
     res.setHeader('Content-Security-Policy', [
-      "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
+      "default-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https:", "media-src 'self' blob:", "connect-src 'self' ws: wss:",
       "font-src 'self' data:", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'", "object-src 'none'",
     ].join('; '));
@@ -1026,6 +1026,15 @@ function createServer(opts = {}) {
   app.get('/shared/:file', (req, res, next) => {
     if (!/^[a-z]+\.js$/.test(req.params.file)) return next();
     res.sendFile(path.join(__dirname, '..', 'shared', req.params.file), { headers: { 'Cache-Control': assets.cacheFor(req) } });
+  });
+  // Call backgrounds (shared/callbg.js): MediaPipe's on-device segmenter, served from here so nothing goes to another
+  // site. Only these three files, from the installed package; the model itself is in public/vendor/mediapipe.
+  const mediapipeDir = path.join(__dirname, '..', 'node_modules', '@mediapipe', 'tasks-vision');
+  const MEDIAPIPE = { 'vision_bundle.mjs': 'vision_bundle.mjs', 'wasm/vision_wasm_internal.js': 'wasm/vision_wasm_internal.js', 'wasm/vision_wasm_internal.wasm': 'wasm/vision_wasm_internal.wasm' };
+  app.get(['/vendor/mediapipe/:file', '/vendor/mediapipe/wasm/:file'], (req, res, next) => {
+    const rel = req.path.slice('/vendor/mediapipe/'.length);
+    if (!MEDIAPIPE[rel]) return next();
+    res.sendFile(path.join(mediapipeDir, MEDIAPIPE[rel]), { headers: { 'Cache-Control': 'public, max-age=86400' } });
   });
   // everything else is checked every time; fonts and icons, which seldom change, are kept for a day
   app.use(express.static(publicDir, { index: false, setHeaders: (res, file) => {
