@@ -179,7 +179,9 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-weight: 550;
 .palette .group { padding: 10px 12px 4px; font-size: 11px; font-weight: 700; color: var(--text-3); text-transform: uppercase; letter-spacing: .06em; }
 
 /* ---------- home ---------- */
-.home { max-width: 1180px; margin: 0 auto; padding: 32px 28px 60px; }
+/* Every app page fills the screen on desktop. Phones keep their own layout from the narrow-screen rules.
+   Keep it this way: test/full-width.test.js fails if a page gets a fixed max-width again. */
+.home { width: 100%; padding: 32px clamp(16px, 3vw, 44px) 60px; }
 .hello { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; flex-wrap: wrap; margin-bottom: 24px; }
 .hello h1 { margin: 0; font-size: 30px; letter-spacing: -.02em; }
 .launch { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-bottom: 30px; }
@@ -464,7 +466,7 @@ table.sheet tr.frozen th, table.sheet tr.frozen td { position: sticky; top: 27px
 .fb-strip b { position: absolute; top: 0; bottom: 0; border: 2px solid var(--cadence); border-radius: 4px; }
 
 /* ---------- Vault ---------- */
-.vault { padding: 22px 28px 60px; max-width: 1300px; margin: 0 auto; }
+.vault { width: 100%; padding: 22px clamp(16px, 3vw, 44px) 60px; }
 .v-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
 .crumbs { display: flex; align-items: center; gap: 4px; font-size: 18px; font-weight: 650; }
 .crumbs a { color: var(--text-2); text-decoration: none; padding: 2px 6px; border-radius: 6px; }
@@ -479,7 +481,8 @@ table.sheet tr.frozen th, table.sheet tr.frozen td { position: sticky; top: 27px
 .drop-zone.over { outline: 3px dashed var(--vault); outline-offset: -8px; }
 
 /* ---------- People / admin ---------- */
-.people { max-width: 1000px; margin: 0 auto; padding: 26px 28px 60px; }
+/* .admin is the page box every Pro app draws into (Circle, Marketing, Books, Helm, People, RMM and the rest) */
+.people, .admin { width: 100%; padding: 26px clamp(16px, 3vw, 44px) 60px; }
 .person { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .audit-row { display: grid; grid-template-columns: 170px 160px 1fr; gap: 10px; padding: 7px 10px; border-bottom: 1px solid var(--line); font-size: 13px; }
 .copy-box { display: flex; gap: 8px; }
