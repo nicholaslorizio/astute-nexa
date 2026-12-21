@@ -75,7 +75,7 @@ function attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkB
   };
   app.get('/api/reset/:token', (req, res) => {
     const r = liveReset(req.params.token);
-    if (!r) return res.status(404).json({ error: 'This reset link is not valid any more. Ask your admin for a new one.' });
+    if (!r) return res.status(404).json({ error: 'This reset link is not valid any more. Ask an owner or admin of this workspace to reset your password.' });
     res.json({ name: r.name, email: r.email, workspace: workspaceName() });
   });
   app.post('/api/reset/:token', wrap(async (req, res) => {
@@ -85,7 +85,7 @@ function attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkB
     let uid;
     tx(() => {
       const r = liveReset(req.params.token);
-      if (!r) throw new HttpError(404, 'This reset link is not valid any more. Ask your admin for a new one.');
+      if (!r) throw new HttpError(404, 'This reset link is not valid any more. Ask an owner or admin of this workspace to reset your password.');
       uid = r.user_id;
       const was = one('SELECT pass_hash, must_new_password FROM users WHERE id = ?', uid);
       if (was.must_new_password && A.verifyPassword(String(req.body.password), was.pass_hash)) throw bad('Pick a password that is different from your old one.');
@@ -106,7 +106,7 @@ function attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkB
   // The answer is the same whether or not the address has an account here, so it can't be used to find out who does.
   const canEmail = () => !!(systemMail && publicUrl && (!canSend || canSend()));
   app.post('/api/password/forgot', wrap(async (req, res) => {
-    if (!canEmail()) throw new HttpError(400, 'This workspace can’t send email yet. Ask your admin for a password reset link.');
+    if (!canEmail()) throw new HttpError(400, 'This workspace can’t send email yet. Ask an owner or admin of this workspace to reset your password.');
     if (!loginLimit('forgot|' + (req.ip || ''))) throw new HttpError(429, 'Too many tries. Try again in 15 minutes.');
     const email = String((req.body || {}).email || '').trim();
     if (!A.validEmail(email)) throw bad('Type the email you sign in with.');
@@ -135,6 +135,66 @@ function attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkB
       }
     });
     res.json(sent);
+  }));
+
+  // ---------- an owner or admin resets someone's password ----------
+  // One action: they're signed out everywhere now, and get back in by a link Nexa emails them (or the admin copies),
+  // or by a temporary password the admin gives them. Either way they pick their own new password before anything else.
+  // A sign-in email that lands in this same workspace's mail can't be read while signed out, so that one gets no email.
+  function mailStaysInside(u) {
+    const email = String(u.email || '').toLowerCase();
+    if (u.domain_addr && String(u.domain_addr).toLowerCase() === email) return true;
+    try { return !!one('SELECT 1 AS x FROM mail_domains WHERE domain = ?', email.split('@').pop()); } catch { return false; } // no own domains here
+  }
+  function resetTarget(req) {
+    const target = one('SELECT * FROM users WHERE id = ?', req.params.id);
+    if (!target || isRemoved(target)) throw new HttpError(404, 'No such person.');
+    if (target.id === req.user.id) throw bad('To change your own password, use Profile and password.');
+    if (A.RANK[target.role] >= A.RANK.admin && req.user.role !== 'owner') throw new HttpError(403, 'Only an owner can reset the password of an admin or owner.');
+    if (target.status !== 'active') throw bad('Turn this account back on first.');
+    if (target.pass_hash === A.SSO_ONLY) throw bad(`${target.name} signs in with Google, Apple or your company’s sign-in, so their password is set there.`);
+    return target;
+  }
+  const resetOptions = (t) => ({ name: t.name, email: t.email, can_email: canEmail() && !mailStaysInside(t), mail_inside: mailStaysInside(t), two_step: !!(twoStep && twoStep.isOn(t.id)) });
+  app.get('/api/users/:id/reset-password', auth.requireRole('admin'), (req, res) => res.json(resetOptions(resetTarget(req))));
+  app.post('/api/users/:id/reset-password', auth.requireRole('admin'), wrap(async (req, res) => {
+    const t = resetTarget(req);
+    const how = String((req.body || {}).how || '');
+    if (!['email', 'link', 'temporary'].includes(how)) throw bad('Pick how they get back in: an emailed link, a link you send, or a temporary password.');
+    const signOutAndAsk = () => { run('DELETE FROM password_resets WHERE user_id = ?', t.id); run('UPDATE users SET must_new_password = 1 WHERE id = ?', t.id); auth.destroyUserSessions(t.id); };
+    if (how === 'temporary') {
+      const pw = String((req.body || {}).password || '');
+      const p = A.passwordProblem(pw); if (p) throw bad(p);
+      tx(() => { signOutAndAsk(); run('UPDATE users SET pass_hash = ? WHERE id = ?', A.hashPassword(pw), t.id); });
+      huddle.kick(t.id);
+      audit(req, 'user.password_reset_by_admin', t.id, { how });
+      return res.json({ ok: true, how, name: t.name, email: t.email });
+    }
+    if (how === 'email' && !resetOptions(t).can_email) {
+      throw bad(mailStaysInside(t) ? `${t.name}’s email comes into Nexa, so they can’t read it while signed out. Give them a temporary password instead.` : 'This workspace can’t send email yet. Copy the link or give them a temporary password instead.');
+    }
+    const token = crypto.randomBytes(24).toString('base64url');
+    const now = Date.now();
+    tx(() => {
+      signOutAndAsk();
+      run('INSERT INTO password_resets (token_hash, user_id, created_by, created_at, expires_at) VALUES (?,?,?,?,?)', A.sha256(token), t.id, req.user.id, now, now + RESET_TTL_MS);
+    });
+    huddle.kick(t.id);
+    const path = `${linkBase}/#/reset/${token}`;
+    let sent = false;
+    if (how === 'email') {
+      const link = `${publicUrl}${path}`;
+      const ws = escapeHtml(workspaceName());
+      const first = escapeHtml(String(t.name).split(' ')[0] || 'there');
+      const by = escapeHtml(String((one('SELECT name FROM users WHERE id = ?', req.user.id) || {}).name || 'An admin'));
+      try {
+        sent = await systemMail({ to: t.email, from: `${workspaceName()} on Astute Nexa`, subject: `Set a new password for ${workspaceName()}`,
+          html: `<p>Hi ${first},</p><p>${by} reset your password for ${ws} on Astute Nexa. To pick a new one, open this link. It works once, for ${RESET_TTL_MS / 3600000} hours:</p>`
+            + `<p><a href="${escapeHtml(link)}">${escapeHtml(link)}</a></p><p>If you didn’t expect this, tell ${by}.</p>` });
+      } catch { sent = false; }
+    }
+    audit(req, 'user.password_reset_by_admin', t.id, { how, sent });
+    res.json({ ok: true, how, sent, name: t.name, email: t.email, path, expiresInHours: RESET_TTL_MS / 3600000 });
   }));
 
   // ---------- removing a person, or yourself ----------

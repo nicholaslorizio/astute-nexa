@@ -369,6 +369,52 @@
     try { await api.post(`/api/users/${u.id}/new-password`); toast(`${u.name} is signed out and will set a new password`); done && done(); } catch (e) { fail(e); }
   }
   Nexa.newPassword = newPassword;
+  // A temporary password that's easy to read out: three short words and two digits, from the browser's own random numbers.
+  const TEMP_WORDS = ['maple', 'river', 'cedar', 'harbor', 'summit', 'meadow', 'granite', 'willow', 'beacon', 'falcon', 'canyon', 'orchard', 'lantern', 'glacier', 'prairie', 'timber', 'copper', 'island', 'thunder', 'velvet', 'pebble', 'comet', 'garden', 'anchor'];
+  function tempPassword() {
+    const n = crypto.getRandomValues(new Uint32Array(4));
+    const w = (i) => TEMP_WORDS[n[i] % TEMP_WORDS.length];
+    return `${w(0)}-${w(1)}-${w(2)}-${String(n[3] % 90 + 10)}`;
+  }
+  // An owner or admin resets someone's password, in one step: they're signed out everywhere now, and get back in
+  // with a link Nexa emails them or a temporary password the admin gives them. Either way they then pick their own.
+  async function resetPassword(u, done) {
+    let o;
+    try { o = await api.get(`/api/users/${u.id}/reset-password`); } catch (e) { fail(e); return; }
+    const first = String(o.name).split(' ')[0] || o.name;
+    const choice = (value, label, note, checked, disabled) => {
+      const r = h('input', { type: 'radio', name: 'reset-how', value, checked, disabled });
+      return { r, el: h('label', { class: 'check', style: { alignItems: 'flex-start', opacity: disabled ? 0.55 : 1, cursor: disabled ? 'default' : 'pointer' } }, r,
+        h('span', {}, h('b', {}, label), h('div', { class: 'muted small' }, note))) };
+    };
+    const emailNote = o.can_email ? `Nexa emails a link to ${o.email}. It works once, for 24 hours.`
+      : o.mail_inside ? `${first}’s email comes into Nexa, so they can’t read it while signed out.` : 'This workspace can’t send email yet.';
+    const byEmail = choice('email', 'Email them a link', emailNote, o.can_email, !o.can_email);
+    const byTemp = choice('temporary', 'Give them a temporary password', `You tell ${first} this password. They pick their own the first time they sign in.`, !o.can_email, false);
+    const temp = h('input', { class: 'input', value: tempPassword(), maxlength: 200, 'aria-label': 'Temporary password', spellcheck: 'false', autocomplete: 'off' });
+    const tempBox = h('div', { class: 'copy-box' }, temp, h('button', { class: 'btn', type: 'button', onclick: () => copyText(temp.value) }, icon('copy', 16), 'Copy'));
+    const sync = () => { tempBox.hidden = !byTemp.r.checked; };
+    byEmail.r.addEventListener('change', sync); byTemp.r.addEventListener('change', sync); sync();
+    modal({ title: `Reset ${o.name}’s password`, body: [
+      h('p', { style: { margin: 0 } }, `${first} is signed out everywhere right away and picks a new password before doing anything else.`),
+      byEmail.el, byTemp.el, tempBox,
+      o.two_step ? h('p', { class: 'muted small', style: { margin: 0 } }, `Two-step sign-in stays on. If ${first} lost their phone, also choose Turn off two-step sign-in.`) : null],
+    actions: [{ label: 'Cancel' }, { label: 'Reset password', kind: 'primary', submit: true, onClick: async () => {
+      const how = byTemp.r.checked ? 'temporary' : 'email';
+      let r;
+      try { r = await api.post(`/api/users/${u.id}/reset-password`, how === 'temporary' ? { how, password: temp.value } : { how }); } catch (e) { fail(e); return false; }
+      done && done();
+      if (how === 'temporary') { toast(`${first} is signed out. Give them the temporary password.`); return; }
+      if (r.sent) { toast(`Reset link sent to ${r.email}`); return; }
+      // the email didn't go out (for example the day's mail limit): the same link, to send another way
+      const link = location.origin + r.path;
+      setTimeout(() => modal({ title: 'Send the link yourself', body: [
+        h('p', { style: { margin: 0 } }, `The email didn’t go out. Copy this link and send it to ${first} another way. It works once, for ${r.expiresInHours} hours.`),
+        h('div', { class: 'copy-box' }, h('input', { class: 'input', readonly: true, value: link }), h('button', { class: 'btn', type: 'button', onclick: () => copyText(link) }, icon('copy', 16), 'Copy'))],
+      actions: [{ label: 'Done', kind: 'primary' }] }), 0);
+    } }] });
+  }
+  Nexa.resetPassword = resetPassword;
   // an owner or admin fixes someone's name or job title (owners for anyone, admins for members and guests)
   function editPerson(u, done) {
     const name = h('input', { class: 'input', value: u.name || '', maxlength: 80, required: true });
@@ -725,8 +771,7 @@
         roleSel,
         admin && u.id !== me.id ? h('button', { class: 'btn ghost icon sm', 'aria-label': 'More', onclick: (e) => menu(e.currentTarget, [
           (me.role === 'owner' || !['owner', 'admin'].includes(u.role)) && { label: 'Change name or title', icon: 'edit', onClick: () => editPerson(u, people) },
-          u.status !== 'disabled' && { label: 'Make a password reset link', icon: 'link', onClick: () => resetLink(u) },
-          u.status !== 'disabled' && (me.role === 'owner' || !['owner', 'admin'].includes(u.role)) && { label: 'Make them set a new password', icon: 'lock', onClick: () => newPassword(u, people) },
+          u.status !== 'disabled' && (me.role === 'owner' || !['owner', 'admin'].includes(u.role)) && { label: 'Reset password', icon: 'lock', onClick: () => resetPassword(u, people) },
           u.two_step && (me.role === 'owner' || !['owner', 'admin'].includes(u.role)) && { label: 'Turn off two-step sign-in', icon: 'lock', onClick: () => twoStepReset(u, people) },
           { label: u.status === 'disabled' ? 'Turn account back on' : 'Turn off account', danger: u.status !== 'disabled', onClick: async () => {
             if (await changePerson(u, { status: u.status === 'disabled' ? 'active' : 'disabled' })) people();

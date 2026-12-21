@@ -97,7 +97,7 @@
       });
       const forgot = Nexa.state.forgotByEmail
         ? h('p', { class: 'auth-foot', style: { marginTop: 0 } }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); this.forgot(form.email.value); } }, 'Forgot your password?'))
-        : h('p', { class: 'auth-foot', style: { marginTop: 0 } }, 'Forgot your password? Ask your admin for a password reset link.');
+        : h('p', { class: 'auth-foot', style: { marginTop: 0 } }, 'Forgot your password? Ask an owner or admin of this workspace to reset it.');
       frame([h('h2', {}, 'Welcome back'), h('p', { class: 'muted', style: { margin: 0 } }, `Sign in to ${Nexa.state.workspace}.`), ssoButtons(), form,
         h('p', { class: 'auth-foot' }, 'New here? Ask your admin for the join link, or for an invite.'), forgot, otherWorkspace()]);
     },
@@ -171,7 +171,7 @@
       submitter(form, async (d) => {
         const r = await api.post('/api/password/forgot', { email: d.email });
         frame([h('h2', {}, 'Check your email'), h('p', { class: 'muted' }, r.message),
-          h('p', { class: 'muted small' }, 'Nothing after a few minutes? Check spam, or ask your admin for a reset link.'),
+          h('p', { class: 'muted small' }, 'Nothing after a few minutes? Check spam, or ask an owner or admin of this workspace to reset your password.'),
           h('a', { class: 'btn', href: '#', onclick: (e) => { e.preventDefault(); this.login(); } }, 'Back to sign in')]);
       });
       frame([h('h2', {}, 'Set a new password'), h('p', { class: 'muted', style: { margin: 0 } }, `Type the email you use for ${Nexa.state.workspace}, and we’ll send a link to pick a new password.`),
@@ -240,7 +240,7 @@
       const first = String(Nexa.state.user.name || '').split(' ')[0] || 'there';
       if (step === 'password') {
         const form = h('form', {},
-          h('label', { class: 'field' }, 'Current password', h('input', { class: 'input', type: 'password', name: 'current', required: true, autocomplete: 'current-password' })),
+          h('label', { class: 'field' }, 'The password you just signed in with', h('input', { class: 'input', type: 'password', name: 'current', required: true, autocomplete: 'current-password' })),
           pwField('New password'),
           h('button', { class: 'btn primary big', type: 'submit' }, 'Save my new password'));
         submitter(form, async (d) => {
