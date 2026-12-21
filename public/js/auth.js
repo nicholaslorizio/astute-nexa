@@ -101,7 +101,7 @@
       frame([h('h2', {}, 'Welcome back'), h('p', { class: 'muted', style: { margin: 0 } }, `Sign in to ${Nexa.state.workspace}.`), ssoButtons(), form,
         h('p', { class: 'auth-foot' }, 'New here? Ask your admin for the join link, or for an invite.'), forgot, otherWorkspace()]);
     },
-    // the second step: a yes from their phone, the 6-digit code from their authenticator app, or a backup code.
+    // the second step: a yes from their phone, the 6-digit code from their authenticator app, a code by email, or a backup code.
     // ticket is null after a Google or Apple sign-in: the server keeps it in a cookie for this browser.
     twoStep(ticket, methods) {
       const m = methods || { app: true, phone: false };
@@ -152,16 +152,34 @@
         }
         if (run === waiting) clear(phoneBox).append(h('p', { class: 'muted' }, 'Your phone didn’t answer in time.'), againBtn());
       };
+      // no signed-in phone to answer: a code by email finishes the sign-in instead
+      const emailBox = h('div', { class: 'col', style: { gap: '10px' } });
+      const emailCode = async (btn) => {
+        waiting++; // stop waiting on the phone
+        if (btn) btn.disabled = true;
+        let r;
+        try { r = await api.post('/api/login/two-step/email', ticket ? { ticket } : {}); } catch (e) { if (btn) btn.disabled = false; toast(e.message); return; }
+        clear(phoneBox);
+        const f = h('form', {},
+          h('label', { class: 'field' }, 'Code from your email', h('input', { class: 'input', name: 'emailCode', required: true, autocomplete: 'one-time-code', inputmode: 'numeric', maxlength: '7', placeholder: '123456', style: { fontSize: '20px', letterSpacing: '.2em', textAlign: 'center' } })),
+          h('button', { class: 'btn primary big', type: 'submit' }, 'Sign in'));
+        submitter(f, async (d) => signedIn(await send({ emailCode: d.emailCode })));
+        clear(emailBox).append(h('p', { style: { margin: 0 } }, `We emailed a 6-digit code to ${r.to}. It works for 10 minutes.`), f,
+          h('a', { href: '#', class: 'small', style: { textAlign: 'center' }, onclick: (e) => { e.preventDefault(); emailCode(); } }, 'Send a new code'));
+        f.emailCode.focus();
+      };
+      if (m.email) emailBox.append(h('button', { class: m.phone ? 'btn big' : 'btn primary big', type: 'button', onclick: (e) => emailCode(e.currentTarget) }, icon('inbox', 16), 'Email me a code instead'));
       const againBtn = () => h('button', { class: 'btn primary big', type: 'button', onclick: askPhone }, icon('phone', 16), 'Ask my phone again');
       if (m.phone) phoneBox.append(h('button', { class: 'btn primary big', type: 'button', onclick: askPhone }, icon('phone', 16), 'Approve on my phone'));
       const hereBtn = mine.length ? h('button', { class: 'btn big', type: 'button', onclick: (e) => here(e.currentTarget) }, 'This is my phone: sign in here') : null;
 
-      const text = m.phone && m.app ? 'Approve on your phone, or type the 6-digit code from your authenticator app. Lost your phone? Type one of your backup codes.'
-        : m.phone ? 'Approve this sign-in on your phone. Lost your phone? Type one of your backup codes.'
+      const noPhone = m.email ? ' No phone signed in? Get a code by email.' : ' Lost your phone? Type one of your backup codes.';
+      const text = m.phone && m.app ? 'Approve on your phone, or type the 6-digit code from your authenticator app.' + noPhone
+        : m.phone ? 'Approve this sign-in on your phone.' + noPhone
         : 'Open your authenticator app and type the 6-digit code for Astute Nexa. Lost your phone? Type one of your backup codes instead.';
       frame([h('span', { class: 'pill brand' }, icon('lock', 14), 'Two-step sign-in'), h('h2', { style: { marginTop: '14px' } }, m.phone ? 'Confirm it’s you' : 'Enter your code'),
         h('p', { class: 'muted', style: { margin: 0 } }, text),
-        m.phone ? phoneBox : null, hereBtn, m.phone ? h('div', { class: 'muted small', style: { textAlign: 'center' } }, m.app ? 'or use a code' : 'or use a backup code') : null,
+        m.phone ? phoneBox : null, hereBtn, m.email ? emailBox : null, m.phone ? h('div', { class: 'muted small', style: { textAlign: 'center' } }, m.app ? 'or use a code' : 'or use a backup code') : null,
         form, h('p', { class: 'auth-foot' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); waiting++; api.post('/api/logout').catch(() => {}).then(() => this.login()); } }, 'Back to sign in'))]);
     },
     forgot(email) {
