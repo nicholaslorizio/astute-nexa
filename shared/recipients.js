@@ -1,5 +1,5 @@
 /* Who to suggest in an address box (Relay's To, Cc and Bcc): the workspace's members by name, job title or email,
-   and its crews by @handle, so nobody has to remember a teammate's address. Clicking into an empty box lists
+   its crews by @handle, and contacts saved in Helm by name, account or email, so nobody has to remember a teammate's address. Clicking into an empty box lists
    everyone; typing narrows it. Addresses already in the box aren't suggested again.
 
    Pure, so the tests use it as is; public/js/relay.js draws the list. */
@@ -34,7 +34,8 @@
    * users: [{ id, name, email, title, status }]; crews: [{ id, name, handle, member_ids }]; text: the box's whole value.
    * Returns [{ kind: 'person', user, value }] and [{ kind: 'crew', crew, value }], best first. value is what goes in the box.
    */
-  function suggest(users, crews, text, max = MAX) {
+  // contacts: [{ name, email, account }] saved in Helm (the Pro add-on), suggested once something is typed.
+  function suggest(users, crews, text, max = MAX, contacts = []) {
     const typed = current(text);
     const q = fold(typed.replace(/^@/, ''));
     // what's already in the box, not counting the part being typed
@@ -55,8 +56,17 @@
       const s = score(q, c.name, c.handle, '');
       if (s >= 0) out.push({ s: typed.startsWith('@') ? s : s + 0.5, kind: 'crew', crew: c, value: '@' + c.handle, sort: fold(c.name) });
     }
+    const members = new Set((users || []).map((u) => u && fold(u.email)).filter(Boolean));
+    const seen = new Set();
+    for (const c of contacts || []) {
+      if (!c || !c.email || !q || typed.startsWith('@')) continue;
+      const e = fold(c.email);
+      if (members.has(e) || seen.has(e) || taken.has(e) || e === fold(typed)) continue; // a member, listed already, or in the box
+      const s = score(q, c.name, c.email, c.account);
+      if (s >= 0) { seen.add(e); out.push({ s: s + 0.25, kind: 'contact', contact: c, value: c.email, sort: fold(c.name) }); }
+    }
     out.sort((a, b) => a.s - b.s || a.sort.localeCompare(b.sort));
-    return out.slice(0, max).map(({ kind, user, crew, value }) => (kind === 'person' ? { kind, user, value } : { kind, crew, value }));
+    return out.slice(0, max).map(({ kind, user, crew, contact, value }) => (kind === 'person' ? { kind, user, value } : kind === 'contact' ? { kind, contact, value } : { kind, crew, value }));
   }
 
   /** The box's new value once a suggestion is picked: it takes the place of what was being typed, then ", ". */
