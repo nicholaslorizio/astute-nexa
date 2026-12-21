@@ -1,6 +1,9 @@
 /* Start page for Astute Nexa online: make a workspace or open one. */
 'use strict';
 (function () {
+  // a Circle profile or company link from inside the app (astutenexa.pro/#/circle/people/...): its public page
+  const circ = location.hash.match(/^#\/circle\/(?:people|companies)\/([A-Za-z0-9_-]{3,60})$/);
+  if (circ) { location.replace('/circle/to/' + circ[1]); return; }
   const $ = (id) => document.getElementById(id);
   const host = location.host + '/w/';
   $('host').textContent = host; $('host2').textContent = host;
