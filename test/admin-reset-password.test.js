@@ -103,8 +103,9 @@ test('a sign-in email that comes into the workspace itself gets no email, and Go
   const owner = await setupOwner(srv);
   await addUser(srv, owner, 'max@test.example');
   const maxId = idOf(srv, 'max@test.example');
-  srv.store.run('CREATE TABLE IF NOT EXISTS mail_domains (domain TEXT PRIMARY KEY)');
-  srv.store.run("INSERT INTO mail_domains (domain) VALUES ('test.example')");
+  // the workspace's own mail domain (made by the Pro add-on when it is there)
+  srv.store.run("CREATE TABLE IF NOT EXISTS mail_domains (domain TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'pending', verify_token TEXT NOT NULL DEFAULT '', route_token TEXT NOT NULL DEFAULT '', added_at INTEGER NOT NULL DEFAULT 0)");
+  srv.store.run("INSERT INTO mail_domains (domain, status, verify_token, route_token, added_at) VALUES ('test.example', 'verified', 'v', 'r', 1)");
   const o = await owner.get(`/api/users/${maxId}/reset-password`);
   assert.equal(o.body.mail_inside, true);
   assert.equal(o.body.can_email, false);

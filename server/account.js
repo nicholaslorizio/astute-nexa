@@ -144,7 +144,7 @@ function attachAccount({ store, auth, audit, HttpError, app, wrap, huddle, linkB
   function mailStaysInside(u) {
     const email = String(u.email || '').toLowerCase();
     if (u.domain_addr && String(u.domain_addr).toLowerCase() === email) return true;
-    try { return !!one('SELECT 1 AS x FROM mail_domains WHERE domain = ?', email.split('@').pop()); } catch { return false; } // no own domains here
+    try { return !!one("SELECT 1 AS x FROM mail_domains WHERE domain = ? AND status = 'verified'", email.split('@').pop()); } catch { return false; } // no own domains here
   }
   function resetTarget(req) {
     const target = one('SELECT * FROM users WHERE id = ?', req.params.id);
