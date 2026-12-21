@@ -5,7 +5,7 @@
 'use strict';
 const CACHE = 'nexa-shell-v14';
 const OFFLINE = '/offline.html';
-const SHELL = ['/index.html', OFFLINE, '/css/nexa.css', '/css/fonts.css', '/manifest.webmanifest', '/icons/icon.svg', '/shared/formula.js', '/shared/summary.js', '/shared/themes.js', '/shared/fonts.js', '/shared/emoji.js', '/shared/callmedia.js', '/shared/callnet.js', '/shared/callchat.js', '/shared/home.js', '/shared/recipients.js',
+const SHELL = ['/index.html', OFFLINE, '/css/nexa.css', '/css/fonts.css', '/manifest.webmanifest', '/icons/icon.svg', '/shared/formula.js', '/shared/summary.js', '/shared/themes.js', '/shared/fonts.js', '/shared/emoji.js', '/shared/stickers.js', '/shared/callmedia.js', '/shared/callnet.js', '/shared/callchat.js', '/shared/home.js', '/shared/recipients.js',
   ...['core', 'pro', 'auth', 'shell', 'crews', 'editor-common', 'write', 'grid', 'deck', 'huddle', 'relay', 'cadence', 'vault', 'admin', 'claude', 'main'].map((n) => `/js/${n}.js`)];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });

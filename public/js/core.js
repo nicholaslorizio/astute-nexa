@@ -309,10 +309,39 @@ function menu(anchor, items) {
   return m;
 }
 /** A grid of emoji with a search box. onPick gets the emoji; the picker stays open for more until a click outside. */
+// ---------- spirit animal faces (shared/stickers.js): :bear-happy: in text shows as Nexa's own picture ----------
+const ST = () => (typeof window !== 'undefined' && window.NexaStickers) || null;
+/** One face as a picture the size of the text around it. */
+function sticker(animal, mood) {
+  const S = ST();
+  return h('img', { class: 'sticker', src: S.dataUri(animal, mood), alt: S.token(animal, mood), title: S.label(animal, mood), draggable: 'false' });
+}
+/** Text with its faces as pictures: a list of strings and pictures, ready to append. */
+function withStickers(text) {
+  const S = ST();
+  if (!S) return [String(text == null ? '' : text)];
+  return S.split(text).map((p) => (typeof p === 'string' ? p : sticker(p.animal, p.mood)));
+}
+/** Turns :bear-happy: in an element's text into pictures, leaving everything else as it is. */
+function stickerize(el) {
+  const S = ST();
+  if (!S || !el) return el;
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const hits = [];
+  while (walk.nextNode()) if (/:[a-z]+-[a-z]+:/.test(walk.currentNode.nodeValue)) hits.push(walk.currentNode);
+  for (const n of hits) { const parts = withStickers(n.nodeValue); if (parts.length > 1 || typeof parts[0] !== 'string') n.replaceWith(...parts); }
+  return el;
+}
 function emojiPicker(anchor, onPick) {
   $$('.menu').forEach((x) => x.remove());
   const list = (window.NexaEmoji && NexaEmoji.LIST) || [];
   const grid = h('div', { class: 'emoji-grid', role: 'listbox', 'aria-label': 'Emoji' });
+  // your spirit animal's faces first; pick an animal in your profile to get them
+  const S = ST();
+  const mine = S && Nexa.state.user && Nexa.state.user.animal;
+  const faces = h('div', { class: 'sticker-row' });
+  if (S && mine) for (const m of S.MOODS) faces.append(h('button', { type: 'button', title: S.label(mine, m.id), 'aria-label': S.label(mine, m.id), onmousedown: (ev) => ev.preventDefault(), onclick: () => onPick(S.token(mine, m.id)) }, sticker(mine, m.id)));
+  else if (S) faces.append(h('span', { class: 'muted small', style: { padding: '2px 4px' } }, 'Pick your spirit animal in your profile to get its faces here.'));
   const draw = (q) => {
     clear(grid);
     q = String(q || '').trim().toLowerCase().replace(/^:|:$/g, '');
@@ -324,7 +353,7 @@ function emojiPicker(anchor, onPick) {
   const close = () => { pop.remove(); document.removeEventListener('mousedown', off, true); };
   const search = h('input', { class: 'input', placeholder: 'Search emoji', 'aria-label': 'Search emoji', oninput: (e) => draw(e.target.value),
     onkeydown: (e) => { if (e.key === 'Escape') close(); if (e.key === 'Enter') { e.preventDefault(); const b = grid.querySelector('button'); if (b) b.click(); } } });
-  pop.append(search, grid);
+  pop.append(search, faces, grid);
   draw('');
   document.body.append(pop);
   const r = anchor.getBoundingClientRect();
@@ -477,4 +506,5 @@ Nexa.thisPhone = {
 };
 
 Object.assign(Nexa, { setPresence, refreshDots, STATUS_WORDS, h, $, $$, clear, svg, icon, pickPhoto, photoUrl, ICONS, APPS, KIND_APP, appById, appIcon, fileIcon, fileRoute, logo, api, ApiError, pad, timeAgo, fmtTime, fmtDate, fmtSize,
-  initials, avatar, userById, debounce, uid, escapeHtml, toast, fail, modal, confirmBox, promptBox, menu, download, pickFile, readAsDataURL, copyText, applyTheme, hueFor, emojiPicker });
+  initials, avatar, userById, debounce, uid, escapeHtml, toast, fail, modal, confirmBox, promptBox, menu, download, pickFile, readAsDataURL, copyText, applyTheme, hueFor, emojiPicker,
+  sticker, withStickers, stickerize });

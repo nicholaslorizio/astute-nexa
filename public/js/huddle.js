@@ -18,6 +18,8 @@
       last = re.lastIndex;
     }
     if (last < text.length) out.push(text.slice(last));
+    // spirit animal faces in the plain parts
+    if (Nexa.withStickers) return out.flatMap((p) => (typeof p === 'string' ? Nexa.withStickers(p) : [p]));
     return out;
   }
   const chanLabel = (c) => (c.kind === 'dm' ? (c.people && c.people.length ? c.people.map((p) => p.name).join(', ') : 'Just you') : c.name);
@@ -205,7 +207,7 @@
           { label: 'Pick from Vault', icon: 'vault', onClick: async () => { const f = await Nexa.pickVaultFile(); if (f) setAttach(f); } },
         ]);
       } }, icon('clip', 16)),
-      h('button', { class: 'btn ghost icon sm', title: 'Emoji', onclick: (e) => menu(e.currentTarget, EMOJI.map((em) => ({ label: em, onClick: () => { ta.value += em; ta.focus(); } }))) }, icon('smile', 16)),
+      h('button', { class: 'btn ghost icon sm', title: 'Emoji', onclick: (e) => Nexa.emojiPicker(e.currentTarget, (em) => { ta.value += em; ta.focus(); grow(); }) }, icon('smile', 16)),
       // Pro: Nexa AI drafts a message or a reply from the conversation on screen; it fills the box and the person sends it
       Nexa.pro.aiButton(ta, { tasks: ['reply', 'write', 'rewrite'], context: () => chatText(parentId ? S.threadList : S.list) }),
       h('span', { class: 'grow muted small' }, 'Enter to send, Shift+Enter for a new line'),
