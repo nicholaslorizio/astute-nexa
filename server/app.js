@@ -327,6 +327,8 @@ function createServer(opts = {}) {
       if (status === 'disabled') { auth.destroyUserSessions(target.id); huddle.kick(target.id); }
     }
     audit(req, 'user.updated', target.id, { role, status, ...(name !== undefined ? { name: true } : {}), ...(renamed ? { renamed } : {}), ...(title !== undefined ? { title: true } : {}) });
+    // the add-on carries a new name to the person's other records (their HR record, Circle profile, contact card)
+    if (renamed && hooks.renamed) { try { hooks.renamed({ userId: target.id, email: target.email, ...renamed }); } catch (e) { if (!opts.quiet) console.error('The add-on could not carry a new name:', e.message); } }
     res.json({ ok: true });
   });
 

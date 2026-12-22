@@ -416,14 +416,22 @@
   }
   Nexa.resetPassword = resetPassword;
   // an owner or admin fixes someone's name or job title (owners for anyone, admins for members and guests)
+  // first and last name in their own boxes; Nexa keeps them together as one name, as people typed it on signing up
+  const splitName = (n) => { const t = String(n || '').trim().split(/\s+/).filter(Boolean); return { first: t[0] || '', last: t.slice(1).join(' ') }; };
+  Nexa.splitName = splitName;
   function editPerson(u, done) {
-    const name = h('input', { class: 'input', value: u.name || '', maxlength: 80, required: true });
+    const was = splitName(u.name);
+    const first = h('input', { class: 'input', value: was.first, maxlength: 80, required: true, autocomplete: 'off' });
+    const last = h('input', { class: 'input', value: was.last, maxlength: 80, autocomplete: 'off' });
     const title = h('input', { class: 'input', value: u.title || '', maxlength: 80, placeholder: 'Job title (optional)' });
-    modal({ title: `Change ${u.name}'s name`, body: [h('label', { class: 'field' }, 'Name', name), h('label', { class: 'field' }, 'Job title', title),
-      h('p', { class: 'muted small', style: { margin: 0 } }, 'Their email and sign-in stay the same. The change goes in the activity log.')],
+    modal({ title: `Change ${u.name}'s name`, body: [h('div', { style: { display: 'flex', gap: '10px', flexWrap: 'wrap' } },
+      h('label', { class: 'field', style: { flex: '1 1 140px' } }, 'First name', first), h('label', { class: 'field', style: { flex: '1 1 140px' } }, 'Last name', last)),
+      h('label', { class: 'field' }, 'Job title', title),
+      h('p', { class: 'muted small', style: { margin: 0 } }, 'Their email and sign-in stay the same, and so do their links. The new name shows across Nexa, and the change goes in the activity log.')],
     actions: [{ label: 'Cancel' }, { label: 'Save', kind: 'primary', submit: true, onClick: async () => {
-      const n = name.value.trim();
-      if (!n) { fail(new Error('Name cannot be empty.')); return false; }
+      const n = [first.value.trim(), last.value.trim()].filter(Boolean).join(' ');
+      if (!first.value.trim()) { fail(new Error('Add a first name.')); return false; }
+      if (n.length > 80) { fail(new Error('That name is too long.')); return false; }
       try { await api.patch('/api/users/' + u.id, { name: n, title: title.value.trim() }); toast(`Saved as ${n}`); done && done(); } catch (e) { fail(e); return false; }
     } }] });
   }
