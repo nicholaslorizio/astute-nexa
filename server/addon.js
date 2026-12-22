@@ -16,6 +16,8 @@
 // Hooks (each optional; Nexa works the same without it):
 //   attachApps(ctx)            more routes, once Huddle, Vault and accounts exist
 //   afterChange()              after any request that may have changed people or AI agents
+//   renamed({ userId, email, from, to })   after an owner or admin changes someone's name, to carry it to the
+//                              person's other records
 //   seatConfirm(change)        a 409 answer when a role or status change needs a confirm first, else null
 //   settings()                 more fields for GET /api/settings
 //   workspaceQuotaBytes()      storage for the whole workspace, or 0 for the server's own limit
