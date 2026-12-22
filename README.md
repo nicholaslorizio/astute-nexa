@@ -241,6 +241,10 @@ No build step. The server is Node.js with Express, SQLite (built into Node) and 
 - **Coming to Pro:** a Marketing engine for ads, included in Pro when it ships. (People, for hiring and HR, and Books, for accounting, are now in Pro.)
 - **Cross-company chat.** Huddle works inside one workspace today. Chat and calls between different companies' workspaces are coming with paid plans, under proper licensing.
 
+## Referral program
+
+Know a business that would like Nexa? Get your own referral code at [astutenexa.pro/referrals](https://astutenexa.pro/referrals) and earn 20% of what each business you refer pays for its first 12 months. Joining is free, with no workspace or paid plan needed. You get a share link, a private page with ready-to-post messages and a printable flyer, and a running count of what you earned. The people you refer pay the normal price.
+
 ## Contact
 
 Questions, partnerships and reseller enquiries: [nick@astutenexa.pro](mailto:nick@astutenexa.pro)
