@@ -94,6 +94,11 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-weight: 550;
 /* on a phone the sign-in card comes first, so nobody has to scroll past the banner to find it */
 /* the logo and name at the top of the card, shown on phones only, where the banner with its own logo sits below the card */
 .auth-brand { display: none; }
+/* links to the referral and partner programs: in the banner's logo row on a computer, beside the card's logo on a phone */
+.auth-nav { display: flex; gap: 18px; margin-left: auto; font-size: 14px; font-weight: 600; }
+.auth-nav a { color: #C9CFF2; text-decoration: none; }
+.auth-nav a:hover { color: #fff; text-decoration: underline; }
+.auth-top { display: none; }
 /* on a phone the page scrolls as a whole, like any web page, so the browser's toolbars can tuck away and nothing hides under them;
    fields use 16px text so the phone doesn't zoom in when one is tapped */
 @media (max-width: 600px) {
@@ -102,6 +107,9 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-weight: 550;
   .auth-card { order: -1; padding: 20px 20px 28px; justify-content: flex-start; max-width: none; }
   .auth-brand { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; color: var(--text); text-decoration: none; font-weight: 700; font-size: 18px; letter-spacing: -.01em; }
   .auth-brand svg, .auth-brand img { flex: none; }
+  .auth-top { display: flex; align-items: center; gap: 12px; margin: 0 0 4px; }
+  .auth-top .auth-brand { margin: 0; }
+  .auth-top .auth-nav a { color: var(--brand, #6D4BFF); }
   .auth-card h2 { font-size: 24px; }
   .auth .input, .auth .select, .auth textarea.input { font-size: 16px; height: 44px; }
   .auth .btn.big { width: 100%; }

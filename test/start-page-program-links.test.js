@@ -20,8 +20,19 @@ test('start page links to Referrals and Partners in the top row, on phones and i
   assert.doesNotMatch(html, /[Rr]eseller/);
 });
 
-test('the phone-only top row is hidden on a computer and shown on a phone', () => {
-  assert.match(html, /\.auth-top\s*\{\s*display:\s*none;\s*\}/);
-  const phone = html.slice(html.indexOf('@media (max-width: 600px)'));
-  assert.match(phone, /\.auth-top\s*\{[^}]*display:\s*flex/);
+test('the phone-only top row is hidden on a computer and shown on a phone (shared styles in nexa.css)', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'nexa.css'), 'utf8');
+  assert.match(css, /\.auth-top\s*\{\s*display:\s*none;\s*\}/);
+  const phone = css.slice(css.indexOf('@media (max-width: 600px) {\n  html:has(.auth)'));
+  assert.match(phone.slice(0, phone.indexOf('\n}')), /\.auth-top\s*\{[^}]*display:\s*flex/);
+});
+
+test('the workspace sign-in screens link to Referrals and Partners on the hosted cloud', () => {
+  const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'auth.js'), 'utf8');
+  assert.match(js, /const programs = \(\) => \(Nexa\.state\.cloud \? h\('nav', \{ class: 'auth-nav'/);
+  assert.match(js, /h\('a', \{ href: '\/referrals' \}, 'Referrals'\)/);
+  assert.match(js, /h\('a', \{ href: '\/partners' \}, 'Partners'\)/);
+  assert.match(js, /'Astute Nexa'\), programs\(\)\)/, 'in the banner logo row');
+  assert.match(js, /class: 'auth-top' \}[^\n]*programs\(\)\)/, 'beside the card logo on a phone');
+  assert.match(js, /'Contact'\), ' · ', h\('a', \{ href: '\/referrals' \}, 'Referrals'\), ' · ', h\('a', \{ href: '\/partners' \}, 'Partners'\)/, 'in the footer');
 });
