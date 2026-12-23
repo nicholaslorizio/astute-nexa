@@ -13,6 +13,7 @@ const { createServer } = require('./app');
 const A = require('./auth');
 const { normalizeInbound } = require('./inbound-format');
 const { createSignupCodes } = require('./signup-code');
+const { workspaceContacts } = require('./marketing');
 
 const WS_COOKIE = 'nexa_ws';
 const SSO_COOKIE = 'nexa_sso';
@@ -203,6 +204,8 @@ function createCloud(opts = {}) {
       p, state: b64u(crypto.randomBytes(18)), nonce: b64u(crypto.randomBytes(18)), verifier: b64u(crypto.randomBytes(32)),
       name, create: !!create, workspace: q.workspace ? String(q.workspace).slice(0, 80) : null,
       invite: q.invite ? String(q.invite).slice(0, 100) : null, join: q.join ? String(q.join).slice(0, 100) : null,
+      // the start page's box: ticked means no news and offers from Astute Nexa
+      marketingOptOut: create ? String(q.optout || '') === '1' : null,
       exp: Date.now() + 10 * 60 * 1000,
     };
     const v = b64u(JSON.stringify(st));
@@ -264,7 +267,7 @@ function createCloud(opts = {}) {
     }
     let session;
     try {
-      session = t.ssoSignIn({ email: claims.email, name, invite: st.invite, join: st.join, setup: st.create ? { workspace: st.workspace } : null, ip, ua });
+      session = t.ssoSignIn({ email: claims.email, name, invite: st.invite, join: st.join, setup: st.create ? { workspace: st.workspace, marketingOptOut: st.marketingOptOut === true } : null, ip, ua });
     } catch (e) {
       if (made) remove(st.name);
       return fail(e.status && e.status < 500 ? e.message : 'Something went wrong on the server.');
@@ -381,7 +384,7 @@ function createCloud(opts = {}) {
     const u = new URL(req.url, 'http://x');
     const p = u.pathname;
     // an add-on can answer requests that belong to no one workspace, such as a payment provider's webhook
-    if (opts.addon && opts.addon.cloud && opts.addon.cloud({ req, res, path: p, exists, load, opts })) return;
+    if (opts.addon && opts.addon.cloud && opts.addon.cloud({ req, res, path: p, exists, load, opts, contacts })) return;
     const mi = p.match(/^\/mail\/inbound\/([^/]{1,200})$/);
     if (mi && req.method === 'POST') { let s = ''; try { s = decodeURIComponent(mi[1]); } catch { /* bad address */ } return inboundMail(req, res, s); }
     // The bare address shows the start page itself (200, not a redirect), so site checks that read only
@@ -437,13 +440,16 @@ function createCloud(opts = {}) {
     if (!exists(name)) return socket.destroy();
     load(name).server.emit('upgrade', req, socket, head);
   });
+  // Every workspace's owners with their email and their choice about news and offers (server/marketing.js),
+  // for updates about the service, and for the Marketing app.
+  const contacts = (o) => workspaceContacts(wsRoot, o);
   // Closes a workspace that is open, so a newer copy of its file can be put in place. It opens again on the next visit.
   function release(name) {
     const t = tenants.get(name);
     if (t) { try { t.close(); } catch { /* already closed */ } tenants.delete(name); }
     return true;
   }
-  return { server, handle, tenants, release, close: () => { for (const t of tenants.values()) t.close(); tenants.clear(); server.close(); } };
+  return { server, handle, tenants, release, contacts, close: () => { for (const t of tenants.values()) t.close(); tenants.clear(); server.close(); } };
 }
 
 module.exports = { createCloud, providersFromEnv, validName, appleClientSecret };
