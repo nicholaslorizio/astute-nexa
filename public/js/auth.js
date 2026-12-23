@@ -5,7 +5,7 @@
 
   function hero() {
     return h('div', { class: 'auth-hero' },
-      h('div', { class: 'row', style: { gap: '12px' } }, logo(40), h('b', { style: { fontSize: '20px' } }, 'Astute Nexa')),
+      h('div', { class: 'row auth-logo', style: { gap: '12px' } }, logo(40), h('b', { style: { fontSize: '20px' } }, 'Astute Nexa')),
       h('div', {},
         h('h1', {}, 'Business Operations Platform (BOP).', h('br'), 'One sign-in.'),
         h('p', {}, 'Docs, sheets, slides, chat, video calls, mail, calendar and files that work together. All in the cloud, private by default, and ready when you sign in.'),
@@ -14,7 +14,7 @@
   }
   function frame(card) {
     const root = clear(document.getElementById('app'));
-    root.append(h('div', { class: 'auth' }, hero(), h('div', { class: 'auth-card' }, card,
+    root.append(h('div', { class: 'auth' }, hero(), h('div', { class: 'auth-card' }, h('div', { class: 'auth-brand' }, logo(36), h('span', {}, 'Astute Nexa')), card,
       Nexa.state.cloud ? h('p', { class: 'auth-foot' }, h('a', { href: '/cloud/contact.html' }, 'Contact')) : null)));
     setTimeout(() => { const i = root.querySelector('.auth-card input'); if (i) i.focus(); }, 30);
   }
