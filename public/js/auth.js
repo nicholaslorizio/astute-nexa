@@ -3,9 +3,11 @@
 (function () {
   const { h, icon, logo, api, APPS, clear, toast } = Nexa;
 
+  // links to the referral and partner programs (on the hosted cloud, where those pages live)
+  const programs = () => (Nexa.state.cloud ? h('nav', { class: 'auth-nav', 'aria-label': 'Programs' }, h('a', { href: '/referrals' }, 'Referrals'), h('a', { href: '/partners' }, 'Partners')) : null);
   function hero() {
     return h('div', { class: 'auth-hero' },
-      h('div', { class: 'row auth-logo', style: { gap: '12px' } }, logo(40), h('b', { style: { fontSize: '20px' } }, 'Astute Nexa')),
+      h('div', { class: 'row auth-logo', style: { gap: '12px' } }, logo(40), h('b', { style: { fontSize: '20px' } }, 'Astute Nexa'), programs()),
       h('div', {},
         h('h1', {}, 'Business Operations Platform (BOP).', h('br'), 'One sign-in.'),
         h('p', {}, 'Docs, sheets, slides, chat, video calls, mail, calendar and files that work together. All in the cloud, private by default, and ready when you sign in.'),
@@ -14,8 +16,8 @@
   }
   function frame(card) {
     const root = clear(document.getElementById('app'));
-    root.append(h('div', { class: 'auth' }, hero(), h('div', { class: 'auth-card' }, h('div', { class: 'auth-brand' }, logo(36), h('span', {}, 'Astute Nexa')), card,
-      Nexa.state.cloud ? h('p', { class: 'auth-foot' }, h('a', { href: '/cloud/contact.html' }, 'Contact')) : null)));
+    root.append(h('div', { class: 'auth' }, hero(), h('div', { class: 'auth-card' }, h('div', { class: 'auth-top' }, h('div', { class: 'auth-brand' }, logo(36), h('span', {}, 'Astute Nexa')), programs()), card,
+      Nexa.state.cloud ? h('p', { class: 'auth-foot' }, h('a', { href: '/cloud/contact.html' }, 'Contact'), ' · ', h('a', { href: '/referrals' }, 'Referrals'), ' · ', h('a', { href: '/partners' }, 'Partners')) : null)));
     setTimeout(() => { const i = root.querySelector('.auth-card input'); if (i) i.focus(); }, 30);
   }
   const field = (label, attrs) => h('label', { class: 'field' }, label, h('input', { class: 'input', required: true, ...attrs }));
