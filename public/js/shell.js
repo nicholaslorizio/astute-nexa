@@ -733,6 +733,7 @@
         domain.addEventListener('change', async () => { try { await api.patch('/api/settings', { join_domain: domain.value }); toast('Saved'); } catch (e) { fail(e); } });
         wrap.append(h('section', { class: 'card', style: { marginBottom: '18px' } },
           h('h3', {}, icon('link', 16), 'Join link', h('span', { class: 'grow' }), h('label', { class: 'check small' }, toggle, 'On')),
+          s.solo ? h('p', { class: 'small', style: { marginTop: 0 } }, 'It’s only you for now. Turn the join link on or invite by email when you want a crew, and everything you made stays where it is.') : null,
           h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Share this link in an email or chat. Anyone who opens it can make a member account with their name, email and a password.'),
           h('div', { class: 'copy-box' }, linkInput, h('button', { class: 'btn', onclick: () => copyText(link) }, icon('copy', 16), 'Copy'),
             h('a', { class: 'btn', title: 'Open your own mail app with the link filled in', href: mailLink('', `Join ${Nexa.state.workspace} on Astute Nexa`, `Hi,\n\nJoin ${Nexa.state.workspace} on Astute Nexa for our docs, chat, video calls, mail and calendar. Make your account here:\n\n${link}\n`) }, icon('relay', 16), 'Email it'),
