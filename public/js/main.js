@@ -38,6 +38,9 @@
       // signed in with Google or Apple, and two-step sign-in is on: the phone or the code comes next
       if (s.twoStepPending) return Nexa.auth.twoStep(null, s.twoStepPending);
       if (crewTok) return Nexa.crews.joinScreen(crewTok);
+      // a Circle profile or company link from inside the app, opened signed out: its public page, when it has one
+      const circ = hash.match(/^\/circle\/(?:people|companies)\/([A-Za-z0-9_-]{3,60})$/);
+      if (circ) { location.replace('/circle/to/' + circ[1]); return; }
       return Nexa.auth.login();
     }
     // a new password or two-step sign-in that an owner or admin asked for comes before anything else

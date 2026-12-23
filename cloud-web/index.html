@@ -15,7 +15,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Astute Nexa">
 <meta property="og:url" content="{{origin}}/cloud/">
-<meta property="og:title" content="Astute Nexa: your whole office in your browser">
+<meta property="og:title" content="Astute Nexa: Business Operations Platform (BOP) in your browser">
 <meta property="og:description" content="Docs, sheets, slides, chat and video calls, mail, calendar and files in one free workspace your team owns.">
 <meta property="og:image" content="{{origin}}/icons/og-image.png">
 <meta property="og:image:secure_url" content="{{origin}}/icons/og-image.png">
@@ -24,7 +24,7 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Astute Nexa: Your whole office. In your browser.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Astute Nexa: your whole office in your browser">
+<meta name="twitter:title" content="Astute Nexa: Business Operations Platform (BOP) in your browser">
 <meta name="twitter:description" content="Docs, sheets, slides, chat and video calls, mail, calendar and files in one free workspace your team owns.">
 <meta name="twitter:image" content="{{origin}}/icons/og-image.png">
 <!-- So "Add to Home Screen" from this page also gets the Nexa name and icon. -->
@@ -36,7 +36,7 @@
 <link rel="apple-touch-icon" sizes="192x192" href="/icons/icon-192.png">
 <link rel="stylesheet" href="/css/nexa.css">
 <style>
-  .tabs { display: flex; gap: 6px; margin: 18px 0 4px; }
+  .tabs { display: flex; gap: 6px; margin: 18px 0 4px; padding: 0; border: 0; background: none; overflow: visible; }
   .tabs button[aria-selected="true"] { background: var(--brand, #6D4BFF); color: #fff; border-color: transparent; }
   .addr { display: flex; align-items: center; gap: 0; }
   .addr span { padding: 0 8px; color: var(--text-2); font-size: 13px; white-space: nowrap; }
@@ -52,14 +52,22 @@
   .plan:has(input:checked) { border-color: var(--brand, #6D4BFF); box-shadow: 0 0 0 1px var(--brand, #6D4BFF); }
   .plan .muted { display: block; margin-top: 4px; }
   label.field[hidden] { display: none; }
+  /* on a phone the two plans stack, so each one reads on full lines */
+  @media (max-width: 600px) {
+    .plans { grid-template-columns: 1fr; }
+    .tabs { margin-top: 14px; }
+    .tabs .btn { flex: 1; height: 40px; }
+    .addr { flex-wrap: wrap; }
+    .addr span { padding: 0 0 4px; flex-basis: 100%; }
+  }
 </style>
 </head>
 <body>
 <div class="auth">
   <div class="auth-hero">
-    <div class="row" style="gap:12px"><img src="/icons/icon.svg" width="40" height="40" alt=""><b style="font-size:20px">Astute Nexa</b></div>
+    <div class="row auth-logo" style="gap:12px"><img src="/icons/icon.svg" width="40" height="40" alt=""><b style="font-size:20px">Astute Nexa</b></div>
     <div>
-      <h1>Your whole office.<br>In your browser.</h1>
+      <h1>Business Operations Platform (BOP).<br>In your browser.</h1>
       <p>Docs, sheets, slides, team chat with video calls, mail, calendar and files that work together. Pick Basic or Pro, and send your team one link.</p>
       <div class="pro-peek" id="whats-next">
         <b>What's next</b>
@@ -68,14 +76,15 @@
           <li><b>Now in Pro:</b> Shield, Helm, RMM and Vault Compliance, with no add-ons to buy</li>
           <li><b>New in Pro:</b> People, for hiring and HR: job posts with a page where people apply, interview stages and notes, offers, team records, time off and onboarding checklists</li>
           <li><b>New in Pro:</b> Books, for accounting: invoices, expenses, bank imports, profit and loss, and payroll records that show in People</li>
-          <li><b>Coming soon, with Pro:</b> a Marketing engine for ads</li>
+          <li><b>New in Pro:</b> Marketing: write an ad once, fit it to LinkedIn, X, Facebook, Instagram, TikTok and more, with tracked links, and post it from each network</li>
         </ul>
         <span class="small" id="plans-note">Basic has the core apps. Pro has every app.</span>
       </div>
     </div>
-    <div class="muted small" style="color:#8D95C2"><span id="quota">Each workspace gets its own storage.</span> Open source under AGPL-3.0.</div>
+    <div class="muted small" style="color:#8D95C2"><span id="quota">Each workspace gets its own storage.</span></div>
   </div>
   <div class="auth-card">
+    <a class="auth-brand" href="/cloud/"><img src="/icons/icon.svg" width="36" height="36" alt=""><span>Astute Nexa</span></a>
     <div class="tabs" role="tablist">
       <button class="btn" role="tab" id="tab-open" aria-selected="false">Sign in</button>
       <button class="btn" role="tab" id="tab-new" aria-selected="true">New workspace</button>
@@ -139,7 +148,7 @@
         <button class="btn primary big" type="submit">Continue</button>
       </form>
     </section>
-    <p class="auth-foot"><a href="https://github.com/nicholaslorizio/astute-nexa" rel="noopener">Source code</a> · <a href="/cloud/privacy.html">Privacy</a> · <a href="/cloud/terms.html">Terms</a> · <a href="mailto:nick@astutenexa.pro">Contact</a></p>
+    <p class="auth-foot"><a href="/cloud/privacy.html">Privacy</a> · <a href="/cloud/terms.html">Terms</a> · <a href="/cloud/contact.html">Contact</a></p>
   </div>
 </div>
 <script src="/cloud/cloud.js"></script>

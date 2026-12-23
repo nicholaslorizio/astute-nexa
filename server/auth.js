@@ -78,10 +78,10 @@ function createAuth(store, { secureCookies, cookieName }) {
   }
   function userFromToken(token) {
     if (!token) return null;
-    const row = one(`SELECT u.id, u.email, u.name, u.role, u.status, u.title, s.expires_at
+    const row = one(`SELECT u.id, u.email, u.name, u.role, u.status, u.title, u.animal, s.expires_at
                      FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`, sha256(token));
     if (!row || row.expires_at < Date.now() || row.status !== 'active') return null;
-    return { id: row.id, email: row.email, name: row.name, role: row.role, title: row.title };
+    return { id: row.id, email: row.email, name: row.name, role: row.role, title: row.title, animal: row.animal || '' };
   }
   function userFromRequest(req) {
     return userFromToken(parseCookies(req.headers.cookie)[COOKIE]);
@@ -96,8 +96,8 @@ function createAuth(store, { secureCookies, cookieName }) {
   // nexaAs is only ever set in this process (server/mcp.js runs a call as a person); it can't come from a request.
   function attach(req, _res, next) { req.user = req.nexaAs ? userById(req.nexaAs) : userFromRequest(req); next(); }
   function userById(uid) {
-    const row = one("SELECT id, email, name, role, status, title FROM users WHERE id = ?", uid);
-    return row && row.status === 'active' ? { id: row.id, email: row.email, name: row.name, role: row.role, title: row.title } : null;
+    const row = one("SELECT id, email, name, role, status, title, animal FROM users WHERE id = ?", uid);
+    return row && row.status === 'active' ? { id: row.id, email: row.email, name: row.name, role: row.role, title: row.title, animal: row.animal || '' } : null;
   }
   function requireUser(req, res, next) {
     if (!req.user) return res.status(401).json({ error: 'Sign in first.' });

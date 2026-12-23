@@ -2,7 +2,7 @@
 
 <h1 align="center">Astute Nexa</h1>
 
-<p align="center"><b>Docs, sheets, slides, chat and calls, mail, calendar and files. One workspace your team owns.</b></p>
+<p align="center"><b>A business operations platform (BOP): docs, sheets, slides, chat and calls, mail, calendar and files. One workspace your team owns.</b></p>
 
 <p align="center"><a href="https://astutenexa.pro/cloud"><img src="https://img.shields.io/badge/Use_it-in_your_browser-6D4BFF?style=for-the-badge" alt="Use it in your browser"></a></p>
 
@@ -64,9 +64,9 @@ Both have Google and Apple sign-in ready to switch on.
 
 ### Paid plans
 
-The hosted version has two plans, both priced per person a month. **Basic** ($15) has the core apps: docs, sheets, slides, chat and calls, mail, calendar and files, with your own AI agent. **Pro** ($25) has every app, including Shield, Helm, RMM and Vault Compliance, with nothing extra to buy, and starts with a 14-day free trial. You pick a plan when you make a workspace and go straight to card checkout, where the price, the monthly renewal and the trial end date are shown before you pay. You can cancel in Nexa under **Settings > Plan** at any time. Workspaces made before this pricing keep the plan they have. Running your own copy of this repository stays free.
+The hosted version has two plans, both priced per person a month. **Basic** ($15) has the core apps: docs, sheets, slides, chat and calls, mail, calendar and files, with your own AI agent. **Pro** ($25) has every app, including Shield, Helm, RMM and Vault Compliance, with nothing extra to buy, and starts with a 14-day free trial. You pick a plan when you make a workspace and go straight to card checkout, where the price, the monthly renewal and the trial end date are shown before you pay. You can cancel in Nexa under **Settings > Plan** at any time. Workspaces made before this pricing keep the plan they have.
 
-This repository is the free suite, and it stays free and open source under the AGPL. Paid plans (Pro and Enterprise, card payments, email on your own domain, and single sign-on with directory sync) come from a separate add-on that is not part of this repository. The hosted version at [astutenexa.pro](https://astutenexa.pro/cloud) runs with it.
+This repository is the core suite. Paid plans (Pro and Enterprise, card payments, email on your own domain, and single sign-on with directory sync) come from a separate add-on that is not part of this repository. The hosted version at [astutenexa.pro](https://astutenexa.pro/cloud) runs with it.
 
 Nexa loads an add-on from the folder named in `NEXA_ADDON`, or from a folder named `addon` next to the app. Without one, every workspace is on Free. How an add-on plugs in is written at the top of [server/addon.js](server/addon.js).
 
@@ -84,13 +84,13 @@ Relay can send to and receive from any email address, on every plan, with free s
 
 **Admin console (for IT teams):** owners and admins open it from the account menu, the app grid, or **People > Admin console**. It has everyone in one list with search and filters, role changes, password reset links, turning accounts off and removing people, the invites nobody has used yet (with **Cancel invite**), a **Download people list** CSV, and **Roles and permissions**: a table where an owner ticks what admins, members and guests may do (invite people, create channels, email outside addresses, make public file links, make guest call links). Owners can always do everything. It's in every plan, and every change goes into the activity log.
 
-**Two-step sign-in:** anyone can turn it on in **Profile and password**, including people who sign in with Google or Apple. After the password (or Google or Apple), Nexa asks for a second step, in one of two ways. **Approve on your phone:** a phone (or any browser) with Nexa signed in asks "Is this you signing in?", and you tap the number the signing-in screen shows; a wrong number or **No** turns the sign-in away. Browsers and home-screen apps can't wake for this, so the question shows while Nexa is open on the phone: at once over its live connection, or within a few seconds of opening it. That phone also signs itself back in without a code. **Authenticator app:** scan the QR code (or type the setup key) into Google Authenticator, Microsoft Authenticator, 1Password or any app that takes one, then type its 6-digit code. You can use both. Turning it on gives 10 backup codes, each good for one sign-in without the phone, and signs out your other sessions. Changes need your password, or for Google and Apple sign-ins a code Nexa emails you (a sign-in from the last 30 minutes when the server can't send email). If someone loses their phone and their backup codes, an admin can turn it off for them from **People > More > Turn off two-step sign-in** (only an owner can for an admin or owner), which signs them out everywhere. A company's own single sign-on uses that provider's second step instead. App passwords for mail, calendar and file sync don't ask for a code.
+**Two-step sign-in:** anyone can turn it on from **Two-step sign-in** in their account menu (it also shows in **Profile and password**, and owners and admins find a button on their own row in the **Admin console**), including people who sign in with Google or Apple. After the password (or Google or Apple), Nexa asks for a second step, in one of two ways. **Approve on your phone:** a phone (or any browser) with Nexa signed in asks "Is this you signing in?", and you tap the number the signing-in screen shows; a wrong number or **No** turns the sign-in away. Browsers and home-screen apps can't wake for this, so the question shows while Nexa is open on the phone: at once over its live connection, or within a few seconds of opening it. That phone also signs itself back in without a code. **Authenticator app:** scan the QR code (or type the setup key) into Google Authenticator, Microsoft Authenticator, 1Password or any app that takes one, then type its 6-digit code. You can use both. Turning it on gives 10 backup codes, each good for one sign-in without the phone, and signs out your other sessions. Changes need your password, or for Google and Apple sign-ins a code Nexa emails you (a sign-in from the last 30 minutes when the server can't send email). If someone loses their phone and their backup codes, an admin can turn it off for them from **People > More > Turn off two-step sign-in** (only an owner can for an admin or owner), which signs them out everywhere. A company's own single sign-on uses that provider's second step instead. App passwords for mail, calendar and file sync don't ask for a code.
 
 **Two-step sign-in for everyone:** in the **Admin console**, an owner or admin can tick **Required** under **Two-step sign-in for everyone** (their own has to be on first). Anyone without it is then held at one screen the next time they open Nexa, signed-in pages, chat and calls included, until they turn it on. Only an owner can stop requiring it. People who sign in with Google, Apple or single sign-on do their second step there.
 
-**Make someone set a new password:** an admin opens **People** or the **Admin console**, clicks **More** next to the person, then **Make them set a new password** (only an owner can for an admin or owner). That person is signed out everywhere right away, and the next time they sign in, Nexa asks for a new password, different from the old one, before anything else. A reset link does the same job. Their AI agents and app passwords keep working; turn off the account if those must stop too. Both changes are written to the activity log.
+**Reset someone's password:** an owner or admin opens **People** or the **Admin console**, clicks **More** next to the person, then **Reset password** (only an owner can for an admin or owner). That person is signed out everywhere right away. The admin picks how they get back in: **Email them a link** (Nexa sends it from the workspace's no-reply address; it works once, for 24 hours) or **Give them a temporary password** (Nexa suggests one to read out or copy). Either way, before anything else the person picks their own new password, different from the old one. If the email can't go out, Nexa shows the link to copy and send another way. Someone whose sign-in email comes into Nexa itself can't read it while signed out, so for them Nexa offers only the temporary password. Their AI agents and app passwords keep working; turn off the account if those must stop too. Every reset is written to the activity log.
 
-**Forgot a password?** When the server can send email (`NEXA_BREVO_API_KEY` or `NEXA_SMTP_URL`, plus `NEXA_PUBLIC_URL`), the sign-in page has **Forgot your password?**: it emails a link that works once, for one hour, at most three an hour per address, and answers the same whether or not the address has an account. Without email, an admin opens **People**, clicks **More** next to the person, then **Make a password reset link**, and sends it with **Open in my mail app** or any chat. That link works once, for 24 hours. Either way, someone with two-step sign-in still needs their code after setting a new password.
+**Forgot a password?** When the server can send email (`NEXA_BREVO_API_KEY` or `NEXA_SMTP_URL`, plus `NEXA_PUBLIC_URL`), the sign-in page has **Forgot your password?**: it emails a link that works once, for one hour, at most three an hour per address, and answers the same whether or not the address has an account. Without email, or if the email never comes, an owner or admin resets it with **Reset password** (above). Either way, someone with two-step sign-in still needs their code after setting a new password.
 
 **Leaving or tidying up:** an admin can remove a person from **People > More > Remove from workspace**. Anyone can delete their own account from **Profile and password**. On the online version, an owner can also delete the whole workspace there. A removed person's files, mail and events are deleted; their past chat messages stay, shown as from a former member.
 
@@ -185,7 +185,6 @@ Set these as environment variables before you start Nexa. All are optional.
 | `NEXA_MAIL_PER_DAY_FREE` | `25` | Outside addresses a workspace can email each day. |
 | `NEXA_MAX_UPLOAD_MB` | `100` | Largest file one person can upload. |
 | `NEXA_QUOTA_GB` | none | Storage limit for each person. |
-| `NEXA_SOURCE_URL` | this repo | The source code link shown in the app, which the AGPL asks you to offer. Point it at your copy if you change the code. |
 | `NEXA_CLOUD` | off | Set to `1` to host many workspaces on one server, each opened at `/w/<name>`. |
 | `NEXA_PUBLIC_URL` | none | The site's `https://` address, needed for Google and Apple sign-in, and used for a workspace's own single sign-on. |
 | `NEXA_SECRET_KEY` | made in `NEXA_DATA` on a self-hosted server | A long random value that locks saved sign-in secrets, including two-step sign-in keys. Needed on the cloud host and hosted servers. Keep it the same once set: changing it turns off everyone's two-step sign-in codes until they set it up again. |
@@ -242,6 +241,10 @@ No build step. The server is Node.js with Express, SQLite (built into Node) and 
 - **Coming to Pro:** a Marketing engine for ads, included in Pro when it ships. (People, for hiring and HR, and Books, for accounting, are now in Pro.)
 - **Cross-company chat.** Huddle works inside one workspace today. Chat and calls between different companies' workspaces are coming with paid plans, under proper licensing.
 
+## Referral program
+
+Know a business that would like Nexa? Get your own referral code at [astutenexa.pro/referrals](https://astutenexa.pro/referrals) and earn 20% of what each business you refer pays for its first 12 months. Joining is free, with no workspace or paid plan needed. You get a share link, a private page with ready-to-post messages and a printable flyer, and a running count of what you earned. The people you refer pay the normal price.
+
 ## Contact
 
 Questions, partnerships and reseller enquiries: [nick@astutenexa.pro](mailto:nick@astutenexa.pro)
@@ -250,10 +253,10 @@ Questions, partnerships and reseller enquiries: [nick@astutenexa.pro](mailto:nic
 
 - [What Nexa does today](ABOUT-NEXA.md), including what v1 does not do yet
 - [Brand guide](BRANDING.md)
-- [Open source licenses of the parts Nexa uses](LICENSES.md)
+- [Licenses of the open source parts Nexa uses](LICENSES.md)
 
 ## License
 
-Astute Nexa is free software under the [GNU Affero General Public License v3.0](LICENSE). You can use, change and share it. If you run a changed version for other people over a network, you must offer them your source code too.
+Copyright (c) 2026 AstuteTechnologists, LLC. All rights reserved. Astute Nexa is proprietary software; see [LICENSE](LICENSE).
 
 Other product names mentioned here are trademarks of their owners. Astute Nexa is not affiliated with or endorsed by them.

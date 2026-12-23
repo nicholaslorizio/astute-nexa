@@ -413,7 +413,7 @@ test('cloud: Google and Apple sign-in, off until switched on', async (t) => {
     assert.equal(r.headers.get('location'), '/#/two-step');
     s = (await b.get('/api/state')).body;
     assert.equal(s.user, null);
-    assert.deepEqual(s.twoStepPending, { app: true, phone: false });
+    assert.deepEqual(s.twoStepPending, { app: true, phone: false, email: false });
     assert.equal((await b.post('/api/login/two-step', { code: totp(secret, step + 1) })).status, 200);
     assert.equal((await b.get('/api/state')).body.user.email, 'max@zeta.example');
   });
@@ -481,4 +481,35 @@ test('cloud: the visitor address behind proxies', async (t) => {
   const n = await browser(none.base).get('/cloud/ip', undefined, xff);
   assert.equal(n.body.proxies, 0);
   assert.notEqual(n.body.ip, '9.9.9.9');
+});
+
+test('cloud: the Contact form emails its message to nick@astutenexa.pro', async (t) => {
+  const sent = [];
+  const cloud = await startCloud(() => ({ mailTransport: { sendMail: async (m) => { sent.push(m); } }, smtpFrom: 'no-reply@test.example' }));
+  t.after(() => cloud.stop());
+  const anon = browser(cloud.base);
+  const page = await anon.get('/cloud/contact.html');
+  assert.equal(page.status, 200);
+  assert.match(page.text, /contact-form/);
+  assert.match((await anon.get('/cloud/')).text, /href="\/cloud\/contact\.html">Contact</);
+  assert.equal((await anon.post('/cloud/contact', { name: 'Pat', email: 'bad', message: 'Hi' })).status, 400);
+  assert.equal((await anon.post('/cloud/contact', { name: 'Pat', email: 'pat@outside.example', message: 'Hi' }, { 'x-nexa-csrf': '' })).status, 403);
+  const ok = await anon.post('/cloud/contact', { name: 'Pat\r\nBcc: x@evil.example', email: 'pat@outside.example', message: 'Tell me about Pro.' });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to, 'nick@astutenexa.pro');
+  assert.match(sent[0].replyTo, /pat@outside\.example/);
+  assert.doesNotMatch(sent[0].subject, /[\r\n]/);
+  assert.match(sent[0].text, /Tell me about Pro\./);
+  // bots fill the hidden field: told it went, nothing sent
+  assert.equal((await anon.post('/cloud/contact', { name: 'Bot', email: 'b@b.example', message: 'spam', website: 'x' })).status, 200);
+  assert.equal(sent.length, 1);
+});
+
+test('cloud: with no mail set up, the Contact form gives the address instead', async (t) => {
+  const cloud = await startCloud(() => ({}));
+  t.after(() => cloud.stop());
+  const r = await browser(cloud.base).post('/cloud/contact', { name: 'Pat', email: 'pat@outside.example', message: 'Hello' });
+  assert.equal(r.status, 503);
+  assert.equal(r.body.email, 'nick@astutenexa.pro');
 });

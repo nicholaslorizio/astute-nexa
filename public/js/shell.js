@@ -89,6 +89,8 @@
       { label: `${u.name} · ${u.role}`, header: true },
       Nexa.crews.statusItem(anchor),
       { label: 'Profile and password', icon: 'settings', onClick: profile },
+      { label: 'Two-step sign-in', icon: 'lock', onClick: () => twoStepPanel() },
+      { label: 'My activity', icon: 'shield', onClick: () => myActivity() },
       { label: membersLabel(), icon: 'people', onClick: () => Nexa.router.go('#/people') },
       ['owner', 'admin'].includes(u.role) && { label: 'Admin console', icon: 'shield', onClick: () => Nexa.router.go('#/admin') },
       u.role !== 'guest' && { label: 'Connect an AI assistant', icon: 'sparkle', onClick: () => Nexa.router.go('#/claude') },
@@ -102,6 +104,18 @@
       { label: 'Sign out', icon: 'logout', onClick: async () => { await api.post('/api/logout'); Nexa.rt.close(); Nexa.state.user = null; location.hash = ''; location.reload(); } },
     ]);
   }
+  // Your own lines of the activity log: sign-ins and what you (or your AI agents) changed. Owners and admins see everyone's on People.
+  async function myActivity() {
+    const box = h('div', { style: { maxHeight: '360px', overflow: 'auto' } }, h('p', { class: 'muted small' }, 'Loading…'));
+    modal({ title: 'My activity', body: [h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Your sign-ins and the changes you and your AI agents made in this workspace. Only you, and the workspace’s owners and admins, can see this.'), box] });
+    let r;
+    try { r = await api.get('/api/me/activity'); } catch (e) { box.textContent = ''; box.append(h('p', { class: 'muted small' }, 'Nexa couldn’t load your activity. Try again in a moment.')); return; }
+    box.textContent = '';
+    if (!r.events.length) box.append(h('p', { class: 'muted small' }, 'Nothing yet.'));
+    for (const ev of r.events) box.append(h('div', { class: 'audit-row' }, h('span', { class: 'muted' }, new Date(ev.at).toLocaleString()),
+      h('span', {}, ev.agent_name ? `${ev.agent_name} (your agent)` : 'You'),
+      h('span', { class: 'ellipsis' }, ev.action.replace(/[._]/g, ' '), ev.ip ? h('span', { class: 'muted' }, ' · ' + ev.ip) : null)));
+  }
   function profile() {
     const u = Nexa.state.user;
     const name = h('input', { class: 'input', value: u.name });
@@ -114,12 +128,20 @@
     const removeBtn = h('button', { class: 'btn sm', type: 'button', hidden: !u.photo_v, onclick: async () => {
       try { setPhoto((await api.del('/api/me/photo')).user); toast('Photo removed'); } catch (e) { fail(e); }
     } }, 'Remove photo');
+    // your spirit animal: its mood faces come first in the emoji picker in every app
+    const S = window.NexaStickers;
+    let animal = u.animal || '';
+    const animals = h('div', { class: 'sticker-row' });
+    const drawAnimals = () => { if (S) clear(animals).append(...S.ANIMALS.map((a) => h('button', { type: 'button', class: a.id === animal ? 'on' : '', title: a.name, 'aria-label': a.name,
+      onclick: () => { animal = animal === a.id ? '' : a.id; drawAnimals(); } }, Nexa.sticker(a.id, 'happy')))); };
+    drawAnimals();
     const { close } = modal({ title: 'Your profile', body: [
       h('div', { class: 'row' }, face, h('div', { class: 'grow' }, h('b', {}, u.email), h('div', { class: 'muted small' }, 'Role: ' + u.role)),
         h('button', { class: 'btn sm', type: 'button', onclick: async () => {
           try { const photo = await Nexa.pickPhoto(); if (photo) { setPhoto((await api.put('/api/me/photo', { photo })).user); toast('Photo saved'); } } catch (e) { fail(e); }
         } }, icon('image', 14), 'Photo'), removeBtn),
       h('label', { class: 'field' }, 'Name', name), h('label', { class: 'field' }, 'Job title', title),
+      S ? h('div', { class: 'field' }, h('div', {}, 'Spirit animal'), h('div', { class: 'muted small' }, 'Its happy, sad, angry and other faces come first in the emoji picker in every app. Tap it again to clear it.'), animals) : null,
       h('div', { class: 'divider' }), h('b', {}, 'Change password'),
       h('label', { class: 'field' }, 'Current password', cur), h('label', { class: 'field' }, 'New password', nw),
       h('div', { class: 'divider' }), twoStepBox(() => close()),
@@ -129,7 +151,7 @@
         Nexa.state.cloud && u.role === 'owner' ? h('button', { class: 'btn sm', type: 'button', onclick: () => { close(); deleteWorkspace(); } }, icon('trash', 14), 'Delete this workspace') : null),
     ], actions: [{ label: 'Cancel' }, { label: 'Save', kind: 'primary', submit: true, onClick: async () => {
       try {
-        const body = { name: name.value, title: title.value };
+        const body = { name: name.value, title: title.value, animal };
         if (nw.value) Object.assign(body, { currentPassword: cur.value, newPassword: nw.value });
         const r = await api.patch('/api/me', body);
         Nexa.state.user = r.user; toast('Profile saved');
@@ -139,10 +161,11 @@
 
   // ---------- two-step sign-in: after the password (or Google), a yes on your phone or a code from an authenticator app ----------
   const small = (text, extra) => h('p', { class: 'muted small', style: { margin: '4px 0 8px', ...(extra || {}) } }, text);
-  function twoStepBox(closeProfile) {
-    const box = h('div', {}, h('b', {}, 'Two-step sign-in'), small('Checking…'));
+  function twoStepBox(closeProfile, heading = true) {
+    const head = () => (heading ? h('b', {}, 'Two-step sign-in') : null);
+    const box = h('div', {}, head(), small('Checking…'));
     const draw = (st) => {
-      clear(box).append(h('b', {}, 'Two-step sign-in'));
+      clear(box).append(...[head()].filter(Boolean));
       if (!st.on) {
         box.append(small('Off. Turn it on so a stolen password or email account alone can’t open Nexa. You approve each new sign-in on your phone, or type a code from an authenticator app.'),
           h('button', { class: 'btn sm', type: 'button', onclick: () => { closeProfile(); twoStepOn(); } }, icon('lock', 14), 'Turn on two-step sign-in'));
@@ -218,11 +241,21 @@
       h('p', { style: { margin: 0 } }, 'How do you want to confirm it’s you when you sign in? You can add the other way later.'),
       choice(onPhone() ? 'Approve on this phone' : 'Approve on this device',
         onPhone() ? 'When you sign in somewhere else, Nexa on this phone asks “Is this you?” and you tap the number that screen shows.'
-          : 'For your phone, open Nexa on your phone and choose this in Your profile. On this computer, Nexa asks “Is this you?” when you sign in elsewhere.', addPhone),
+          : 'For your phone, open Nexa on your phone and choose Two-step sign-in in your account menu. On this computer, Nexa asks “Is this you?” when you sign in elsewhere.', addPhone),
       choice('Use an authenticator app', 'Scan a QR code with Google Authenticator, Microsoft Authenticator, 1Password or another app, then type its 6-digit code when you sign in.', appSetup),
     ], actions: [{ label: 'Cancel' }] });
     m.el.querySelectorAll('button.card').forEach((b) => b.addEventListener('click', () => m.close()));
   }
+  // its own window, from the account menu, so every member finds it (not only admins)
+  function twoStepPanel(done) {
+    const { close } = modal({ title: 'Two-step sign-in', body: [twoStepBox(() => close(), false)], actions: [{ label: 'Done', kind: 'primary' }], onClose: () => { if (done) setTimeout(done, 0); } });
+  }
+  // straight to one way, for a page that asks for two-step (Books opens these in place)
+  const withState = (fn) => async (done) => {
+    let st;
+    try { st = await api.get('/api/me/two-step'); } catch (e) { fail(e); return; }
+    fn(st, done);
+  };
   function appSetup(st, done) {
     confirmed(st, '/api/me/two-step/start', 'Set up an authenticator app', 'First, confirm it’s you.', (r) => twoStepScan(r, done));
   }
@@ -327,12 +360,82 @@
   }
   Nexa.twoStepReset = twoStepReset;
   Nexa.twoStepOn = twoStepOn;
+  Nexa.twoStepPanel = twoStepPanel;
+  Nexa.twoStepApp = withState(appSetup);
+  Nexa.twoStepPhone = withState(addPhone);
   // an owner or admin makes someone pick a new password: they're signed out everywhere now, and set one when they sign in
   async function newPassword(u, done) {
     if (!(await confirmBox(`Make ${u.name} set a new password?`, `${u.name} is signed out everywhere right away. The next time they sign in with their current password, Nexa asks them for a new one before anything else. Their AI agents keep working.`, 'Sign out and ask', true))) return;
     try { await api.post(`/api/users/${u.id}/new-password`); toast(`${u.name} is signed out and will set a new password`); done && done(); } catch (e) { fail(e); }
   }
   Nexa.newPassword = newPassword;
+  // A temporary password that's easy to read out: three short words and two digits, from the browser's own random numbers.
+  const TEMP_WORDS = ['maple', 'river', 'cedar', 'harbor', 'summit', 'meadow', 'granite', 'willow', 'beacon', 'falcon', 'canyon', 'orchard', 'lantern', 'glacier', 'prairie', 'timber', 'copper', 'island', 'thunder', 'velvet', 'pebble', 'comet', 'garden', 'anchor'];
+  function tempPassword() {
+    const n = crypto.getRandomValues(new Uint32Array(4));
+    const w = (i) => TEMP_WORDS[n[i] % TEMP_WORDS.length];
+    return `${w(0)}-${w(1)}-${w(2)}-${String(n[3] % 90 + 10)}`;
+  }
+  // An owner or admin resets someone's password, in one step: they're signed out everywhere now, and get back in
+  // with a link Nexa emails them or a temporary password the admin gives them. Either way they then pick their own.
+  async function resetPassword(u, done) {
+    let o;
+    try { o = await api.get(`/api/users/${u.id}/reset-password`); } catch (e) { fail(e); return; }
+    const first = String(o.name).split(' ')[0] || o.name;
+    const choice = (value, label, note, checked, disabled) => {
+      const r = h('input', { type: 'radio', name: 'reset-how', value, checked, disabled });
+      return { r, el: h('label', { class: 'check', style: { alignItems: 'flex-start', opacity: disabled ? 0.55 : 1, cursor: disabled ? 'default' : 'pointer' } }, r,
+        h('span', {}, h('b', {}, label), h('div', { class: 'muted small' }, note))) };
+    };
+    const emailNote = o.can_email ? `Nexa emails a link to ${o.email}. It works once, for 24 hours.`
+      : o.mail_inside ? `${first}’s email comes into Nexa, so they can’t read it while signed out.` : 'This workspace can’t send email yet.';
+    const byEmail = choice('email', 'Email them a link', emailNote, o.can_email, !o.can_email);
+    const byTemp = choice('temporary', 'Give them a temporary password', `You tell ${first} this password. They pick their own the first time they sign in.`, !o.can_email, false);
+    const temp = h('input', { class: 'input', value: tempPassword(), maxlength: 200, 'aria-label': 'Temporary password', spellcheck: 'false', autocomplete: 'off' });
+    const tempBox = h('div', { class: 'copy-box' }, temp, h('button', { class: 'btn', type: 'button', onclick: () => copyText(temp.value) }, icon('copy', 16), 'Copy'));
+    const sync = () => { tempBox.hidden = !byTemp.r.checked; };
+    byEmail.r.addEventListener('change', sync); byTemp.r.addEventListener('change', sync); sync();
+    modal({ title: `Reset ${o.name}’s password`, body: [
+      h('p', { style: { margin: 0 } }, `${first} is signed out everywhere right away and picks a new password before doing anything else.`),
+      byEmail.el, byTemp.el, tempBox,
+      o.two_step ? h('p', { class: 'muted small', style: { margin: 0 } }, `Two-step sign-in stays on. If ${first} lost their phone, also choose Turn off two-step sign-in.`) : null],
+    actions: [{ label: 'Cancel' }, { label: 'Reset password', kind: 'primary', submit: true, onClick: async () => {
+      const how = byTemp.r.checked ? 'temporary' : 'email';
+      let r;
+      try { r = await api.post(`/api/users/${u.id}/reset-password`, how === 'temporary' ? { how, password: temp.value } : { how }); } catch (e) { fail(e); return false; }
+      done && done();
+      if (how === 'temporary') { toast(`${first} is signed out. Give them the temporary password.`); return; }
+      if (r.sent) { toast(`Reset link sent to ${r.email}`); return; }
+      // the email didn't go out (for example the day's mail limit): the same link, to send another way
+      const link = location.origin + r.path;
+      setTimeout(() => modal({ title: 'Send the link yourself', body: [
+        h('p', { style: { margin: 0 } }, `The email didn’t go out. Copy this link and send it to ${first} another way. It works once, for ${r.expiresInHours} hours.`),
+        h('div', { class: 'copy-box' }, h('input', { class: 'input', readonly: true, value: link }), h('button', { class: 'btn', type: 'button', onclick: () => copyText(link) }, icon('copy', 16), 'Copy'))],
+      actions: [{ label: 'Done', kind: 'primary' }] }), 0);
+    } }] });
+  }
+  Nexa.resetPassword = resetPassword;
+  // an owner or admin fixes someone's name or job title (owners for anyone, admins for members and guests)
+  // first and last name in their own boxes; Nexa keeps them together as one name, as people typed it on signing up
+  const splitName = (n) => { const t = String(n || '').trim().split(/\s+/).filter(Boolean); return { first: t[0] || '', last: t.slice(1).join(' ') }; };
+  Nexa.splitName = splitName;
+  function editPerson(u, done) {
+    const was = splitName(u.name);
+    const first = h('input', { class: 'input', value: was.first, maxlength: 80, required: true, autocomplete: 'off' });
+    const last = h('input', { class: 'input', value: was.last, maxlength: 80, autocomplete: 'off' });
+    const title = h('input', { class: 'input', value: u.title || '', maxlength: 80, placeholder: 'Job title (optional)' });
+    modal({ title: `Change ${u.name}'s name`, body: [h('div', { style: { display: 'flex', gap: '10px', flexWrap: 'wrap' } },
+      h('label', { class: 'field', style: { flex: '1 1 140px' } }, 'First name', first), h('label', { class: 'field', style: { flex: '1 1 140px' } }, 'Last name', last)),
+      h('label', { class: 'field' }, 'Job title', title),
+      h('p', { class: 'muted small', style: { margin: 0 } }, 'Their email and sign-in stay the same, and so do their links. The new name shows across Nexa, and the change goes in the activity log.')],
+    actions: [{ label: 'Cancel' }, { label: 'Save', kind: 'primary', submit: true, onClick: async () => {
+      const n = [first.value.trim(), last.value.trim()].filter(Boolean).join(' ');
+      if (!first.value.trim()) { fail(new Error('Add a first name.')); return false; }
+      if (n.length > 80) { fail(new Error('That name is too long.')); return false; }
+      try { await api.patch('/api/users/' + u.id, { name: n, title: title.value.trim() }); toast(`Saved as ${n}`); done && done(); } catch (e) { fail(e); return false; }
+    } }] });
+  }
+  Nexa.editPerson = editPerson;
 
   // Asks for the password (or, for Google and Apple accounts, the email) before something that can't be undone.
   async function dangerBox({ title, text, okLabel, extra, run }) {
@@ -550,8 +653,7 @@
           ['owner', 'admin'].includes(u.role) ? h('section', { class: 'card' }, h('h3', {}, icon('people', 16), 'Bring your crew'),
             h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Anyone with your join link can make an account in seconds.'),
             h('a', { class: 'btn', href: '#/people' }, icon('link', 16), 'Get the join link')) : null)),
-      h('footer', { class: 'home-foot muted small' }, `Astute Nexa ${Nexa.state.version || ''} · Free software under AGPL-3.0`,
-        Nexa.state.sourceUrl ? [' · ', h('a', { href: Nexa.state.sourceUrl, target: '_blank', rel: 'noopener' }, 'Source code')] : null,
+      h('footer', { class: 'home-foot muted small' }, `Astute Nexa ${Nexa.state.version || ''}`,
         Nexa.state.cloud ? [' · ', h('a', { href: '/w/' }, 'Switch workspace'), ' · ', h('a', { href: '/cloud/privacy.html', target: '_blank', rel: 'noopener' }, 'Privacy'), ' · ', h('a', { href: '/cloud/terms.html', target: '_blank', rel: 'noopener' }, 'Terms')] : null));
     view.append(wrap);
 
@@ -671,13 +773,14 @@
     for (const u of r.users) {
       const roleSel = admin && u.id !== me.id ? h('select', { class: 'select', style: { width: '120px' } }, ['owner', 'admin', 'member', 'guest'].map((x) => h('option', { value: x, selected: u.role === x }, x[0].toUpperCase() + x.slice(1)))) : h('span', { class: 'pill' }, u.role);
       if (roleSel.tagName === 'SELECT') roleSel.addEventListener('change', async () => { if (await changePerson(u, { role: roleSel.value })) { u.role = roleSel.value; toast('Role updated'); } else roleSel.value = u.role; });
-      list.append(h('div', { class: 'person' }, avatar(u), h('div', { class: 'grow' }, h('b', {}, u.name, u.id === me.id ? ' (you)' : ''), Nexa.crews.tags(u.id), h('div', { class: 'muted small' }, [u.title, u.email].filter(Boolean).join(' · '), u.status === 'disabled' ? ' · disabled' : '')),
+      list.append(h('div', { class: 'person' }, avatar(u), h('div', { class: 'grow' }, h('b', { 'data-uid': u.id }, u.name, u.id === me.id ? ' (you)' : ''), Nexa.crews.tags(u.id), h('div', { class: 'muted small' }, [u.title, u.email].filter(Boolean).join(' · '), u.status === 'disabled' ? ' · disabled' : '')),
         u.id !== me.id ? h('button', { class: 'btn sm', onclick: () => Nexa.apps.huddle.dm(u.id) }, icon('huddle', 14), 'Message') : null,
+        u.id !== me.id && u.status !== 'disabled' ? h('button', { class: 'btn sm', title: `Start a Huddle call with ${u.name}`, onclick: () => Nexa.call.to(u.id, false) }, icon('phone', 14), 'Call') : null,
         Nexa.pro.personBadge ? Nexa.pro.personBadge(u) : null,
         roleSel,
         admin && u.id !== me.id ? h('button', { class: 'btn ghost icon sm', 'aria-label': 'More', onclick: (e) => menu(e.currentTarget, [
-          u.status !== 'disabled' && { label: 'Make a password reset link', icon: 'link', onClick: () => resetLink(u) },
-          u.status !== 'disabled' && (me.role === 'owner' || !['owner', 'admin'].includes(u.role)) && { label: 'Make them set a new password', icon: 'lock', onClick: () => newPassword(u, people) },
+          (me.role === 'owner' || !['owner', 'admin'].includes(u.role)) && { label: 'Change name or title', icon: 'edit', onClick: () => editPerson(u, people) },
+          u.status !== 'disabled' && (me.role === 'owner' || !['owner', 'admin'].includes(u.role)) && { label: 'Reset password', icon: 'lock', onClick: () => resetPassword(u, people) },
           u.two_step && (me.role === 'owner' || !['owner', 'admin'].includes(u.role)) && { label: 'Turn off two-step sign-in', icon: 'lock', onClick: () => twoStepReset(u, people) },
           { label: u.status === 'disabled' ? 'Turn account back on' : 'Turn off account', danger: u.status !== 'disabled', onClick: async () => {
             if (await changePerson(u, { status: u.status === 'disabled' ? 'active' : 'disabled' })) people();

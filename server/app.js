@@ -1,7 +1,7 @@
 'use strict';
 const PKG = require('../package.json');
-// AGPL-3.0 section 13: people who use Nexa over a network must be offered its source code.
-const SOURCE_URL = process.env.NEXA_SOURCE_URL || String((PKG.repository && (PKG.repository.url || PKG.repository)) || '').replace(/^git\+/, '').replace(/\.git$/, '') || null;
+// Link to the source, shown only where NEXA_SOURCE_URL is set.
+const SOURCE_URL = process.env.NEXA_SOURCE_URL || null;
 const path = require('node:path');
 const http = require('node:http');
 const express = require('express');
@@ -28,6 +28,7 @@ const { attachProposals } = require('./proposals');
 const { attachCallNotes } = require('./callnotes');
 const { attachCrews } = require('./crews');
 const { serveAddon } = require('./addon');
+const { createAssets } = require('./assets');
 const NexaHome = require('../shared/home');
 
 const KINDS = ['doc', 'sheet', 'deck', 'folder', 'upload'];
@@ -64,7 +65,7 @@ function createServer(opts = {}) {
   // ---------- security headers ----------
   app.use((req, res, next) => {
     res.setHeader('Content-Security-Policy', [
-      "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
+      "default-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https:", "media-src 'self' blob:", "connect-src 'self' ws: wss:",
       "font-src 'self' data:", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'", "object-src 'none'",
     ].join('; '));
@@ -127,7 +128,7 @@ function createServer(opts = {}) {
   const userCount = () => one('SELECT COUNT(*) AS n FROM users').n;
   const workspaceName = () => (one("SELECT v FROM meta WHERE k = 'workspace'") || {}).v || 'Astute Nexa';
   const photoV = (uid) => (one('SELECT v FROM user_photos WHERE user_id = ?', uid) || {}).v || null;
-  const publicUser = (u) => u && ({ id: u.id, email: u.email, name: u.name, role: u.role, title: u.title || '', photo_v: photoV(u.id) });
+  const publicUser = (u) => u && ({ id: u.id, email: u.email, name: u.name, role: u.role, title: u.title || '', photo_v: photoV(u.id), animal: u.animal || '' });
 
   const appsOffFor = (u) => { try { const a = hooks.appsOff(u); return Array.isArray(a) ? a.filter((x) => typeof x === 'string') : []; } catch { return []; } };
 
@@ -208,7 +209,12 @@ function createServer(opts = {}) {
   app.get('/api/me', auth.requireUser, (req, res) => res.json({ user: publicUser(req.user), workspace: workspaceName(),
     hasPassword: one('SELECT pass_hash FROM users WHERE id = ?', req.user.id).pass_hash !== A.SSO_ONLY }));
   app.patch('/api/me', auth.requireUser, wrap(async (req, res) => {
-    const { name, title, currentPassword, newPassword } = req.body || {};
+    const { name, title, animal, currentPassword, newPassword } = req.body || {};
+    // the spirit animal: one of shared/stickers.js's animals, or '' for none
+    if (animal !== undefined) {
+      if (animal !== '' && animal !== null && !require('../shared/stickers').isAnimal(animal)) throw bad('Pick your spirit animal from the list.');
+      run('UPDATE users SET animal = ? WHERE id = ?', animal || '', req.user.id);
+    }
     if (name !== undefined) { if (!String(name).trim()) throw bad('Name cannot be empty.'); run('UPDATE users SET name = ? WHERE id = ?', plainText(name, 80).trim(), req.user.id); }
     if (title !== undefined) run('UPDATE users SET title = ? WHERE id = ?', plainText(title, 80), req.user.id);
     if (newPassword !== undefined) {
@@ -300,6 +306,7 @@ function createServer(opts = {}) {
     const { role, status, name, title } = req.body || {};
     const owners = one("SELECT COUNT(*) AS n FROM users WHERE role = 'owner' AND status = 'active'").n;
     if (target.role === 'owner' && req.user.role !== 'owner') throw new HttpError(403, 'Only an owner can change another owner.');
+    if ((name !== undefined || title !== undefined) && target.role === 'admin' && target.id !== req.user.id && req.user.role !== 'owner') throw new HttpError(403, 'Only an owner can change an admin\'s name or title.');
     // An add-on that bills per person can ask for a confirm first when the change adds someone (a guest made a member,
     // or an account turned back on). The screens show it and send confirm_seat; anything else gets the numbers back.
     const allowed = (role === undefined || (A.ROLES.includes(role) && (!['owner', 'admin'].includes(role) || req.user.role === 'owner')))
@@ -313,7 +320,8 @@ function createServer(opts = {}) {
       run('UPDATE users SET role = ? WHERE id = ?', role, target.id);
     }
     // an admin can fix someone's name or job title (an owner's only by an owner, checked above)
-    if (name !== undefined) { const n = plainText(String(name), 80).trim(); if (!n) throw bad('Name cannot be empty.'); run('UPDATE users SET name = ? WHERE id = ?', n, target.id); }
+    let renamed = null;
+    if (name !== undefined) { const n = plainText(String(name), 80).trim(); if (!n) throw bad('Name cannot be empty.'); if (n !== target.name) renamed = { from: target.name, to: n }; run('UPDATE users SET name = ? WHERE id = ?', n, target.id); }
     if (title !== undefined) run('UPDATE users SET title = ? WHERE id = ?', plainText(String(title), 80).trim(), target.id);
     if (status !== undefined) {
       if (!['active', 'disabled'].includes(status)) throw bad('Unknown status.');
@@ -322,7 +330,9 @@ function createServer(opts = {}) {
       run('UPDATE users SET status = ? WHERE id = ?', status, target.id);
       if (status === 'disabled') { auth.destroyUserSessions(target.id); huddle.kick(target.id); }
     }
-    audit(req, 'user.updated', target.id, { role, status, ...(name !== undefined ? { name: true } : {}), ...(title !== undefined ? { title: true } : {}) });
+    audit(req, 'user.updated', target.id, { role, status, ...(name !== undefined ? { name: true } : {}), ...(renamed ? { renamed } : {}), ...(title !== undefined ? { title: true } : {}) });
+    // the add-on carries a new name to the person's other records (their HR record, Circle profile, contact card)
+    if (renamed && hooks.renamed) { try { hooks.renamed({ userId: target.id, email: target.email, ...renamed }); } catch (e) { if (!opts.quiet) console.error('The add-on could not carry a new name:', e.message); } }
     res.json({ ok: true });
   });
 
@@ -339,6 +349,14 @@ function createServer(opts = {}) {
     return all(`SELECT a.*, u.name AS user_name, CASE WHEN json_valid(a.detail) THEN json_extract(a.detail, '$.agent_name') END AS agent_name FROM audit a LEFT JOIN users u ON u.id = a.user_id
       WHERE ${where.join(' AND ')} ORDER BY a.at DESC LIMIT ${limit}`, ...args);
   }
+  // Everyone sees their own lines of the activity log (their sign-ins, failed ones included, and what they and their
+  // AI agents changed), and nobody else's. The whole log stays with owners and admins.
+  app.get('/api/me/activity', auth.requireUser, (req, res) => {
+    const before = +req.query.before || Date.now() + 1;
+    const events = all(`SELECT a.at, a.action, a.target, a.ip, CASE WHEN json_valid(a.detail) THEN json_extract(a.detail, '$.agent_name') END AS agent_name
+      FROM audit a WHERE a.user_id = ? AND a.at < ? ORDER BY a.at DESC LIMIT 200`, req.user.id, before);
+    res.json({ events });
+  });
   app.get('/api/audit', auth.requireRole('admin'), (req, res) => {
     if (!plan.isPro() && (req.query.q || req.query.user || req.query.from || req.query.to)) throw needsPro(HttpError, 'Searching the activity log');
     res.json({ events: auditQuery(req.query, 200), searchable: plan.isPro() });
@@ -1010,13 +1028,30 @@ function createServer(opts = {}) {
   const ssoWaitsOnTwoStep = (cookie) => String(cookie || '').startsWith(auth.COOKIE + '_2s=');
 
   // ---------- static ----------
-  serveAddon(app, express, addon);
+  // The app page names each script and style with a fingerprint of its contents (server/assets.js): the browser keeps
+  // those for a year, and the page itself is checked every time (a quick 304), so an update still reaches phones at once.
+  const publicDir = path.join(__dirname, '..', 'public');
+  const assets = createAssets({ pageFile: path.join(publicDir, 'index.html'),
+    roots: { '/js/': path.join(publicDir, 'js'), '/css/': path.join(publicDir, 'css'), '/shared/': path.join(__dirname, '..', 'shared'), '/addon/': addon && addon.publicDir } });
+  app.get(['/', '/index.html'], (req, res) => assets.serve(req, res));
+  serveAddon(app, express, addon, { cacheFor: assets.cacheFor });
   app.get('/shared/:file', (req, res, next) => {
     if (!/^[a-z]+\.js$/.test(req.params.file)) return next();
-    res.sendFile(path.join(__dirname, '..', 'shared', req.params.file));
+    res.sendFile(path.join(__dirname, '..', 'shared', req.params.file), { headers: { 'Cache-Control': assets.cacheFor(req) } });
   });
-  // revalidate every time (a quick 304 when nothing changed), so an update reaches phones at once instead of up to an hour later
-  app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html', maxAge: 0 }));
+  // Call backgrounds (shared/callbg.js): MediaPipe's on-device segmenter, served from here so nothing goes to another
+  // site. Only these three files, from the installed package; the model itself is in public/vendor/mediapipe.
+  const mediapipeDir = path.join(__dirname, '..', 'node_modules', '@mediapipe', 'tasks-vision');
+  const MEDIAPIPE = { 'vision_bundle.mjs': 'vision_bundle.mjs', 'wasm/vision_wasm_internal.js': 'wasm/vision_wasm_internal.js', 'wasm/vision_wasm_internal.wasm': 'wasm/vision_wasm_internal.wasm' };
+  app.get(['/vendor/mediapipe/:file', '/vendor/mediapipe/wasm/:file'], (req, res, next) => {
+    const rel = req.path.slice('/vendor/mediapipe/'.length);
+    if (!MEDIAPIPE[rel]) return next();
+    res.sendFile(path.join(mediapipeDir, MEDIAPIPE[rel]), { headers: { 'Cache-Control': 'public, max-age=86400' } });
+  });
+  // everything else is checked every time; fonts and icons, which seldom change, are kept for a day
+  app.use(express.static(publicDir, { index: false, setHeaders: (res, file) => {
+    res.setHeader('Cache-Control', /[\\/](fonts|icons)[\\/]/.test(file) ? 'public, max-age=86400' : assets.cacheFor(res.req));
+  } }));
 
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
   // eslint-disable-next-line no-unused-vars

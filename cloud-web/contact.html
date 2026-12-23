@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Contact · Astute Nexa</title>
+<meta name="theme-color" content="#6D4BFF">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/nexa.css">
+<style>
+  body { overflow: auto; }
+  main { max-width: 560px; margin: 0 auto; padding: 32px 20px 64px; line-height: 1.6; }
+  h1 { font-size: 28px; margin: 18px 0 4px; }
+  form { display: flex; flex-direction: column; gap: 12px; margin-top: 18px; }
+  textarea.input { min-height: 140px; resize: vertical; font: inherit; }
+  .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  [hidden] { display: none !important; }
+  /* 16px text in fields so a phone doesn't zoom in when one is tapped */
+  @media (max-width: 600px) { .input { font-size: 16px; } }
+</style>
+</head>
+<body>
+<main>
+<a href="/cloud/" class="row" style="gap:10px;text-decoration:none;color:inherit"><img src="/icons/icon.svg" width="32" height="32" alt=""><b>Astute Nexa</b></a>
+<h1>Contact us</h1>
+<p class="muted" style="margin:0">Questions about plans, partnerships or your workspace? Send a note and we reply by email. You can also write to <a href="mailto:nick@astutenexa.pro">nick@astutenexa.pro</a> <button class="btn ghost sm" type="button" id="copy">Copy address</button></p>
+<form id="contact-form">
+  <label class="field">Your name <input class="input" name="name" required maxlength="100" autocomplete="name"></label>
+  <label class="field">Your email <input class="input" name="email" type="email" required maxlength="254" autocomplete="email"></label>
+  <label class="field">Message <textarea class="input" name="message" required maxlength="5000"></textarea></label>
+  <label class="hp" aria-hidden="true">Website <input name="website" tabindex="-1" autocomplete="off"></label>
+  <p class="small bad" id="contact-err" role="alert"></p>
+  <button class="btn primary big" type="submit">Send message</button>
+</form>
+<p class="ok" id="contact-ok" role="status" hidden>Thanks, your message is on its way. We’ll reply to the email you gave.</p>
+<p class="auth-foot"><a href="/cloud/">Back to Astute Nexa</a> · <a href="/cloud/privacy.html">Privacy</a> · <a href="/cloud/terms.html">Terms</a></p>
+</main>
+<script src="/cloud/contact.js"></script>
+</body>
+</html>

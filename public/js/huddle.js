@@ -18,6 +18,8 @@
       last = re.lastIndex;
     }
     if (last < text.length) out.push(text.slice(last));
+    // spirit animal faces in the plain parts
+    if (Nexa.withStickers) return out.flatMap((p) => (typeof p === 'string' ? Nexa.withStickers(p) : [p]));
     return out;
   }
   const chanLabel = (c) => (c.kind === 'dm' ? (c.people && c.people.length ? c.people.map((p) => p.name).join(', ') : 'Just you') : c.name);
@@ -151,7 +153,7 @@
     const el = h('div', { class: 'msg' + (cont ? ' cont' : ''), 'data-mid': m.id },
       avatar(u),
       h('div', { class: 'grow', style: { minWidth: 0 } },
-        cont ? null : h('div', {}, h('span', { class: 'who' }, u.name), u.id !== 'nexa' ? Nexa.crews.tags(u.id) : null, h('span', { class: 'time' }, fmtTime(m.created_at)), m.edited_at ? h('span', { class: 'time' }, '(edited)') : null),
+        cont ? null : h('div', {}, h('span', { class: 'who', 'data-uid': u.id !== 'nexa' && !u.agent ? u.id : null }, u.name), u.id !== 'nexa' ? Nexa.crews.tags(u.id) : null, h('span', { class: 'time' }, fmtTime(m.created_at)), m.edited_at ? h('span', { class: 'time' }, '(edited)') : null),
         m.deleted ? h('div', { class: 'body muted' }, 'This message was deleted.') : h('div', { class: 'body' }, linkify(m.body)),
         m.file ? h('a', { class: 'file-chip', href: fileRoute(m.file), target: m.file.kind === 'upload' ? '_blank' : null }, fileIcon(m.file), h('div', {}, h('b', {}, m.file.title), h('div', { class: 'muted small' }, m.file.kind === 'upload' ? Nexa.fmtSize(m.file.size) : Nexa.appById(Nexa.KIND_APP[m.file.kind]).name))) : null,
         reacts,
@@ -205,7 +207,7 @@
           { label: 'Pick from Vault', icon: 'vault', onClick: async () => { const f = await Nexa.pickVaultFile(); if (f) setAttach(f); } },
         ]);
       } }, icon('clip', 16)),
-      h('button', { class: 'btn ghost icon sm', title: 'Emoji', onclick: (e) => menu(e.currentTarget, EMOJI.map((em) => ({ label: em, onClick: () => { ta.value += em; ta.focus(); } }))) }, icon('smile', 16)),
+      h('button', { class: 'btn ghost icon sm', title: 'Emoji', onclick: (e) => Nexa.emojiPicker(e.currentTarget, (em) => { ta.value += em; ta.focus(); grow(); }) }, icon('smile', 16)),
       // Pro: Nexa AI drafts a message or a reply from the conversation on screen; it fills the box and the person sends it
       Nexa.pro.aiButton(ta, { tasks: ['reply', 'write', 'rewrite'], context: () => chatText(parentId ? S.threadList : S.list) }),
       h('span', { class: 'grow muted small' }, 'Enter to send, Shift+Enter for a new line'),
@@ -236,6 +238,7 @@
       c.kind !== 'dm' && member && !c.crew_id && { label: 'Add people', icon: 'plus', onClick: () => addPeople(c) },
       c.crew_id && { label: 'Who is in this crew', icon: 'people', onClick: () => Nexa.router.go('#/people') },
       c.kind !== 'dm' && ['owner', 'admin'].includes(me.role) && { label: 'Edit topic', icon: 'edit', onClick: async () => { const t = await Nexa.promptBox('Channel topic', 'Topic', c.topic || ''); if (t !== null) { await api.patch('/api/channels/' + c.id, { topic: t }).catch(fail); openChannel(c.id); } } },
+      { label: 'Microphone, camera and speaker', icon: 'settings', onClick: () => Nexa.call.devices() },
       { label: 'Plan a meeting here', icon: 'cadence', onClick: () => { Nexa.router.go('#/cadence'); setTimeout(() => Nexa.apps.cadence.newEvent({ title: c.kind === 'dm' ? 'Catch up' : `#${c.name} sync`, huddle: true }), 300); } },
       c.kind !== 'dm' && member && c.name !== 'general' && !c.crew_id && '-',
       c.kind !== 'dm' && member && c.name !== 'general' && !c.crew_id && { label: 'Leave channel', icon: 'logout', danger: true, onClick: async () => { await api.post(`/api/channels/${c.id}/leave`).catch(fail); Nexa.router.go('#/huddle'); } },
@@ -243,7 +246,7 @@
   }
   async function members(c) {
     const r = await api.get(`/api/channels/${c.id}/members`);
-    modal({ title: `Members of #${c.name}`, body: r.members.map((u) => h('div', { class: 'person' }, avatar(u), h('div', { class: 'grow' }, h('b', {}, u.name), h('div', { class: 'muted small' }, u.title || u.role)))), actions: [{ label: 'Close' }] });
+    modal({ title: `Members of #${c.name}`, body: r.members.map((u) => h('div', { class: 'person' }, avatar(u), h('div', { class: 'grow' }, h('b', { 'data-uid': u.id }, u.name), h('div', { class: 'muted small' }, u.title || u.role)))), actions: [{ label: 'Close' }] });
   }
   function peoplePicker(exclude = []) {
     const box = h('div', { style: { maxHeight: '320px', overflow: 'auto' } });
@@ -307,15 +310,30 @@
   // microphone still won't start, you join listening only instead of not at all.
   const CM = window.NexaCallMedia;
   const CC = window.NexaCallChat;
+  const BG = window.NexaCallBg; // call backgrounds: blur or a photo behind you (shared/callbg.js)
   async function getMedia(video) {
     if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       toast('Calls only work on a secure https address. Open Nexa from its https link and try again.', 'bad');
       return null;
     }
-    const r = await CM.acquire(navigator.mediaDevices, { video: !!video });
+    const d = devPrefs();
+    const r = await CM.acquire(navigator.mediaDevices, { video: !!video, micId: d.mic, camId: d.cam });
     if (r.notice) toast(r.notice, r.audio ? undefined : 'bad');
     return { stream: new MediaStream([r.audio, r.video].filter(Boolean)), video: !!r.video };
   }
+
+  // The microphone, camera and speaker you picked, kept on this device for your next call.
+  const DEV_KEY = 'nexa.callDevices';
+  function devPrefs() { try { return JSON.parse(localStorage.getItem(DEV_KEY) || '{}') || {}; } catch { return {}; } }
+  function saveDev(k, v) {
+    const d = devPrefs();
+    if (v) d[k] = v; else delete d[k];
+    try { localStorage.setItem(DEV_KEY, JSON.stringify(d)); } catch { /* private browsing: the pick lasts for this call */ }
+  }
+  const deviceOf = (t) => { try { return (t && t.getSettings && t.getSettings().deviceId) || null; } catch { return null; } };
+  const deviceFail = (what, kind) => (kind === 'blocked' ? `${what} access is blocked. Allow it for this site in your browser settings.`
+    : kind === 'busy' ? `That ${what.toLowerCase()} is in use by another app. Close the other app and try again.`
+      : kind === 'missing' ? `That ${what.toLowerCase()} isn't plugged in any more.` : `Nexa could not use that ${what.toLowerCase()}.`);
 
   // Older Safari and some browsers need the offer or answer made explicitly.
   async function setLocal(pc) {
@@ -331,9 +349,33 @@
   Nexa.call = {
     /** The channel of the call you are in now, or null. */
     current() { return C && C.el && C.el.isConnected ? C.cid : null; },
+    /** Call one person: their direct conversation's call starts, and it rings for them. */
+    async to(userId, video) {
+      const u = Nexa.userById(userId);
+      let r;
+      try { r = await api.post('/api/dm', { user_ids: [userId] }); } catch (e) { return fail(e); }
+      return this.start(r.channel.id, u ? u.name : 'Call', !!video);
+    },
+    /** The call you are in now ({ channel_id, muted, video, docked }), or null. */
+    info() { return this.current() ? { channel_id: C.cid, muted: !!C.muted, video: !!C.video, docked: !!C.dock } : null; },
+    // Other parts of Nexa (the remote help window) follow the call through this event.
+    changed() { document.dispatchEvent(new CustomEvent('nexa:call', { detail: this.info() })); },
+    /**
+     * Show the call inside another part of the page, such as a column beside a remote screen, so it
+     * covers nothing. null puts it back on its own.
+     */
+    dock(target) {
+      if (!C || !C.el) return false;
+      C.dock = target || null;
+      if (target) { this.mini(false); C.el.classList.add('docked'); target.append(C.el); }
+      else { C.el.classList.remove('docked'); document.body.append(C.el); }
+      for (const v of C.el.querySelectorAll('video')) v.play().catch(() => {});
+      this.changed();
+      return true;
+    },
     async start(cid, label, video) {
       if (Nexa.state.onlineCalls) return this.online();
-      if (C && C.cid === cid && C.el && C.el.isConnected) { C.el.classList.remove('mini'); return; }
+      if (C && C.cid === cid && C.el && C.el.isConnected) { this.mini(false); return; }
       if (C) await this.leave();
       if (this.starting) return;
       this.starting = true;
@@ -341,17 +383,22 @@
       try { [media, ice] = await Promise.all([getMedia(video), loadIce()]); } finally { this.starting = false; }
       if (!media) return;
       const { stream } = media; video = media.video;
-      C = { cid, label, stream, ice, peers: new Map(), guests: new Set(), muted: false, video: !!video, screen: null, offs: [] };
+      C = { cid, label, stream, ice, peers: new Map(), guests: new Set(), muted: false, video: !!video, screen: null, offs: [], spk: CM.canPickSpeaker() && devPrefs().spk ? devPrefs().spk : undefined };
       const grid = h('div', { class: 'call-grid' });
       const btn = (ic, title, fn, cls = '') => h('button', { class: 'btn ' + cls, title, 'aria-label': title, onclick: fn }, icon(ic, 18));
-      const micB = btn('mic', 'Mute', () => this.toggleMic()), camB = btn('video', 'Camera', () => this.toggleCam()), shareB = btn('screen', 'Share screen', () => this.toggleScreen());
+      const micB = btn('mic', 'Mute', () => this.toggleMic()), camB = btn('video', 'Camera', () => this.toggleCam()), shareB = h('button', { class: 'btn share-screen', title: 'Share your screen, a window or a tab with everyone in the call', 'aria-label': 'Share screen', 'aria-pressed': 'false', onclick: () => this.toggleScreen() }, icon('screen', 18), C.shareL = h('span', {}, 'Share screen'));
+      // phones and some browsers can't share a screen: say so instead of hiding the button
+      const canShare = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+      if (!canShare) { shareB.classList.add('off'); shareB.title = 'Sharing your screen works from Nexa in a computer browser'; }
       C.el = h('div', { class: 'call' }, h('div', { class: 'row', style: { color: '#fff', padding: '10px 16px' } }, h('b', {}, label), h('span', { class: 'muted small', 'data-count': '' }), h('span', { class: 'grow' }),
-        h('button', { class: 'btn ghost sm', style: { color: '#fff' }, onclick: () => C.el.classList.toggle('mini') }, 'Minimize')), grid,
-        h('div', { class: 'call-bar' }, micB, camB, navigator.mediaDevices.getDisplayMedia ? shareB : null, btn('hand', 'Raise hand', () => { C.hand = !C.hand; this.state(); toast(C.hand ? 'Hand raised' : 'Hand lowered'); }),
+        C.minB = h('button', { class: 'btn ghost sm call-min', style: { color: '#fff' }, title: 'Make the call small, in the corner', onclick: () => this.mini(!C.el.classList.contains('mini')) }, 'Minimize')), grid,
+        h('div', { class: 'call-bar' }, micB, camB, shareB, btn('settings', 'Microphone, camera and speaker', () => this.devices()),
+          BG && BG.supported() ? (C.bgB = h('button', { class: 'btn bg-btn', title: 'Blur your background or put a photo behind you', 'aria-label': 'Background', onclick: () => this.backgrounds() }, icon('image', 18), 'Background')) : null,
+          btn('hand', 'Raise hand', () => { C.hand = !C.hand; this.state(); toast(C.hand ? 'Hand raised' : 'Hand lowered'); }),
           window.MediaRecorder && navigator.mediaDevices.getDisplayMedia ? (C.recB = h('button', { class: 'btn', title: Nexa.pro.isPro() ? 'Record this call' : 'Recording calls is part of Pro', 'aria-label': 'Record', onclick: () => this.toggleRecord() }, icon('play', 18), 'Record')) : null,
           (C.notesB = h('button', { class: 'btn', title: 'Take call notes', 'aria-label': 'Call notes', onclick: () => this.toggleNotes() }, icon('edit', 18), 'Notes')),
-          (C.chatB = h('button', { class: 'btn chat-btn', title: 'Chat with everyone in this call', 'aria-label': 'Chat', 'aria-expanded': 'false', onclick: () => { C.el.classList.remove('mini'); C.chat.toggle(); } }, icon('chat', 18), 'Chat', C.chatN = h('span', { class: 'chat-n', hidden: true }))),
-          h('button', { class: 'btn invite', title: 'Email an invite to this call', onclick: () => this.invite(cid) }, icon('share', 18), 'Share'), h('button', { class: 'btn leave', onclick: () => this.leave() }, icon('phone', 18), 'Leave')));
+          (C.chatB = h('button', { class: 'btn chat-btn', title: 'Chat with everyone in this call', 'aria-label': 'Chat', 'aria-expanded': 'false', onclick: () => { this.mini(false); C.chat.toggle(); } }, icon('chat', 18), 'Chat', C.chatN = h('span', { class: 'chat-n', hidden: true }))),
+          h('button', { class: 'btn invite', title: 'Email an invite to this call', 'aria-label': 'Invite', onclick: () => this.invite(cid) }, icon('share', 18), 'Invite'), h('button', { class: 'btn leave', title: 'End the call for you', 'aria-label': 'End call', onclick: () => this.leave() }, icon('hangup', 18), 'End call')));
       C.el.querySelector('.row').insertBefore(C.clockEl = h('span', { class: 'muted small', style: { marginLeft: '8px' } }), C.el.querySelector('.row .grow'));
       C.el.querySelector('.row').insertBefore(C.recEl = h('span', { class: 'pill', hidden: true, style: { marginLeft: '8px', background: '#e5484d', color: '#fff' } }), C.el.querySelector('.row .grow'));
       C.notesBar = h('div', { class: 'notes-bar', hidden: true, role: 'status' });
@@ -398,8 +445,218 @@
         Nexa.rt.on('disconnected', () => { if (!C) return; C.live = false; const c = C.el.querySelector('[data-count]'); if (c) c.textContent = ' · reconnecting…'; }),
         Nexa.rt.on('connected', () => { if (C) { Nexa.rt.send({ t: 'call.join', channel_id: cid }); this.state(); } }),
       );
+      for (const t of stream.getTracks()) this.watchTrack(t);
+      if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+        const onDev = () => this.devicesChanged();
+        navigator.mediaDevices.addEventListener('devicechange', onDev);
+        C.offs.push(() => navigator.mediaDevices.removeEventListener('devicechange', onDev));
+      }
       Nexa.rt.send({ t: 'call.join', channel_id: cid });
       if (C.ac && C.ac.state === 'suspended') C.ac.resume().catch(() => {});
+      this.changed();
+      // the background you picked last time comes back on its own, once the call has started
+      if (BG && BG.saved() !== 'none') this.setBackground(BG.saved(), true);
+    },
+    /** Make the call small in the corner (true) or fill the window again (false). Every button stays in both. */
+    mini(on) {
+      if (!C || !C.el) return;
+      C.el.classList.toggle('mini', !!on);
+      if (C.minB) { C.minB.textContent = on ? 'Maximize' : 'Minimize'; C.minB.title = on ? 'Make the call fill the window' : 'Make the call small, in the corner'; }
+    },
+    /** The camera underneath the track the call sends (the same track when no background is on). */
+    rawOf(t) { return C && C.fx && t && C.fx.track === t ? C.fx.raw : t; },
+    /**
+     * Blur the room behind you, put a photo there, or turn it off ('none'). Kept on this device for your next
+     * call. With the camera off, it is used when the camera turns on.
+     */
+    async setBackground(id, quiet) {
+      if (!BG) return false;
+      BG.save(id);
+      if (!C) return true;
+      const c = C, cur = c.stream.getVideoTracks()[0];
+      if (!cur) return true;
+      const raw = this.rawOf(cur);
+      let fx = null;
+      try { fx = await BG.wrap(raw, id); } catch (err) { console.warn('call background', err); }
+      if (C !== c || c.stream.getVideoTracks()[0] !== cur) { if (fx && fx.track !== raw) fx.stop(); return false; }
+      if (!fx) fx = { track: raw, raw, choice: 'none', stop() {} };
+      if (fx.choice !== id && !quiet) toast('Backgrounds don\'t work in this browser, so your camera shows as it is.', 'bad');
+      const prev = c.fx;
+      if (fx.track !== cur) {
+        c.stream.removeTrack(cur);
+        c.stream.addTrack(fx.track);
+        // while you share your screen, the others keep seeing the screen; the new picture comes back after
+        if (!c.screen) for (const p of c.peers.values()) {
+          const snd = p.pc.getSenders().find((x) => x.track === cur);
+          (snd ? snd.replaceTrack(fx.track) : CM.attachTrack(p.pc, fx.track, c.stream)).catch((err) => console.warn('call background', err));
+        }
+      }
+      c.fx = fx.track === raw ? null : fx;
+      if (prev && prev !== fx) prev.stop(); // stops the old picture only; the camera keeps running
+      if (!c.screen) this.tile('me', 'You', c.stream, true);
+      return fx.choice === id || id === 'none';
+    },
+    /** Pick a background: none, blur, or one of a few photos. The change shows at once. */
+    backgrounds() {
+      if (!BG) return;
+      const body = h('div', { class: 'bg-pick', role: 'radiogroup', 'aria-label': 'Background' });
+      const draw = () => {
+        const cur = BG.saved();
+        clear(body).append(...BG.CHOICES.map((ch) => h('button', {
+          type: 'button', class: 'bg-choice' + (ch.id === cur ? ' on' : ''), role: 'radio', 'aria-checked': String(ch.id === cur), 'data-bg': ch.id,
+          onclick: async () => {
+            BG.save(ch.id); draw();
+            if (C && !C.stream.getVideoTracks().length) toast('Your camera is off. The background shows when you turn it on.');
+            const ok = await this.setBackground(ch.id);
+            if (!ok && ch.id !== 'none') { BG.save('none'); draw(); }
+          },
+        }, h('span', { class: 'bg-thumb', style: ch.image ? { backgroundImage: `url("${ch.image}")` } : null }, ch.id === 'none' ? icon('close', 22) : ch.id === 'blur' ? icon('sparkle', 22) : null), h('span', {}, ch.label))));
+      };
+      draw();
+      return modal({ title: 'Background', body: h('div', {}, body, h('p', { class: 'muted small', style: { margin: '10px 0 0' } }, 'Only the people in the call see it. Nexa finds you in the picture on this computer, so your video never goes anywhere else.')), actions: [{ label: 'Done', kind: 'primary' }] });
+    },
+    // A headset unplugged in the middle of a call: carry on with the computer's own microphone or camera.
+    watchTrack(t) {
+      if (!t || t._watched) return;
+      t._watched = true;
+      t.addEventListener('ended', () => {
+        if (!C || !(C.stream.getTracks().includes(t) || (C.fx && C.fx.raw === t && C.stream.getTracks().includes(C.fx.track)))) return;
+        if (t.kind === 'audio') this.switchMic(null, true).then((ok) => ok && toast('Your microphone went away, so the call moved to your default one.'));
+        else this.switchCam(null, true).then((ok) => ok && toast('Your camera went away, so the call moved to your default one.'));
+      });
+    },
+    async devicesChanged() {
+      if (!C) return;
+      // the device you picked came back (a headset plugged in again): use it
+      const d = devPrefs(), md = navigator.mediaDevices;
+      const [mics, cams] = await Promise.all([CM.microphones(md), CM.cameras(md)]);
+      const mic = C.stream.getAudioTracks()[0], cam = this.rawOf(C.stream.getVideoTracks()[0]);
+      if (d.mic && deviceOf(mic) !== d.mic && mics.some((x) => x.id === d.mic)) this.switchMic(d.mic, true);
+      if (d.cam && cam && deviceOf(cam) !== d.cam && cams.some((x) => x.id === d.cam)) this.switchCam(d.cam, true);
+      if (C && C.devBox) C.devBox();
+    },
+    /** Use another microphone in the call you are in. null means the default one. */
+    async switchMic(id, quiet) {
+      if (!C) return false;
+      const c = C, old = c.stream.getAudioTracks()[0];
+      const r = await CM.getTrack(navigator.mediaDevices, 'audio', CM.audioConstraints(id));
+      if (!r.track) { if (!quiet) toast(deviceFail('Microphone', r.kind), 'bad'); return false; }
+      if (C !== c) { r.track.stop(); return false; }
+      const t = r.track;
+      t.enabled = !c.muted;
+      if (old) c.stream.removeTrack(old);
+      c.stream.addTrack(t);
+      for (const p of c.peers.values()) {
+        const snd = old && p.pc.getSenders().find((x) => x.track === old);
+        (snd ? snd.replaceTrack(t) : CM.attachTrack(p.pc, t, c.stream)).catch((err) => console.warn('call mic', err));
+      }
+      if (old) old.stop();
+      this.watchTrack(t);
+      const me = c.grid.querySelector('[data-peer="me"]');
+      if (me) { me._meter = null; this.speaking(me, new MediaStream([t])); }
+      if (c.recMix) c.recMix(c.stream);
+      if (c.sr) { const sr = c.sr; c.sr = null; try { sr.stop(); } catch { /* stopped */ } this.captions(); }
+      return true;
+    },
+    /** Use another camera in the call you are in. null means the default one. */
+    async switchCam(id, quiet) {
+      if (!C) return false;
+      const c = C, old = c.stream.getVideoTracks()[0];
+      if (!old) return false; // the camera is off: the one you picked turns on when you press Camera
+      const r = await CM.getTrack(navigator.mediaDevices, 'video', CM.videoConstraints(id));
+      if (!r.track) { if (!quiet) toast(deviceFail('Camera', r.kind), 'bad'); return false; }
+      if (C !== c) { r.track.stop(); return false; }
+      const t = r.track;
+      t.enabled = c.video;
+      const prevFx = c.fx; c.fx = null; // a background on the old camera: the new camera gets it again below
+      c.stream.removeTrack(old);
+      c.stream.addTrack(t);
+      // while you share your screen, the others keep seeing the screen; the new camera comes back after
+      if (!c.screen) for (const p of c.peers.values()) {
+        const snd = p.pc.getSenders().find((x) => x.track === old);
+        (snd ? snd.replaceTrack(t) : CM.attachTrack(p.pc, t, c.stream)).catch((err) => console.warn('call camera', err));
+      }
+      old.stop();
+      if (prevFx) { prevFx.stop(); prevFx.raw.stop(); }
+      this.watchTrack(t);
+      if (!c.screen) this.tile('me', 'You', c.stream, true);
+      if (BG && BG.saved() !== 'none') this.setBackground(BG.saved(), true);
+      return true;
+    },
+    /** Play everyone else's sound through another speaker, where the browser allows it. */
+    async setSpeaker(id) {
+      if (!C || !CM.canPickSpeaker()) return;
+      C.spk = id || '';
+      for (const v of C.grid.querySelectorAll('.tile video')) if (!v.muted) await v.setSinkId(C.spk).catch(() => toast('Nexa could not use that speaker.', 'bad'));
+    },
+    /**
+     * Pick the microphone, camera and speaker. In a call the change happens at once and is kept for
+     * next time; before a call you see your camera and a sound meter, and the pick is used when you join.
+     */
+    async devices() {
+      const md = navigator.mediaDevices;
+      if (!window.isSecureContext || !md || !md.enumerateDevices) return toast('Calls only work on a secure https address. Open Nexa from its https link and try again.', 'bad');
+      const inCall = () => !!(C && C.el && C.el.isConnected);
+      const body = h('div', { class: 'dev-pick' });
+      let prev = null, meterOff = null, closed = false;
+      const stopPrev = () => { if (meterOff) meterOff(); meterOff = null; if (prev) prev.getTracks().forEach((t) => t.stop()); prev = null; };
+      const video = h('video', { class: 'dev-video', autoplay: true, playsinline: true, muted: true });
+      const level = h('span', { class: 'dev-level' }, h('i'));
+      // before a call: show your camera and how loud your microphone is, so you can tell it works
+      const preview = async () => {
+        stopPrev();
+        if (inCall() || closed) return;
+        const d = devPrefs();
+        let s = null;
+        try { s = await md.getUserMedia({ audio: CM.audioConstraints(d.mic), video: CM.videoConstraints(d.cam) }); } catch {
+          try { s = await md.getUserMedia({ audio: CM.audioConstraints(d.mic) }); } catch { s = null; }
+        }
+        if (closed || inCall()) { if (s) s.getTracks().forEach((t) => t.stop()); return; }
+        prev = s;
+        video.srcObject = s && s.getVideoTracks().length ? s : null;
+        video.hidden = !video.srcObject;
+        if (s && s.getAudioTracks().length && window.AudioContext) {
+          try {
+            const ac = new AudioContext(), an = ac.createAnalyser(); an.fftSize = 256; ac.createMediaStreamSource(s).connect(an);
+            const buf = new Uint8Array(an.frequencyBinCount); let on = true;
+            const tick = () => { if (!on) return; an.getByteFrequencyData(buf); level.firstChild.style.width = Math.min(100, (buf.reduce((a, b) => a + b, 0) / buf.length) * 2.5) + '%'; requestAnimationFrame(tick); };
+            tick(); meterOff = () => { on = false; ac.close().catch(() => {}); };
+          } catch { /* the meter is optional */ }
+        }
+      };
+      const pick = (label, list, cur, onPick) => {
+        const sel = h('select', { 'aria-label': label, onchange: () => onPick(sel.value) },
+          list.length ? list.map((x) => h('option', { value: x.id, selected: x.id === cur }, x.label)) : h('option', { value: '' }, 'None found'));
+        if (!list.length) sel.disabled = true;
+        return h('label', { class: 'field' }, h('span', {}, label), sel);
+      };
+      const fill = async () => {
+        if (closed) return;
+        const [mics, cams, spks] = await Promise.all([CM.microphones(md), CM.cameras(md), CM.canPickSpeaker() ? CM.speakers(md) : []]);
+        if (closed) return;
+        const d = devPrefs(), live = inCall();
+        const curMic = (live && deviceOf(C.stream.getAudioTracks()[0])) || d.mic || (mics[0] && mics[0].id);
+        const curCam = (live && deviceOf(this.rawOf(C.stream.getVideoTracks()[0]))) || d.cam || (cams[0] && cams[0].id);
+        clear(body).append(
+          live ? null : video, live ? null : h('div', { class: 'dev-meter' }, h('span', { class: 'muted small' }, 'Microphone level'), level),
+          pick('Microphone', mics, curMic, async (id) => { saveDev('mic', id); if (inCall()) { if (await this.switchMic(id)) toast('Microphone changed'); } else preview(); }),
+          pick('Camera', cams, curCam, async (id) => {
+            saveDev('cam', id);
+            if (!inCall()) return preview();
+            if (!C.stream.getVideoTracks().length) return toast('Your camera is off. Press Camera to turn it on with this one.');
+            if (await this.switchCam(id)) toast('Camera changed');
+          }),
+          CM.canPickSpeaker() ? pick('Speaker', spks, d.spk || (spks[0] && spks[0].id), (id) => { saveDev('spk', id); if (inCall()) this.setSpeaker(id); }) : null,
+          !mics.some((x) => x.label && !/^Microphone \d+$/.test(x.label)) ? h('p', { class: 'muted small', style: { margin: 0 } }, 'Names show once your browser has allowed the microphone and camera.') : null,
+          h('p', { class: 'muted small', style: { margin: 0 } }, live ? 'Changes happen right away and are kept for your next call.' : 'Your next call uses these.'));
+      };
+      const m = modal({ title: 'Microphone, camera and speaker', body, actions: [{ label: 'Done', kind: 'primary' }],
+        onClose: () => { closed = true; stopPrev(); if (C && C.devBox === fill) C.devBox = null; md.removeEventListener && md.removeEventListener('devicechange', fill); } });
+      if (C) C.devBox = fill;
+      if (md.addEventListener) md.addEventListener('devicechange', fill);
+      await preview();
+      await fill(); // after the preview, so the browser has allowed the devices and their names show
+      return m;
     },
     // Free calls have a time limit: show what is left
     clock(endsAt) {
@@ -618,6 +875,7 @@
       const v = t.querySelector('video');
       v.muted = !!mine; if (mine) v.style.transform = 'scaleX(-1)';
       if (stream && v.srcObject !== stream) v.srcObject = stream;
+      if (!mine && v.setSinkId && C.spk !== undefined && v.sinkId !== C.spk) v.setSinkId(C.spk).catch(() => {});
       if (stream) {
         v.play().catch(() => { if (!mine) this.tapToPlay(t, v); });
         this.speaking(t, stream);
@@ -776,25 +1034,37 @@
       if (t && !keepTile) { t.remove(); C.guests.delete(pid); }
     },
     state() { if (C) Nexa.rt.send({ t: 'call.state', channel_id: C.cid, muted: C.muted, video: C.video, hand: !!C.hand }); },
-    toggleMic() { C.muted = !C.muted; C.stream.getAudioTracks().forEach((t) => { t.enabled = !C.muted; }); clear(C.micB).append(icon(C.muted ? 'micoff' : 'mic', 18)); C.micB.classList.toggle('off', C.muted); this.state(); this.captions(); },
+    toggleMic() { C.muted = !C.muted; C.stream.getAudioTracks().forEach((t) => { t.enabled = !C.muted; }); clear(C.micB).append(icon(C.muted ? 'micoff' : 'mic', 18)); C.micB.classList.toggle('off', C.muted); this.state(); this.captions(); this.changed(); },
     async toggleCam() {
       const vt = C.stream.getVideoTracks()[0];
-      if (vt) { C.video = !C.video; vt.enabled = C.video; C.camB.classList.toggle('off', !C.video); this.state(); return; }
+      if (vt) { C.video = !C.video; vt.enabled = C.video; this.rawOf(vt).enabled = C.video; C.camB.classList.toggle('off', !C.video); this.state(); this.changed(); return; }
       try {
-        const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } });
+        let s;
+        try { s = await navigator.mediaDevices.getUserMedia({ video: CM.videoConstraints(devPrefs().cam) }); } catch (err) {
+          if (!devPrefs().cam || CM.kindOf(err) !== 'missing') throw err;
+          s = await navigator.mediaDevices.getUserMedia({ video: CM.CAMERA }); // the camera you picked isn't plugged in
+        }
+        if (!C) { s.getTracks().forEach((t) => t.stop()); return; }
         const t = s.getVideoTracks()[0]; C.stream.addTrack(t); C.video = true; C.camB.classList.remove('off');
-        for (const p of C.peers.values()) p.pc.addTrack(t, C.stream);
+        this.watchTrack(t);
+        if (!C.screen) for (const p of C.peers.values()) CM.attachTrack(p.pc, t, C.stream).catch((err) => console.warn('call camera', err));
         this.tile('me', 'You', C.stream, true);
         this.state();
+        if (BG && BG.saved() !== 'none') this.setBackground(BG.saved(), true);
       } catch (err) { toast(err && err.name === 'NotAllowedError' ? 'Camera access is blocked. Allow the camera for this site in your browser settings.' : 'Nexa could not turn on your camera.', 'bad'); }
     },
     async toggleScreen() {
       if (C.screen) return this.stopScreen();
-      try { C.screen = await navigator.mediaDevices.getDisplayMedia({ video: true }); } catch { return; }
+      if (!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia)) return toast('Sharing your screen works from Nexa in a computer browser. This browser can\'t share one.', 'bad');
+      try { C.screen = await navigator.mediaDevices.getDisplayMedia({ video: true }); } catch (err) {
+        if (err && err.name === 'NotAllowedError' && /system|permission/i.test(err.message || '')) toast('Your computer blocked screen sharing. Allow your browser to record the screen in your system settings, then try again.', 'bad');
+        return; // otherwise the person closed the picker
+      }
       const st = C.screen.getVideoTracks()[0];
       for (const p of C.peers.values()) { const s = p.pc.getSenders().find((x) => x.track && x.track.kind === 'video'); if (s) s.replaceTrack(st); else p.pc.addTrack(st, C.stream); }
       st.onended = () => this.stopScreen();
-      C.shareB.classList.add('on');
+      C.shareB.classList.add('on'); C.shareB.setAttribute('aria-pressed', 'true'); C.shareL.textContent = 'Stop sharing';
+      toast('Everyone in the call can see what you share.');
       this.tile('me', 'You (sharing)', new MediaStream([st, ...C.stream.getAudioTracks()]), true).querySelector('video').style.transform = '';
     },
     stopScreen() {
@@ -802,7 +1072,7 @@
       C.screen.getTracks().forEach((t) => t.stop()); C.screen = null;
       const cam = C.stream.getVideoTracks()[0];
       for (const p of C.peers.values()) { const s = p.pc.getSenders().find((x) => x.track && x.track.kind === 'video'); if (s) s.replaceTrack(cam || null); }
-      C.shareB.classList.remove('on');
+      C.shareB.classList.remove('on'); C.shareB.setAttribute('aria-pressed', 'false'); C.shareL.textContent = 'Share screen';
       this.tile('me', 'You', C.stream, true);
     },
     // Every step runs even when one before it fails, and the call is always cleared at the end, so a
@@ -817,14 +1087,131 @@
       clearInterval(c.clockT);
       for (const pid of [...c.peers.keys()]) step(() => this.drop(pid));
       step(() => c.stream.getTracks().forEach((t) => t.stop()));
+      if (c.fx) { const fx = c.fx; c.fx = null; step(() => fx.stop()); step(() => fx.raw.stop()); } // the camera under a background
       if (c.screen) step(() => c.screen.getTracks().forEach((t) => t.stop()));
       if (c.ac) step(() => c.ac.close());
       for (const f of c.offs) step(f);
       step(() => c.el && c.el.remove());
       if (C === c) C = null;
       if (S) step(() => drawCallBadge(S.inCall));
+      step(() => this.changed());
     },
   };
+
+  // ---------- someone is calling you ----------
+  // The first person in a direct call rings the others, wherever they are in Nexa. The ring stops when
+  // you answer or decline (on any of your devices), when the caller hangs up, or after 30 seconds.
+  const RING_MS = 30000;
+  let ring = null;
+  function ringTone() {
+    if (Nexa.state.myStatus === 'busy' || !(window.AudioContext || window.webkitAudioContext)) return () => {};
+    let ac;
+    try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch { return () => {}; }
+    const beep = (at, f) => {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.frequency.value = f; o.connect(g); g.connect(ac.destination);
+      g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(0.12, at + 0.03); g.gain.setValueAtTime(0.12, at + 0.35); g.gain.linearRampToValueAtTime(0, at + 0.4);
+      o.start(at); o.stop(at + 0.42);
+    };
+    const play = () => { if (ac.state === 'suspended') ac.resume().catch(() => {}); const t = ac.currentTime + 0.05; beep(t, 660); beep(t + 0.45, 880); };
+    play();
+    const iv = setInterval(play, 3000);
+    return () => { clearInterval(iv); ac.close().catch(() => {}); };
+  }
+  function ringStop(cid) {
+    if (!ring || (cid && ring.cid !== cid)) return;
+    const r = ring; ring = null;
+    clearTimeout(r.timer); r.tone(); r.el.remove();
+    if (r.note) try { r.note.close(); } catch { /* closed */ }
+  }
+  function ringStart(m) {
+    const me = Nexa.state.user;
+    if (!me || !m.ring || m.user_id === me.id || Nexa.call.current() === m.channel_id || (ring && ring.cid === m.channel_id)) return;
+    ringStop();
+    const cid = m.channel_id;
+    const u = Nexa.userById(m.user_id) || { id: m.user_id, name: m.name || 'Someone' };
+    const answer = (video) => { ringStop(cid); Nexa.call.start(cid, u.name, video); };
+    const el = h('div', { class: 'ring-card', role: 'alertdialog', 'aria-label': `${u.name} is calling you` },
+      avatar(u, 'lg'),
+      h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', { class: 'ellipsis' }, u.name),
+        h('div', { class: 'muted small' }, Nexa.call.current() ? 'is calling you. Answering leaves the call you are in.' : 'is calling you')),
+      h('button', { class: 'btn ring-ok', title: 'Answer with sound', onclick: () => answer(false) }, icon('phone', 16), 'Answer'),
+      h('button', { class: 'btn icon', title: 'Answer with video', 'aria-label': 'Answer with video', onclick: () => answer(true) }, icon('video', 16)),
+      h('button', { class: 'btn danger', onclick: () => { ringStop(cid); Nexa.rt.send({ t: 'call.decline', channel_id: cid }); } }, 'Decline'));
+    document.body.append(el);
+    ring = { cid, el, tone: ringTone(), timer: setTimeout(() => { ringStop(cid); toast(`You missed a call from ${u.name}.`); }, RING_MS) };
+    // only when you already allowed Nexa's notifications: a call never asks for that permission itself
+    if (document.hidden && window.Notification && Notification.permission === 'granted') {
+      try { ring.note = new Notification(`${u.name} is calling you`, { body: 'Huddle call in Nexa', tag: 'nexa-call-' + cid }); ring.note.onclick = () => { window.focus(); }; } catch { /* some browsers only notify from a service worker */ }
+    }
+  }
+  Nexa.rt.on('call.peer', ringStart);
+  // the caller hung up before you answered
+  Nexa.rt.on('call.left', (m) => { if (ring && ring.cid === m.channel_id && !(m.participants || []).length) ringStop(m.channel_id); });
+  // you answered or declined on another device
+  Nexa.rt.on('call.here', (m) => ringStop(m.channel_id));
+  Nexa.rt.on('call.declined', (m) => { if (Nexa.call.current() === m.channel_id) toast(`${m.name || 'They'} can't take the call right now.`); });
+  Nexa.call.ringing = () => (ring ? ring.cid : null);
+
+  // ---------- hover over a person to call them ----------
+  // A person's picture or name anywhere in Nexa (Huddle, People, Relay, Admin, RMM) carries data-uid. Resting
+  // the pointer on it shows a small card with Call, Video and Message. Only on a computer with a mouse:
+  // phones have no hover, and they call from the person's conversation.
+  const hoverOK = () => !!(window.matchMedia && matchMedia('(hover: hover) and (pointer: fine)').matches);
+  const card = { el: null, anchor: null, show: null, hide: null };
+  function personFor(id) {
+    const users = Nexa.state.users || [];
+    return users.find((u) => u.id === id) || users.find((u) => u.email && String(u.email).toLowerCase() === String(id).toLowerCase()) || null;
+  }
+  function hideCard() {
+    clearTimeout(card.show); clearTimeout(card.hide);
+    if (card.el) card.el.remove();
+    if (card.anchor && card.anchor.dataset.t !== undefined) { card.anchor.title = card.anchor.dataset.t; delete card.anchor.dataset.t; }
+    card.el = card.anchor = null;
+  }
+  function showCard(a, u) {
+    if (card.el) card.el.remove();
+    const st = Nexa.state.dotsOff ? '' : Nexa.state.presence[u.id];
+    const go = (fn) => () => { hideCard(); fn(); };
+    card.el = h('div', { class: 'person-card', role: 'dialog', 'aria-label': u.name },
+      h('div', { class: 'row', style: { gap: '10px' } }, avatar(u, 'lg'),
+        h('div', { style: { minWidth: 0 } }, h('b', { class: 'ellipsis', style: { display: 'block' } }, u.name),
+          u.title ? h('div', { class: 'muted small ellipsis' }, u.title) : null,
+          Nexa.state.dotsOff ? null : h('div', { class: 'muted small' }, st ? Nexa.STATUS_WORDS[st] : 'Offline'))),
+      h('div', { class: 'row', style: { gap: '6px', marginTop: '10px' } },
+        h('button', { class: 'btn sm primary', title: `Start a Huddle call with ${u.name}`, onclick: go(() => Nexa.call.to(u.id, false)) }, icon('phone', 14), 'Call'),
+        h('button', { class: 'btn sm', title: `Start a video call with ${u.name}`, onclick: go(() => Nexa.call.to(u.id, true)) }, icon('video', 14), 'Video'),
+        h('button', { class: 'btn sm', onclick: go(() => Nexa.apps.huddle.dm(u.id)) }, icon('chat', 14), 'Message')));
+    card.el.addEventListener('mouseenter', () => clearTimeout(card.hide));
+    card.el.addEventListener('mouseleave', () => { card.hide = setTimeout(hideCard, 250); });
+    document.body.append(card.el);
+    const r = a.getBoundingClientRect(), w = card.el.offsetWidth, ht = card.el.offsetHeight;
+    const left = Math.max(8, Math.min(r.left, innerWidth - w - 8));
+    const top = r.bottom + 6 + ht < innerHeight ? r.bottom + 6 : Math.max(8, r.top - ht - 6);
+    Object.assign(card.el.style, { left: left + 'px', top: top + 'px' });
+  }
+  document.addEventListener('mouseover', (e) => {
+    const a = e.target && e.target.closest && e.target.closest('[data-uid]');
+    if (!a) return;
+    if (a === card.anchor) { clearTimeout(card.hide); return; }
+    const me = Nexa.state.user, u = personFor(a.dataset.uid);
+    if (!me || !u || u.id === me.id || u.status === 'disabled' || u.agent || a.closest('label, .menu, .person-card, .call') || !hoverOK()) return;
+    hideCard();
+    card.anchor = a;
+    if (a.title) { a.dataset.t = a.title; a.removeAttribute('title'); } // the card shows the name, not a tooltip too
+    card.show = setTimeout(() => { if (card.anchor === a && a.isConnected) showCard(a, u); }, 450);
+  });
+  document.addEventListener('mouseout', (e) => {
+    if (!card.anchor) return;
+    const to = e.relatedTarget;
+    if (to && (card.anchor.contains(to) || (card.el && card.el.contains(to)))) return;
+    if (e.target !== card.anchor && !card.anchor.contains(e.target)) return;
+    clearTimeout(card.show);
+    card.hide = setTimeout(hideCard, 250);
+  });
+  for (const ev of ['scroll', 'mousedown']) document.addEventListener(ev, (e) => { if (card.el && !card.el.contains(e.target)) hideCard(); else if (!card.el && card.anchor && ev === 'mousedown') hideCard(); }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && card.anchor) hideCard(); });
+
   // pagehide also fires on phones, where beforeunload often doesn't
   for (const ev of ['beforeunload', 'pagehide']) addEventListener(ev, () => { if (C) Nexa.rt.send({ t: 'call.leave', channel_id: C.cid }); });
 })();

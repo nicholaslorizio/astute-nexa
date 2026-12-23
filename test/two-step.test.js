@@ -285,7 +285,7 @@ test('with two-step on, Google sign-in still asks for the code before it signs i
   browser.cookie = sidOf(pending);
   const st = (await browser.get('/api/state')).body;
   assert.equal(st.user, null);
-  assert.deepEqual(st.twoStepPending, { app: true, phone: false });
+  assert.deepEqual(st.twoStepPending, { app: true, phone: false, email: false });
   assert.equal((await browser.get('/api/me')).status, 401);
   const bad = await browser.post('/api/login/two-step', { code: '000000' });
   assert.equal(bad.status, 401);
@@ -320,7 +320,7 @@ test('a phone with Nexa open approves a sign-in when the right number is tapped'
   const laptop = srv.client();
   const login = await laptop.post('/api/login', { email: 'olive@test.example', password: PW });
   assert.equal(login.body.twoStep, true);
-  assert.deepEqual(login.body.methods, { app: false, phone: true });
+  assert.deepEqual(login.body.methods, { app: false, phone: true, email: false });
   const ticket = login.body.ticket;
   const first = await laptop.post('/api/login/two-step/ask', { ticket });
   assert.equal(first.status, 200);
@@ -424,4 +424,103 @@ test('someone the workspace requires two-step for can add a phone to meet it', a
   assert.equal(add.status, 200, JSON.stringify(add.body));
   assert.equal((await max.get('/api/state')).body.signInStep, null);
   await srv.stop();
+});
+
+// ---------- no signed-in phone to answer: a code by email ----------
+async function phoneOnly(srv) {
+  const owner = await setupOwner(srv);
+  const add = await owner.post('/api/me/two-step/phone', { password: PW });
+  assert.equal(add.status, 200, JSON.stringify(add.body));
+  return owner;
+}
+const signInWithPassword = async (c) => (await c.post('/api/login', { email: 'olive@test.example', password: PW })).body;
+
+test('with no signed-in phone, a code by email finishes signing in, once', async (t) => {
+  const transport = fakeTransport();
+  const srv = await startServer({ mailTransport: transport, smtpFrom: 'team@x.example', publicUrl: 'https://nexa.test/' });
+  t.after(() => srv.stop());
+  await phoneOnly(srv);
+  const c = srv.client();
+  const login = await signInWithPassword(c);
+  assert.equal(login.twoStep, true);
+  assert.deepEqual(login.methods, { app: false, phone: true, email: true });
+  const ticket = login.ticket;
+
+  const sent = await c.post('/api/login/two-step/email', { ticket }, { 'user-agent': 'Mozilla/5.0 (Linux; Android 14) Chrome/120.0 Mobile Safari/537.36' });
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  assert.equal(sent.body.to, 'ol***@test.example');
+  const mail = transport.sent.at(-1);
+  assert.equal(mail.to, 'olive@test.example');
+  assert.match(mail.html, /Chrome on Android/);
+  const code = mail.subject.match(/(\d{6})/)[1];
+
+  const wrong = await c.post('/api/login/two-step', { ticket, emailCode: code === '000000' ? '111111' : '000000' });
+  assert.equal(wrong.status, 401);
+  assert.equal((await c.get('/api/me')).status, 401);
+  const ok = await c.post('/api/login/two-step', { ticket, emailCode: code });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal((await c.get('/api/me')).body.user.email, 'olive@test.example');
+  // the sign-in is over, so the same code can't open a second one
+  assert.equal((await srv.client().post('/api/login/two-step', { ticket, emailCode: code })).status, 401);
+  // a code from one sign-in doesn't finish another
+  const c2 = srv.client();
+  const again = await signInWithPassword(c2);
+  assert.equal((await c2.post('/api/login/two-step', { ticket: again.ticket, emailCode: code })).status, 401);
+  // the phone still works as the first choice
+  assert.equal((await c2.post('/api/login/two-step/ask', { ticket: again.ticket })).status, 200);
+});
+
+test('a newer email replaces the older code, and a sign-in can ask for three at most', async (t) => {
+  const transport = fakeTransport();
+  const srv = await startServer({ mailTransport: transport, smtpFrom: 'team@x.example', publicUrl: 'https://nexa.test/' });
+  t.after(() => srv.stop());
+  await phoneOnly(srv);
+  const c = srv.client();
+  const { ticket } = await signInWithPassword(c);
+  await c.post('/api/login/two-step/email', { ticket });
+  const old = transport.sent.at(-1).subject.match(/(\d{6})/)[1];
+  await c.post('/api/login/two-step/email', { ticket });
+  const fresh = transport.sent.at(-1).subject.match(/(\d{6})/)[1];
+  assert.equal((await c.post('/api/login/two-step/email', { ticket })).status, 200);
+  assert.equal((await c.post('/api/login/two-step/email', { ticket })).status, 429);
+  if (old !== fresh) assert.equal((await c.post('/api/login/two-step', { ticket, emailCode: old })).status, 401);
+  const last = transport.sent.at(-1).subject.match(/(\d{6})/)[1];
+  assert.equal((await c.post('/api/login/two-step', { ticket, emailCode: last })).status, 200);
+});
+
+test('no code by email without outside mail, for Google-only accounts, or right after a reset by email', async (t) => {
+  // without outside mail
+  const plain = await startServer();
+  t.after(() => plain.stop());
+  await phoneOnly(plain);
+  const p = plain.client();
+  const pl = await signInWithPassword(p);
+  assert.equal(pl.methods.email, false);
+  assert.equal((await p.post('/api/login/two-step/email', { ticket: pl.ticket })).status, 400);
+
+  // with mail, Google-only accounts: the inbox is often the same account, so it wouldn't be a second step
+  const transport = fakeTransport();
+  const srv = await startServer({ mailTransport: transport, smtpFrom: 'team@x.example', publicUrl: 'https://nexa.test/' });
+  t.after(() => srv.stop());
+  const owner = await setupOwner(srv);
+  await asSso(srv, owner, 'olive@test.example');
+  const s = await owner.post('/api/me/two-step/start', {});
+  const code = transport.sent.at(-1).subject.match(/(\d{6})/)[1];
+  const st = await owner.post('/api/me/two-step/start', { emailCode: code });
+  await owner.post('/api/me/two-step/on', { code: totp(st.body.secret.replace(/\s/g, ''), stepNow()) });
+  assert.ok(s.status === 200);
+  const browser = srv.client();
+  browser.cookie = sidOf(srv.ssoSignIn({ email: 'olive@test.example', ua: 'test' }));
+  assert.deepEqual((await browser.get('/api/state')).body.twoStepPending, { app: true, phone: false, email: false });
+  assert.equal((await browser.post('/api/login/two-step/email', {})).status, 400);
+
+  // a password reset by an emailed link in the last day turns it off for that account
+  const srv2 = await startServer({ mailTransport: fakeTransport(), smtpFrom: 'team@x.example', publicUrl: 'https://nexa.test/' });
+  t.after(() => srv2.stop());
+  await phoneOnly(srv2);
+  const uid = srv2.store.one('SELECT id FROM users WHERE email = ?', 'olive@test.example').id;
+  srv2.store.run('INSERT INTO password_resets (token_hash, user_id, created_by, created_at, expires_at, used_at) VALUES (?,?,?,?,?,?)',
+    'h1', uid, uid, Date.now() - 1000, Date.now() + 3600e3, Date.now() - 500);
+  const r = await signInWithPassword(srv2.client());
+  assert.equal(r.methods.email, false);
 });

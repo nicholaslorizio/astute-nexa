@@ -16,6 +16,8 @@
 // Hooks (each optional; Nexa works the same without it):
 //   attachApps(ctx)            more routes, once Huddle, Vault and accounts exist
 //   afterChange()              after any request that may have changed people or AI agents
+//   renamed({ userId, email, from, to })   after an owner or admin changes someone's name, to carry it to the
+//                              person's other records
 //   seatConfirm(change)        a 409 answer when a role or status change needs a confirm first, else null
 //   settings()                 more fields for GET /api/settings
 //   workspaceQuotaBytes()      storage for the whole workspace, or 0 for the server's own limit
@@ -92,9 +94,10 @@ function loadAddon(env = process.env, { dir = addonDir(env), log = null } = {}) 
 }
 
 /** The browser half: /addon/<file> from the add-on's publicDir, and an empty /addon/addon.js without one. */
-function serveAddon(app, express, addon) {
+function serveAddon(app, express, addon, { cacheFor = () => 'no-cache' } = {}) {
   const dir = addon && addon.publicDir;
-  if (dir) app.use('/addon', express.static(dir, { maxAge: 0, index: false }));
+  // checked every time, or kept for a year when asked for with its fingerprint (server/assets.js)
+  if (dir) app.use('/addon', express.static(dir, { index: false, setHeaders: (res) => res.setHeader('Cache-Control', cacheFor(res.req)) }));
   app.get('/addon/addon.js', (req, res) => res.type('application/javascript').set('Cache-Control', 'no-cache').send('/* no add-on */\n'));
 }
 

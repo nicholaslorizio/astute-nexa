@@ -6,7 +6,7 @@
 
   const ROLE_INFO = {
     owner: 'Everything, always: billing, settings, and making admins and owners.',
-    admin: 'Manages people: invites, roles, password reset links, turning accounts off.',
+    admin: 'Manages people: invites, roles, password resets, turning accounts off.',
     member: 'Full use of chat, files, mail and calendar.',
     guest: 'Only what is shared with them, plus channels they are added to.',
   };
@@ -82,13 +82,14 @@
     });
     const seen = u.last_login ? 'Signed in ' + timeAgo(u.last_login) : 'Never signed in';
     return h('div', { class: 'person' }, avatar(u),
-      h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, u.name, self ? ' (you)' : ''),
+      h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', { 'data-uid': u.id }, u.name, self ? ' (you)' : ''),
         h('div', { class: 'muted small ellipsis' }, [u.title, u.email].filter(Boolean).join(' · ')),
-        h('div', { class: 'muted small' }, u.status === 'disabled' ? h('span', { class: 'pill', style: { marginRight: '6px' } }, 'Turned off') : null, u.two_step ? h('span', { class: 'pill', style: { marginRight: '6px' } }, 'Two-step on') : null, seen)),
+        h('div', { class: 'muted small' }, u.status === 'disabled' ? h('span', { class: 'pill', style: { marginRight: '6px' } }, 'Turned off') : null, u.two_step ? h('span', { class: 'pill', style: { marginRight: '6px' } }, 'Two-step on') : null, seen,
+          self ? h('button', { class: 'btn sm ghost', type: 'button', style: { marginLeft: '6px' }, onclick: () => Nexa.twoStepPanel(reload) }, icon('lock', 14), u.two_step ? 'Your two-step sign-in' : 'Turn on your two-step sign-in') : null)),
       role,
       canChange ? h('button', { class: 'btn ghost icon sm', 'aria-label': `More for ${u.name}`, onclick: (e) => menu(e.currentTarget, [
-        u.status !== 'disabled' && { label: 'Make a password reset link', icon: 'link', onClick: () => Nexa.resetLink(u) },
-        u.status !== 'disabled' && { label: 'Make them set a new password', icon: 'lock', onClick: () => Nexa.newPassword(u, reload) },
+        { label: 'Change name or title', icon: 'edit', onClick: () => Nexa.editPerson(u, reload) },
+        u.status !== 'disabled' && { label: 'Reset password', icon: 'lock', onClick: () => Nexa.resetPassword(u, reload) },
         u.two_step && { label: 'Turn off two-step sign-in', icon: 'lock', onClick: () => Nexa.twoStepReset(u, reload) },
         { label: u.status === 'disabled' ? 'Turn account back on' : 'Turn off account (signs them out)', danger: u.status !== 'disabled', onClick: async () => {
           if (await Nexa.changePerson(u, { status: u.status === 'disabled' ? 'active' : 'disabled' })) { toast(u.status === 'disabled' ? `${u.name} can sign in again` : `${u.name} is signed out and can't sign in`); reload(); }

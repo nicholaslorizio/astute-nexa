@@ -4,8 +4,13 @@ const { DatabaseSync } = require('node:sqlite');
 const fs = require('node:fs');
 const path = require('node:path');
 
+// busy_timeout: wait up to 5 seconds for the backup to GitHub (which reads the same file) instead of failing the request.
+// synchronous NORMAL is safe with WAL and saves a disk flush on every write; temp_store keeps sorts in memory.
 const SCHEMA = `
+PRAGMA busy_timeout = 5000;
 PRAGMA journal_mode = WAL;
+PRAGMA synchronous = NORMAL;
+PRAGMA temp_store = MEMORY;
 PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS users (
@@ -223,6 +228,8 @@ function openDb(file) {
   // Pro: a named version is never pruned
   if (!cols('file_versions').includes('label')) db.exec('ALTER TABLE file_versions ADD COLUMN label TEXT');
   // mail through a relay: each person's outside address, and the Message-ID that replies point back to
+  // each person's spirit animal (shared/stickers.js): their animal's mood faces come first in the emoji picker
+  if (!cols('users').includes('animal')) db.exec("ALTER TABLE users ADD COLUMN animal TEXT NOT NULL DEFAULT ''");
   if (!cols('users').includes('mail_alias')) db.exec('ALTER TABLE users ADD COLUMN mail_alias TEXT');
   if (!cols('mail_messages').includes('msg_id')) db.exec('ALTER TABLE mail_messages ADD COLUMN msg_id TEXT; CREATE INDEX IF NOT EXISTS mail_messages_msgid ON mail_messages(msg_id)');
   // Cadence invites to outside guests: a number that goes up with each change (the iCalendar SEQUENCE),

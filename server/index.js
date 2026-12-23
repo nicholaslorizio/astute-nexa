@@ -107,6 +107,7 @@ function start({ open = false } = {}) {
     secretKey: secretKeyFor(dataDir),
   });
   if (updater.enabled()) updater.watch({ dataDir, baseDir: process.env.NEXA_APP_BASE || ownDir, version: PKG_VERSION });
+  keepAlive(server);
   server.listen(port, host, () => {
     const url = `http://localhost:${port}`;
     console.log(`\n  Astute Nexa is running at ${url}\n  Your data is stored in ${dataDir}\n  Press Ctrl+C to stop.\n`);
@@ -167,7 +168,13 @@ function startCloud({ port, host, dataDir, addon, addonOptions }) {
   // until then, so a deploy keeps sending people to the old copy until this one is ready.
   const http = require('node:http');
   let handle = null;
-  const early = http.createServer((req, res) => (handle ? handle(req, res) : starting(req, res)));
+  let stopping = false;
+  const early = http.createServer((req, res) => {
+    // while stopping, ask the host's proxy not to send more requests down this connection
+    if (stopping) res.setHeader('Connection', 'close');
+    return handle ? handle(req, res) : starting(req, res);
+  });
+  keepAlive(early);
   early.on('upgrade', (req, socket) => { if (!handle) socket.destroy(); });
   early.listen(port, host, () => console.log(`Port ${port} is open. Loading workspaces...`));
   const startedAt = Date.now();
@@ -198,20 +205,34 @@ function startCloud({ port, host, dataDir, addon, addonOptions }) {
     for (const l of cloud.server.listeners('upgrade')) server.on('upgrade', l);
     handle = cloud.handle;
     console.log(`Astute Nexa online is running on port ${port}, ready in ${((Date.now() - startedAt) / 1000).toFixed(1)} seconds. Workspaces are stored in ${dataDir}/workspaces`);
-    if (store) {
-      store.start({ release: cloud.release });
-      let stopping = false;
-      const finish = async () => {
-        if (stopping) return; stopping = true;
-        console.log('Saving workspaces to GitHub before stopping...');
-        await store.stop();
-        process.exit(0);
-      };
-      process.on('SIGTERM', finish);
-      process.on('SIGINT', finish);
-    }
+    if (store) store.start({ release: cloud.release });
+    // A clean stop when the host replaces this copy (a deploy) or stops it: no new connections, an answer right away
+    // for requests that were waiting on news (a Shield computer's check-in), each workspace file closed so its last
+    // changes are in it, then the last save to GitHub. Without this, a waiting check-in ends in a 502 on every deploy.
+    const finish = async () => {
+      if (stopping) return; stopping = true;
+      console.log('Stopping: answering waiting requests and closing workspaces...');
+      server.close();
+      server.closeIdleConnections();
+      try { cloud.close(); } catch (e) { console.error('Could not close every workspace: ' + e.message); }
+      if (store) { console.log('Saving workspaces to GitHub before stopping...'); await store.stop(); }
+      await new Promise((r) => setTimeout(r, 300)); // lets those last answers leave
+      server.closeAllConnections();
+      process.exit(0);
+    };
+    process.on('SIGTERM', finish);
+    process.on('SIGINT', finish);
     return server;
   }).catch((e) => { console.error('Astute Nexa could not start: ' + e.message); process.exit(1); });
+}
+
+// Render's proxy (and most others) keeps connections to the server open and reuses them. Node closes an idle one
+// after 5 seconds, so now and then the proxy sends a request down a connection that is closing, and the visitor or a
+// Shield computer gets a 502. Keeping them longer than the proxy does stops that. headersTimeout must be longer still.
+function keepAlive(server) {
+  server.keepAliveTimeout = 120 * 1000;
+  server.headersTimeout = 121 * 1000;
+  return server;
 }
 
 // The page a visitor gets in the few seconds while the online version starts. It reloads itself.
@@ -240,4 +261,4 @@ function openBrowser(url) {
 }
 
 if (require.main === module) start({ open: process.env.NEXA_OPEN === '1' });
-module.exports = { onlineCallsUrl, start, servicesFromEnv, settingWarnings, secretKeyFor };
+module.exports = { onlineCallsUrl, start, servicesFromEnv, settingWarnings, secretKeyFor, keepAlive };

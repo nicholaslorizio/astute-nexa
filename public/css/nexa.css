@@ -92,7 +92,23 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-weight: 550;
 .err { color: var(--bad); font-size: 13px; min-height: 18px; }
 @media (max-width: 860px) { .auth { grid-template-columns: 1fr; } .auth-hero { padding: 32px; min-height: 240px; } .auth-hero h1 { font-size: 32px; } }
 /* on a phone the sign-in card comes first, so nobody has to scroll past the banner to find it */
-@media (max-width: 600px) { .auth { display: flex; flex-direction: column; } .auth-card { order: -1; padding: 28px 20px; justify-content: flex-start; } .auth-hero { padding: 24px 20px; min-height: 0; gap: 16px; } .auth-hero h1 { font-size: 26px; } }
+/* the logo and name at the top of the card, shown on phones only, where the banner with its own logo sits below the card */
+.auth-brand { display: none; }
+/* on a phone the page scrolls as a whole, like any web page, so the browser's toolbars can tuck away and nothing hides under them;
+   fields use 16px text so the phone doesn't zoom in when one is tapped */
+@media (max-width: 600px) {
+  html:has(.auth), body:has(.auth) { height: auto; overflow: auto; }
+  .auth { position: static; display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; overflow: visible; }
+  .auth-card { order: -1; padding: 20px 20px 28px; justify-content: flex-start; max-width: none; }
+  .auth-brand { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; color: var(--text); text-decoration: none; font-weight: 700; font-size: 18px; letter-spacing: -.01em; }
+  .auth-brand svg, .auth-brand img { flex: none; }
+  .auth-card h2 { font-size: 24px; }
+  .auth .input, .auth .select, .auth textarea.input { font-size: 16px; height: 44px; }
+  .auth .btn.big { width: 100%; }
+  .auth-hero { padding: 24px 20px calc(24px + env(safe-area-inset-bottom)); min-height: 0; gap: 16px; }
+  .auth-hero .auth-logo { display: none; }
+  .auth-hero h1 { font-size: 26px; }
+}
 
 /* ---------- shell ---------- */
 .shell { position: fixed; inset: 0; display: grid; grid-template-rows: var(--top) 1fr; grid-template-columns: minmax(0, 1fr); }
@@ -179,7 +195,9 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-weight: 550;
 .palette .group { padding: 10px 12px 4px; font-size: 11px; font-weight: 700; color: var(--text-3); text-transform: uppercase; letter-spacing: .06em; }
 
 /* ---------- home ---------- */
-.home { max-width: 1180px; margin: 0 auto; padding: 32px 28px 60px; }
+/* Every app page fills the screen on desktop. Phones keep their own layout from the narrow-screen rules.
+   Keep it this way: test/full-width.test.js fails if a page gets a fixed max-width again. */
+.home { width: 100%; padding: 32px clamp(16px, 3vw, 44px) 60px; }
 .hello { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; flex-wrap: wrap; margin-bottom: 24px; }
 .hello h1 { margin: 0; font-size: 30px; letter-spacing: -.02em; }
 .launch { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-bottom: 30px; }
@@ -374,9 +392,15 @@ table.sheet tr.frozen th, table.sheet tr.frozen td { position: sticky; top: 27px
 .day-sep { display: flex; align-items: center; gap: 10px; margin: 12px 18px; font-size: 12px; font-weight: 600; color: var(--text-3); }
 .day-sep::before, .day-sep::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 .thread-panel { width: 360px; flex: none; border-left: 1px solid var(--line); display: flex; flex-direction: column; background: var(--bg-2); }
-.call { position: fixed; inset: var(--top) 0 0 0; background: #070A14; z-index: 50; display: flex; flex-direction: column; }
+.call { position: fixed; inset: var(--top) 0 0 0; background: #070A14; z-index: 50; display: flex; flex-direction: column; overflow: hidden; }
+/* The call's top line and its buttons always stay in view; only the pictures between them shrink or scroll.
+   test/call-controls.test.js fails if a big picture can push End call or Share screen out of sight again. */
+.call > .row, .call > .notes-bar, .call-bar { flex: none; }
 .call.mini { inset: auto 16px 16px auto; width: 360px; height: 240px; border-radius: 16px; overflow: hidden; box-shadow: var(--shadow-l); }
-.call-grid { flex: 1; display: grid; gap: 10px; padding: 14px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); align-content: center; }
+.call-grid { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: 10px; padding: 14px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); align-content: center; align-content: safe center; }
+/* one picture alone (you, or a shared screen) in a big window fits the window's height instead of running off the bottom */
+.call-grid .tile { justify-self: center; width: min(100%, calc((100vh - var(--top) - 210px) * 16 / 9)); width: min(100%, calc((100dvh - var(--top) - 210px) * 16 / 9)); }
+.call.mini .call-grid .tile, .call.docked .call-grid .tile { width: 100%; }
 .call.mini .call-grid { padding: 4px; gap: 4px; grid-template-columns: 1fr 1fr; }
 .tile { position: relative; background: #141A33; border-radius: 14px; overflow: hidden; aspect-ratio: 16/9; display: grid; place-items: center; }
 .tile video { width: 100%; height: 100%; object-fit: cover; }
@@ -390,8 +414,8 @@ table.sheet tr.frozen th, table.sheet tr.frozen td { position: sticky; top: 27px
 .call-bar { display: flex; justify-content: center; gap: 10px; padding: 14px; }
 .call-bar .btn { background: #1E2545; border-color: #2B3460; color: #fff; height: 44px; min-width: 44px; border-radius: 22px; }
 .call-bar .btn.off { background: #5A1418; border-color: #7A2026; }
-.call-bar .btn.leave { background: var(--bad); border-color: var(--bad); padding: 0 20px; }
-.call.mini .call-bar { padding: 4px; } .call.mini .call-bar .btn { height: 32px; min-width: 32px; }
+.call-bar .btn.leave { background: var(--bad); border-color: var(--bad); padding: 0 20px; gap: 6px; font-weight: 650; }
+.call-bar .btn.leave:hover { background: #C8323A; border-color: #C8323A; }
 @media (max-width: 760px) { .h-side { width: 200px; } .thread-panel { position: absolute; right: 0; top: 0; bottom: 0; z-index: 10; } }
 
 /* ---------- Relay ---------- */
@@ -464,7 +488,7 @@ table.sheet tr.frozen th, table.sheet tr.frozen td { position: sticky; top: 27px
 .fb-strip b { position: absolute; top: 0; bottom: 0; border: 2px solid var(--cadence); border-radius: 4px; }
 
 /* ---------- Vault ---------- */
-.vault { padding: 22px 28px 60px; max-width: 1300px; margin: 0 auto; }
+.vault { width: 100%; padding: 22px clamp(16px, 3vw, 44px) 60px; }
 .v-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
 .crumbs { display: flex; align-items: center; gap: 4px; font-size: 18px; font-weight: 650; }
 .crumbs a { color: var(--text-2); text-decoration: none; padding: 2px 6px; border-radius: 6px; }
@@ -479,7 +503,8 @@ table.sheet tr.frozen th, table.sheet tr.frozen td { position: sticky; top: 27px
 .drop-zone.over { outline: 3px dashed var(--vault); outline-offset: -8px; }
 
 /* ---------- People / admin ---------- */
-.people { max-width: 1000px; margin: 0 auto; padding: 26px 28px 60px; }
+/* .admin is the page box every Pro app draws into (Circle, Marketing, Books, Helm, People, RMM and the rest) */
+.people, .admin { width: 100%; padding: 26px clamp(16px, 3vw, 44px) 60px; }
 .person { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .audit-row { display: grid; grid-template-columns: 170px 160px 1fr; gap: 10px; padding: 7px 10px; border-bottom: 1px solid var(--line); font-size: 13px; }
 .copy-box { display: flex; gap: 8px; }
@@ -498,6 +523,13 @@ table.sheet tr.frozen th, table.sheet tr.frozen td { position: sticky; top: 27px
 .h-head { flex-wrap: wrap; }
 .call-bar { flex-wrap: wrap; }
 .call-bar .btn.invite { padding: 0 16px; gap: 6px; }
+.call-bar .btn.share-screen { padding: 0 16px; gap: 6px; }
+.call-bar .btn.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.call-bar .btn.bg-btn { padding: 0 16px; gap: 6px; }
+/* minimized: the same buttons, as icons, so all of them (End call too) fit the small window */
+.call.mini .call-bar { padding: 4px; gap: 4px; }
+.call.mini .call-bar .btn { font-size: 0; gap: 0; padding: 0; width: 32px; min-width: 32px; height: 32px; }
+.call.mini .call-bar .btn .chat-n { font-size: 11px; }
 @media (max-width: 600px) {
   .huddle .h-side { display: none; }
   .huddle.list .h-side { display: block; width: 100%; border-right: 0; }
@@ -506,7 +538,10 @@ table.sheet tr.frozen th, table.sheet tr.frozen td { position: sticky; top: 27px
   .h-head { padding: 8px 10px; gap: 8px; }
   .h-head .grow { flex-basis: 50%; }
   .call-bar { gap: 8px; padding: 10px 8px; }
-  .call-bar .btn[aria-label="Raise hand"] { display: none; }
+  /* every button stays on a phone too, as an icon; End call keeps its words */
+  .call-bar .btn:not(.leave) { font-size: 0; gap: 0; padding: 0; width: 44px; }
+  .call-bar .btn .chat-n { font-size: 11px; }
+  .call-bar .btn.share-screen span { display: none; }
 }
 
 /* admin console */
@@ -563,6 +598,29 @@ table.sheet tr.frozen th, table.sheet tr.frozen td { position: sticky; top: 27px
 .call-bar .btn.chat-btn.on { background: #2F6BFF; border-color: #2F6BFF; }
 .call-bar .chat-n { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--bad); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
 @media (max-width: 640px) { .call .cc { top: 0; bottom: 0; width: 100%; } }
+/* a call shown inside another window (the remote help window), beside what it would otherwise cover */
+.call.docked { position: relative; inset: auto; z-index: auto; width: 100%; height: 100%; }
+.call.docked .call-min { display: none; }
+.call.docked .call-grid { grid-template-columns: 1fr; padding: 8px; gap: 8px; align-content: start; overflow: auto; }
+.call.docked .call-bar { padding: 8px; gap: 6px; }
+.call.docked .call-bar .btn { font-size: 0; gap: 0; padding: 0; width: 40px; min-width: 40px; height: 40px; }
+.call.docked .call-bar .btn .chat-n { font-size: 11px; }
+.call.docked .cc { top: 0; bottom: 0; width: 100%; }
+/* someone is calling you, and the card that offers a call when you hover over a person */
+.ring-card { position: fixed; top: calc(var(--top, 56px) + 12px); right: 16px; z-index: 96; display: flex; align-items: center; gap: 10px; width: min(440px, calc(100vw - 32px)); padding: 12px 14px; border-radius: 16px; background: #141A33; color: #fff; box-shadow: var(--shadow-l); animation: pop .16s; }
+.ring-card .muted { color: #A9B1D6; }
+.ring-card .btn { color: #fff; background: #1E2545; border-color: #2B3460; }
+.ring-card .btn.ring-ok { background: var(--ok); border-color: var(--ok); }
+.ring-card .btn.danger { background: var(--bad); border-color: var(--bad); }
+.person-card { position: fixed; z-index: 95; width: 280px; padding: 12px; border-radius: 14px; background: var(--bg-2); border: 1px solid var(--line); box-shadow: var(--shadow-l); animation: fade .12s; }
+/* picking the microphone, camera and speaker */
+.dev-pick { display: flex; flex-direction: column; gap: 12px; min-width: min(420px, 80vw); }
+.dev-pick .field { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-size: 13px; }
+.dev-pick select { font: inherit; font-weight: 400; }
+.dev-video { width: 100%; aspect-ratio: 16/9; background: #141A33; border-radius: 12px; object-fit: cover; transform: scaleX(-1); }
+.dev-meter { display: flex; align-items: center; gap: 10px; }
+.dev-level { flex: 1; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.dev-level i { display: block; height: 100%; width: 0; background: var(--ok); transition: width .08s; }
 
 /* phones: the top bar keeps every button on screen, and Cadence gives the week the whole width */
 @media (max-width: 600px) {
@@ -606,3 +664,17 @@ table.sheet tr.frozen th, table.sheet tr.frozen td { position: sticky; top: 27px
 @keyframes deck-wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 @keyframes deck-pop { from { scale: .5; opacity: 0; } to { scale: 1; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .present .slide, .present .el.build.shown { animation: none !important; } }
+
+/* spirit animal faces (shared/stickers.js) */
+img.sticker { width: 1.6em; height: 1.6em; vertical-align: -0.45em; display: inline-block; }
+.sticker-row { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+.sticker-row button { background: none; border: 1px solid transparent; border-radius: 10px; padding: 2px; cursor: pointer; font-size: 20px; line-height: 1; }
+.sticker-row button:hover, .sticker-row button.on { border-color: var(--accent, #6D4BFF); background: var(--bg-3); }
+
+/* call backgrounds (shared/callbg.js) */
+.bg-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+.bg-choice { display: flex; flex-direction: column; gap: 6px; align-items: stretch; padding: 6px; border: 2px solid var(--line); border-radius: 12px; background: var(--bg-2); color: inherit; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.bg-choice:hover { border-color: var(--brand); }
+.bg-choice.on { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand); }
+.bg-thumb { display: grid; place-items: center; aspect-ratio: 16/9; border-radius: 8px; background: var(--bg-3) center / cover no-repeat; color: var(--text-2); }
+.bg-choice[data-bg="blur"] .bg-thumb { background: linear-gradient(135deg, #8FA3D9, #C9B8E8 55%, #F2C9B0); color: #fff; }

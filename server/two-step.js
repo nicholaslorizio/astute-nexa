@@ -1,6 +1,7 @@
 'use strict';
 // Two-step sign-in: a code from an authenticator app (TOTP, RFC 6238), or a yes from a phone that has Nexa open, with a
-// number to match. One-time backup codes cover a lost phone. People who sign in with Google or Apple can use it too.
+// number to match. One-time backup codes cover a lost phone. When no signed-in phone can answer, someone with a password
+// can finish with a code Nexa emails them. People who sign in with Google or Apple can use it too.
 const crypto = require('node:crypto');
 const A = require('./auth');
 
@@ -87,6 +88,11 @@ const FRESH_SIGN_IN_MS = 30 * 60 * 1000;
 // An approval asked of a phone: it waits this long, and the person taps the number the signing-in screen shows.
 const ASK_MS = 2 * 60 * 1000;
 const MAX_ASKS_PER_TICKET = 5;
+// A code emailed at sign-in, for when no signed-in phone can answer: it works this long, and a sign-in can ask for so many.
+const LOGIN_EMAIL_MS = 10 * 60 * 1000;
+const MAX_EMAILS_PER_TICKET = 3;
+// No emailed sign-in code for a day after a password was reset by an emailed link, so the inbox alone can't get in.
+const AFTER_RESET_MS = 24 * 60 * 60 * 1000;
 
 /** A QR code for an authenticator app, as an SVG data address an <img> can show. */
 function qrDataUrl(text) {
@@ -187,7 +193,7 @@ function attachTwoStep({ store, auth, audit, HttpError, app, wrap, loginLimit, s
     const first = String(u.name || '').split(' ')[0] || 'there';
     const ok = await mail().systemMail({ to: u.email, from: 'Astute Nexa', subject: `Your Astute Nexa code: ${code}`,
       html: `<p>Hi ${esc(first)},</p><p>Your code to change two-step sign-in is <b style="font-size:20px;letter-spacing:2px">${code}</b>. It works for 10 minutes.</p>`
-        + '<p>If you didn&#39;t ask for this, someone may be signed in as you. Sign out everywhere from Your profile, and tell your admin.</p>' });
+        + '<p>If you didn&#39;t ask for this, someone may be signed in as you. Change your password from Profile and password in your account menu, and tell your admin.</p>' });
     if (ok === false) throw new HttpError(502, 'We couldn’t send the code. Try again in a minute.');
     audit(req, 'auth.two_step_email_code', req.user.id);
   }
@@ -225,8 +231,18 @@ function attachTwoStep({ store, auth, audit, HttpError, app, wrap, loginLimit, s
     tickets.set(A.sha256(ticket), { uid, exp: now + TICKET_MS, tries: 0, asks: 0, ask: null });
     return ticket;
   }
-  /** What the second-step page can offer: a code from the app (backup codes always work), and a yes from a phone. */
-  const methods = (uid) => ({ app: appOn(uid), phone: phoneOn(uid) });
+  /**
+   * A code by email at sign-in: only for people with a password (for Google or Apple the inbox is often the same account,
+   * so it wouldn't be a second step), only when this server can send mail, and not right after a reset by email.
+   */
+  function emailOk(uid) {
+    if (!canEmail() || isSsoOnly(uid)) return false;
+    let reset = null;
+    try { reset = one('SELECT 1 AS x FROM password_resets WHERE user_id = ? AND used_at > ? LIMIT 1', uid, Date.now() - AFTER_RESET_MS); } catch { /* no resets table */ }
+    return !reset;
+  }
+  /** What the second-step page can offer: a code from the app (backup codes always work), a yes from a phone, a code by email. */
+  const methods = (uid) => ({ app: appOn(uid), phone: phoneOn(uid), email: emailOk(uid) });
   /** The cookie that carries a ticket across the Google or Apple redirect, and the one that clears it. */
   const pendingCookie = (ticket) => auth.namedCookie(PENDING, ticket, TICKET_MS);
   const clearPending = () => auth.namedCookie(PENDING, '', 0);
@@ -265,6 +281,16 @@ function attachTwoStep({ store, auth, audit, HttpError, app, wrap, loginLimit, s
       return finish(req, res, key, t, 'this_phone');
     }
     if (!loginLimit('2step|' + t.uid) || ++t.tries > 5) { tickets.delete(key); throw new HttpError(429, 'Too many wrong codes. Sign in again in 15 minutes.'); }
+    if (b.emailCode !== undefined) {
+      const e = t.email;
+      const typed = String(b.emailCode).replace(/\D/g, '');
+      if (e && e.exp >= Date.now() && typed.length === 6 && crypto.timingSafeEqual(Buffer.from(e.hash), Buffer.from(A.sha256(key + '|' + typed)))) {
+        return finish(req, res, key, t, 'email');
+      }
+      req.user = { id: t.uid };
+      audit(req, 'auth.two_step_failed', t.uid, { via: 'email' });
+      throw new HttpError(401, e && e.exp < Date.now() ? 'That code ran out. Send a new one.' : 'That code is wrong. Check the newest email from Astute Nexa.');
+    }
     const how = checkCode(t.uid, b.code);
     if (!how) {
       req.user = { id: t.uid };
@@ -277,6 +303,31 @@ function attachTwoStep({ store, auth, audit, HttpError, app, wrap, loginLimit, s
     const m = pendingFor(req);
     res.json(m ? { pending: true, ...m } : { pending: false });
   });
+
+  // ---------- a code by email, when no signed-in phone can answer ----------
+  app.post('/api/login/two-step/email', wrap(async (req, res) => {
+    const { key, t } = ticketFrom(req);
+    if (!emailOk(t.uid)) throw bad('This account can’t get a code by email. Use your phone, your authenticator app or a backup code.');
+    if (!loginLimit('2stepmail|' + t.uid) || (t.emails || 0) >= MAX_EMAILS_PER_TICKET) throw new HttpError(429, 'Too many emails. Sign in again in a few minutes.');
+    t.emails = (t.emails || 0) + 1;
+    const u = one('SELECT email, name FROM users WHERE id = ?', t.uid);
+    const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0');
+    // the code belongs to this sign-in only; a newer email replaces it
+    t.email = { hash: A.sha256(key + '|' + code), exp: Date.now() + LOGIN_EMAIL_MS };
+    t.exp = Math.max(t.exp, t.email.exp); // time to open the email
+    const where = deviceName(req.get('user-agent'));
+    const first = String(u.name || '').split(' ')[0] || 'there';
+    const ok = await mail().systemMail({ to: u.email, from: 'Astute Nexa', subject: `Your Astute Nexa sign-in code: ${code}`,
+      html: `<p>Hi ${esc(first)},</p><p>Your code to finish signing in is <b style="font-size:20px;letter-spacing:2px">${code}</b>. It works for 10 minutes.</p>`
+        + `<p>It was asked for by ${esc(where)}, right after your password was typed.</p>`
+        + '<p>If this wasn&#39;t you, don&#39;t share the code: someone has your password. Change it from Profile and password in your account menu, and tell your admin.</p>' });
+    if (ok === false) { t.email = null; throw new HttpError(502, 'We couldn’t send the email. Try again in a minute.'); }
+    req.user = { id: t.uid };
+    audit(req, 'auth.two_step_email_sent', t.uid, { where });
+    // after a Google or Apple sign-in the ticket rides in a cookie: keep it as long as the code works
+    if (!(req.body || {}).ticket) res.setHeader('Set-Cookie', auth.namedCookie(PENDING, A.parseCookies(req.headers.cookie)[PENDING], LOGIN_EMAIL_MS));
+    res.json({ sent: true, to: maskEmail(u.email), expiresInSeconds: LOGIN_EMAIL_MS / 1000 });
+  }));
 
   // ---------- approve on your phone, with a number to match ----------
   // The signing-in screen shows a number. Every phone of this person that has Nexa open gets the question, with three
@@ -438,6 +489,12 @@ function attachTwoStep({ store, auth, audit, HttpError, app, wrap, loginLimit, s
   return { startLogin, isOn, methods, pendingCookie, clearPending, pendingFor };
 }
 
+/** "ni***@gmail.com": enough to know which inbox to open, without showing the whole address to whoever typed the password. */
+function maskEmail(e) {
+  const [name, dom] = String(e || '').split('@');
+  if (!dom) return '';
+  return name.slice(0, Math.min(2, Math.max(1, name.length - 1))) + '***@' + dom;
+}
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-module.exports = { attachTwoStep, totp, matchStep, base32, unbase32, locker, newBackupCodes, qrDataUrl, deviceName, STEP_MS };
+module.exports = { attachTwoStep, maskEmail, totp, matchStep, base32, unbase32, locker, newBackupCodes, qrDataUrl, deviceName, STEP_MS };
