@@ -193,6 +193,7 @@ Set these as environment variables before you start Nexa. All are optional.
 | `NEXA_GOOGLE_CLIENT_ID`, `NEXA_GOOGLE_CLIENT_SECRET` | none | Turn on Continue with Google. |
 | `NEXA_APPLE_CLIENT_ID`, `NEXA_APPLE_TEAM_ID`, `NEXA_APPLE_KEY_ID`, `NEXA_APPLE_PRIVATE_KEY_FILE` | none | Turn on Continue with Apple. |
 | `NEXA_GITHUB_REPO`, `NEXA_GITHUB_TOKEN` | none | With `NEXA_CLOUD`, keep workspaces in a private GitHub repo, for hosts whose disk is wiped on restart. See [deploy/RENDER.md](deploy/RENDER.md). |
+| `NEXA_GITHUB_SAVE_MINUTES` | `5` | How often changed workspaces are saved to GitHub, 1 to 60 minutes. A deploy or stop always saves first. |
 | `NEXA_DATA_KEY` | none | A long random value (32 characters or more) that locks every workspace copy before it goes to the GitHub repo, so the repo holds nothing readable. Keep a copy somewhere safe: without it the saved workspaces can't be opened. See [deploy/RENDER.md](deploy/RENDER.md). |
 | `NEXA_DATA_OLD_KEYS` | none | Earlier values of `NEXA_DATA_KEY`, comma separated, so data saved with them still opens after a key change. |
 | `NEXA_MIN_FREE_MB` | `2048` | With `NEXA_CLOUD`, stop making new workspaces when free disk drops below this. |

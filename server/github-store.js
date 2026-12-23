@@ -427,9 +427,14 @@ function createGithubStore({ repo, token, branch = 'main', dataDir, api = 'https
   return { restore, save, sync, start, stop, listBackups, restoreBackup };
 }
 
+// How often changed workspaces are saved to GitHub. Every save uploads each changed workspace whole, and a workspace
+// with Shield computers reporting changes every minute, so saving every minute adds up to tens of GB a month of
+// the host's bandwidth. A deploy or stop still saves first, so this only matters if the server crashes.
+const saveMinutes = (env) => { const n = +env.NEXA_GITHUB_SAVE_MINUTES; return n >= 1 && n <= 60 ? n : 5; };
+
 function githubStoreFromEnv(env, dataDir) {
   if (!env.NEXA_GITHUB_REPO) return null;
-  return createGithubStore({ repo: env.NEXA_GITHUB_REPO, token: env.NEXA_GITHUB_TOKEN, branch: env.NEXA_GITHUB_BRANCH || 'main', dataDir, ...dataKeysFromEnv(env), ...(env.NEXA_GITHUB_API ? { api: env.NEXA_GITHUB_API } : {}) });
+  return createGithubStore({ repo: env.NEXA_GITHUB_REPO, token: env.NEXA_GITHUB_TOKEN, branch: env.NEXA_GITHUB_BRANCH || 'main', dataDir, intervalMs: saveMinutes(env) * 60000, ...dataKeysFromEnv(env), ...(env.NEXA_GITHUB_API ? { api: env.NEXA_GITHUB_API } : {}) });
 }
 
-module.exports = { createGithubStore, githubStoreFromEnv, BACKUP_DAYS };
+module.exports = { createGithubStore, githubStoreFromEnv, saveMinutes, BACKUP_DAYS };
