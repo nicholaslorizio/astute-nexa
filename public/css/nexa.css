@@ -92,7 +92,23 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-weight: 550;
 .err { color: var(--bad); font-size: 13px; min-height: 18px; }
 @media (max-width: 860px) { .auth { grid-template-columns: 1fr; } .auth-hero { padding: 32px; min-height: 240px; } .auth-hero h1 { font-size: 32px; } }
 /* on a phone the sign-in card comes first, so nobody has to scroll past the banner to find it */
-@media (max-width: 600px) { .auth { display: flex; flex-direction: column; } .auth-card { order: -1; padding: 28px 20px; justify-content: flex-start; } .auth-hero { padding: 24px 20px; min-height: 0; gap: 16px; } .auth-hero h1 { font-size: 26px; } }
+/* the logo and name at the top of the card, shown on phones only, where the banner with its own logo sits below the card */
+.auth-brand { display: none; }
+/* on a phone the page scrolls as a whole, like any web page, so the browser's toolbars can tuck away and nothing hides under them;
+   fields use 16px text so the phone doesn't zoom in when one is tapped */
+@media (max-width: 600px) {
+  html:has(.auth), body:has(.auth) { height: auto; overflow: auto; }
+  .auth { position: static; display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; overflow: visible; }
+  .auth-card { order: -1; padding: 20px 20px 28px; justify-content: flex-start; max-width: none; }
+  .auth-brand { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; color: var(--text); text-decoration: none; font-weight: 700; font-size: 18px; letter-spacing: -.01em; }
+  .auth-brand svg, .auth-brand img { flex: none; }
+  .auth-card h2 { font-size: 24px; }
+  .auth .input, .auth .select, .auth textarea.input { font-size: 16px; height: 44px; }
+  .auth .btn.big { width: 100%; }
+  .auth-hero { padding: 24px 20px calc(24px + env(safe-area-inset-bottom)); min-height: 0; gap: 16px; }
+  .auth-hero .auth-logo { display: none; }
+  .auth-hero h1 { font-size: 26px; }
+}
 
 /* ---------- shell ---------- */
 .shell { position: fixed; inset: 0; display: grid; grid-template-rows: var(--top) 1fr; grid-template-columns: minmax(0, 1fr); }
