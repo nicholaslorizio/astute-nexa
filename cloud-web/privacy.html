@@ -18,14 +18,15 @@
 <main>
 <a href="/cloud/" class="row" style="gap:10px;text-decoration:none;color:inherit"><img src="/icons/icon.svg" width="32" height="32" alt=""><b>Astute Nexa</b></a>
 <h1>Privacy</h1>
-<p class="muted">Last updated December 21, 2026. This covers the online version at astutenexa.pro. The desktop app keeps everything on your own computer and sends nothing to us.</p>
+<p class="muted">Last updated December 21, 2026. This covers Astute Nexa online at astutenexa.pro, Circle, Astute Access, Astute OS, Shield and RMM. The Nexa desktop app keeps everything on your own computer and sends nothing to us.</p>
 
 <h2>The short version</h2>
 <ul>
-  <li>Your workspace holds what you and your team put in it. We don't sell it, rent it or show ads.</li>
+  <li>We don't sell your data. We don't rent it, trade it or show ads on it.</li>
   <li>We don't train AI on your mail, files or messages, and we don't give them to anyone else to train AI.</li>
   <li>If this ever changes, we'll tell you first and won't use what you've already stored without your permission.</li>
-  <li>We use cookies only to keep you signed in and to remember which workspace you opened.</li>
+  <li>Nothing about you is public unless you turn on a public page in Circle, and you pick what it shows.</li>
+  <li>We use cookies only to keep you signed in, to remember which workspace you opened, and for 60 days to remember a referral link you arrived from.</li>
   <li>Any owner can delete the whole workspace, and any person can delete their own account, from Profile and password.</li>
 </ul>
 
@@ -33,30 +34,67 @@
 <ul>
   <li><b>Your account:</b> your name, email, job title if you add one, and a scrambled form of your password (never the password itself). If you sign in with Google or Apple, we keep the email and name they send.</li>
   <li><b>Your work:</b> documents, sheets, slides, chat messages, mail, calendar events and files your team adds.</li>
+  <li><b>Contact cards:</b> one card per person your workspace deals with, so a phone or address entered once fills in across the apps. Each person sees only what their role allows; a home address shows only to owners, admins and the person. Cards never leave your workspace.</li>
+  <li><b>Your job search board:</b> private to you. Owners and admins can't see it, AI agents can't open it, and it isn't in the activity log.</li>
+  <li><b>Referrals:</b> which code a customer signed up with, and the payments that count toward the referrer's earnings.</li>
   <li><b>Security records:</b> a log of sign-ins and admin actions with the time and the address they came from, so owners can see who did what.</li>
+</ul>
+
+<h2>Circle</h2>
+<ul>
+  <li>Your Circle profile holds what you add: name, photo, title, company, headline, location, skills, experience and bio. Circle never holds your email, phone or home address, so none of those can show.</li>
+  <li>Members see profiles, posts and comments. Messages go only between the two connected people. Notifications tell you about likes, comments, connections and messages.</li>
+  <li>Public pages are off until you turn them on. On a public page your name and photo always show, plus what you pick. Articles have a public link unless the author turns it off.</li>
+  <li>When you apply to a job, your Circle profile and your note go to the company that posted it. Its owners, admins and the job's hiring manager see the application's stage; nobody else does. If that company hires you, your record moves into its People app.</li>
+  <li>When the ID check is on, Stripe Identity checks your photo ID and a selfie on Stripe's own page. Your ID stays with Stripe; Circle keeps only whether the check passed.</li>
+  <li>Leaving Circle removes your profile, posts, comments, likes and connections.</li>
+</ul>
+
+<h2>Payments, banks and payroll</h2>
+<ul>
+  <li><b>Stripe</b> takes card payments. We never see your full card number; we keep your plan and whether it is paid.</li>
+  <li><b>Plaid</b> (Books, Pro) brings in the posted lines of the bank accounts an owner links. It is read-only and moves no money.</li>
+  <li><b>Finch</b> (People payroll, Pro) reads company, staff, pay and pay statement records from the payroll provider the owner signs in to. It never asks for tax IDs, home addresses or birth dates, and never runs payroll.</li>
+</ul>
+
+<h2>Shield, RMM and Astute OS</h2>
+<ul>
+  <li>The Astute agent on an enrolled computer reports the computer's name, model, system and version, its local accounts and which are admins, its security settings (firewall, antivirus, disk encryption), when it was last seen, and details of any threat it finds, such as the file and program involved. Only the workspace's owners and admins see this.</li>
+  <li>An RMM remote session shows the screen only after the person at the computer says yes. The screen is shown live and never saved; the session itself is kept in the log.</li>
+  <li>Astute OS opens to Nexa with Shield on board. Its system can't be changed while running, and files kept outside Nexa Vault are gone at restart.</li>
+</ul>
+
+<h2>Astute Access</h2>
+<ul>
+  <li>Your history, bookmarks and downloads stay on your computer. We don't receive them.</li>
+  <li>Threat lists are downloaded to your computer and checked there, so the pages you visit aren't sent anywhere to be checked.</li>
+  <li>Searches go to the search engine you pick (DuckDuckGo unless you change it).</li>
+  <li>The Pro VPN, once available, sends your browsing through an Astute gateway. Before it turns on, this page will say what the gateway keeps.</li>
 </ul>
 
 <h2>Where it is stored</h2>
 <ul>
   <li>The app runs on <a href="https://render.com" rel="noopener">Render</a>, a hosting company in the United States.</li>
-  <li>Each workspace is also backed up to a private GitHub repository, so a server restart doesn't lose it. Only the operator can open it.</li>
+  <li>Each workspace, and Circle, is also backed up to a private GitHub repository, so a server restart doesn't lose it. Only the operator can open it.</li>
   <li>Video and voice calls go straight between the people on the call where networks allow it. When a network blocks that, the call passes through a relay run by Cloudflare. Calls are encrypted and never recorded.</li>
-  <li>Mail to addresses outside your workspace leaves through the mail server the workspace has set up, if one is set up.</li>
+  <li>Mail to addresses outside your workspace leaves through the mail server the workspace has set up, if one is set up. Mail, calendars and contacts sync with Google, Microsoft or iCloud only when someone connects them.</li>
+  <li>If an owner turns on AI with their own AI provider key, the text you ask AI to work on goes to that provider under the owner's account.</li>
 </ul>
 
 <h2>Who can see it</h2>
-<p>People in your workspace see what is shared with them. Owners and admins can manage accounts and read the security log. The operator can reach the stored data to keep the service running, fix problems or answer a legal request, and doesn't look at it otherwise.</p>
+<p>People in your workspace see what is shared with them. Owners and admins can manage accounts, enrolled computers and the security log. The operator can reach the stored data to keep the service running, fix problems or answer a legal request, and doesn't look at it otherwise.</p>
 
 <h2>Deleting things</h2>
 <ul>
   <li><b>Your account:</b> open Profile and password, then Delete my account. Your files, mail, calendar events and sign-ins go. Your past chat messages stay, shown as from a former member.</li>
   <li><b>A whole workspace:</b> an owner opens Profile and password, then Delete this workspace. It leaves the server at once, and the backup copy goes on the next save. Daily backup copies are kept for 14 days so a mistake can be undone, then deleted.</li>
+  <li><b>Circle:</b> you can leave Circle, or turn off a public page, at any time.</li>
   <li>An admin can also remove a person from People.</li>
 </ul>
 
 <h2>Questions</h2>
 <p>Email <a href="mailto:nick@astutenexa.pro">nick@astutenexa.pro</a>.</p>
-<p class="muted small" style="margin-top:36px"><a href="/cloud/">Back to Astute Nexa</a> · <a href="/cloud/privacy.html">Privacy</a> · <a href="/cloud/terms.html">Terms</a></p>
+<p class="muted small" style="margin-top:36px"><a href="/cloud/">Back to Astute Nexa</a> · <a href="/cloud/privacy.html">Privacy</a> · <a href="/cloud/terms.html">Terms</a> · <a href="/cloud/contact.html">Contact</a></p>
 </main>
 </body>
 </html>
