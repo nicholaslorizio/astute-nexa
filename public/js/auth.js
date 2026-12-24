@@ -152,35 +152,54 @@
         }
         if (run === waiting) clear(phoneBox).append(h('p', { class: 'muted' }, 'Your phone didn’t answer in time.'), againBtn());
       };
-      // no signed-in phone to answer: a code by email finishes the sign-in instead
+      // the simplest second step: Nexa emails a 6-digit code as soon as this page opens, so there is nothing to find or press first
       const emailBox = h('div', { class: 'col', style: { gap: '10px' } });
       const emailCode = async (btn) => {
         waiting++; // stop waiting on the phone
         if (btn) btn.disabled = true;
+        clear(emailBox).append(h('p', { class: 'muted', style: { margin: 0 } }, 'Sending your code…'));
         let r;
-        try { r = await api.post('/api/login/two-step/email', ticket ? { ticket } : {}); } catch (e) { if (btn) btn.disabled = false; toast(e.message); return; }
+        try { r = await api.post('/api/login/two-step/email', ticket ? { ticket } : {}); } catch (e) {
+          clear(emailBox).append(h('p', { class: 'err', style: { margin: 0 } }, e.message),
+            h('button', { class: 'btn primary big', type: 'button', onclick: (ev) => emailCode(ev.currentTarget) }, icon('inbox', 16), 'Email me a code'));
+          return;
+        }
         clear(phoneBox);
         const f = h('form', {},
-          h('label', { class: 'field' }, 'Code from your email', h('input', { class: 'input', name: 'emailCode', required: true, autocomplete: 'one-time-code', inputmode: 'numeric', maxlength: '7', placeholder: '123456', style: { fontSize: '20px', letterSpacing: '.2em', textAlign: 'center' } })),
+          h('label', { class: 'field' }, 'Code from your email', h('input', { class: 'input', name: 'emailCode', required: true, autocomplete: 'one-time-code', inputmode: 'numeric', maxlength: '7', placeholder: '123456', style: { fontSize: '28px', letterSpacing: '.3em', textAlign: 'center', padding: '14px' } })),
           h('button', { class: 'btn primary big', type: 'submit' }, 'Sign in'));
         submitter(f, async (d) => signedIn(await send({ emailCode: d.emailCode })));
-        clear(emailBox).append(h('p', { style: { margin: 0 } }, `We emailed a 6-digit code to ${r.to}. It works for 10 minutes.`), f,
-          h('a', { href: '#', class: 'small', style: { textAlign: 'center' }, onclick: (e) => { e.preventDefault(); emailCode(); } }, 'Send a new code'));
+        clear(emailBox).append(
+          h('p', { style: { margin: 0, fontSize: '17px' } }, 'We emailed a 6-digit code to ', h('b', {}, r.to), '. Type it below.'),
+          f,
+          h('p', { class: 'muted small', style: { margin: 0, textAlign: 'center' } }, 'Didn’t get it? Check your spam or junk folder. The email is from Astute Nexa and the code works for 10 minutes. ',
+            h('a', { href: '#', onclick: (e) => { e.preventDefault(); emailCode(); } }, 'Send a new code')));
         f.emailCode.focus();
       };
-      if (m.email) emailBox.append(h('button', { class: m.phone ? 'btn big' : 'btn primary big', type: 'button', onclick: (e) => emailCode(e.currentTarget) }, icon('inbox', 16), 'Email me a code instead'));
       const againBtn = () => h('button', { class: 'btn primary big', type: 'button', onclick: askPhone }, icon('phone', 16), 'Ask my phone again');
-      if (m.phone) phoneBox.append(h('button', { class: 'btn primary big', type: 'button', onclick: askPhone }, icon('phone', 16), 'Approve on my phone'));
+      if (m.phone) phoneBox.append(h('button', { class: m.email ? 'btn big' : 'btn primary big', type: 'button', onclick: askPhone }, icon('phone', 16), m.email ? 'Approve on my phone instead' : 'Approve on my phone'));
       const hereBtn = mine.length ? h('button', { class: 'btn big', type: 'button', onclick: (e) => here(e.currentTarget) }, 'This is my phone: sign in here') : null;
 
-      const noPhone = m.email ? ' No phone signed in? Get a code by email.' : ' Lost your phone? Type one of your backup codes.';
-      const text = m.phone && m.app ? 'Approve on your phone, or type the 6-digit code from your authenticator app.' + noPhone
-        : m.phone ? 'Approve this sign-in on your phone.' + noPhone
-        : 'Open your authenticator app and type the 6-digit code for Astute Nexa. Lost your phone? Type one of your backup codes instead.';
-      frame([h('span', { class: 'pill brand' }, icon('lock', 14), 'Two-step sign-in'), h('h2', { style: { marginTop: '14px' } }, m.phone ? 'Confirm it’s you' : 'Enter your code'),
-        h('p', { class: 'muted', style: { margin: 0 } }, text),
-        m.phone ? phoneBox : null, hereBtn, m.email ? emailBox : null, m.phone ? h('div', { class: 'muted small', style: { textAlign: 'center' } }, m.app ? 'or use a code' : 'or use a backup code') : null,
-        form, h('p', { class: 'auth-foot' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); waiting++; api.post('/api/logout').catch(() => {}).then(() => this.login()); } }, 'Back to sign in'))]);
+      // backup codes and authenticator apps stay available, folded away so they don't look like the code we just emailed
+      const backupHelp = h('p', { class: 'muted small', style: { margin: 0 } }, m.app
+        ? 'Type the 6-digit code your authenticator app shows for Astute Nexa, or one of your backup codes.'
+        : 'Backup codes are the 10 codes Nexa showed you once, when you turned on two-step sign-in. They are never emailed or texted.');
+      const other = h('div', { class: 'col', style: { gap: '10px', display: m.email ? 'none' : '' } }, backupHelp, form);
+      const otherLink = m.email ? h('p', { class: 'auth-foot', style: { marginTop: 0 } }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); other.style.display = ''; e.currentTarget.parentNode.remove(); form.code.focus(); } },
+        m.app ? 'Use my authenticator app or a backup code' : 'Use a backup code')) : null;
+
+      const text = m.email ? null
+        : m.phone && m.app ? 'Approve on your phone, or type the 6-digit code from your authenticator app.'
+        : m.phone ? 'Open Astute Nexa on your phone and approve this sign-in.'
+        : 'Open your authenticator app and type the 6-digit code for Astute Nexa.';
+      frame([h('span', { class: 'pill brand' }, icon('lock', 14), 'Two-step sign-in'),
+        h('h2', { style: { marginTop: '14px' } }, m.email ? 'Check your email' : m.phone ? 'Confirm it’s you' : 'Enter your code'),
+        text ? h('p', { class: 'muted', style: { margin: 0 } }, text) : null,
+        m.email ? emailBox : null, m.phone ? phoneBox : null, hereBtn,
+        !m.email && m.phone ? h('div', { class: 'muted small', style: { textAlign: 'center' } }, m.app ? 'or use a code' : 'or use a backup code') : null,
+        other, otherLink,
+        h('p', { class: 'auth-foot' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); waiting++; api.post('/api/logout').catch(() => {}).then(() => this.login()); } }, 'Back to sign in'))]);
+      if (m.email) emailCode(); // send it now: the person only has to open their email
     },
     forgot(email) {
       const form = h('form', {},
